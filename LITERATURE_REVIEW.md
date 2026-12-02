@@ -1,20 +1,16 @@
 # Literature Review: Cross-Generation RLVR Policy Migration (2023–2026)
 
-This document synthesizes **32 foundational and recent papers (2023–late 2026)** across RLVR optimization, parameter geometry, cross-model weight/adapter transfer, entropy dynamics, and weak-to-strong on-policy distillation.
+This document synthesizes **37 foundational and recent papers (2023–late 2026)** across RLVR optimization, parameter geometry, cross-model weight/adapter transfer, entropy dynamics, and weak-to-strong on-policy distillation.
 
 ---
 
-## 1. Framing the Problem: Three Transport Spaces & the Ceiling Paradox
+## 1. Framing the Problem: Pretraining–RL Overlap Across Generations
 
 When a new, stronger open-weight base model $M_2^{\text{base}}$ is released, teams operating an expensive legacy policy $M_1^{\text{RL}}$ face a **post-hoc migration** problem in an asymmetric **weak-teacher-to-strong-base** regime:
 
 $$\text{Acc}(M_2^{\text{base}}) < \text{Acc}(M_1^{\text{RL}}) < \text{Acc}(M_2^{\text{RL, full}})$$
 
-Existing literature addresses isolated pieces of this problem across **three distinct transport spaces**, without providing a compute-matched comparison across them in the cross-generation RLVR upgrade setting:
-
-1. **Weight / Activation Space ($\Delta W_{M_1} = W_{M_1^{\text{RL}}} - W_{M_1^{\text{base}}}$):** Task arithmetic, selective/sparse deltas, SVD direction projection, or learned activation bridges (`GRAFT`, `GradFix`, `Cross-LoRA`, `Reasoning Vectors`).
-2. **Trajectory Space:** Off-policy rollout SFT (rejection sampling) or mixed-policy RL (`LUFFY`, `UFT`).
-3. **Logit / Policy-Shift Space ($\pi_{M_1^{\text{RL}}}$ and $\Delta \log \pi_{M_1} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$):** On-policy distillation (`GKD`, `EOPD`, `REOPOLD`) and weak-to-strong policy-shift distillation (`Direct-OPD`, `OPRD`), alongside our proposed **Adaptive-Handoff On-Policy Migration**.
+Existing literature explores **three distinct transport spaces**—**Weight / Activation Space** ($\Delta W_{M_1}$), **Trajectory Space** (`Rollout-SFT`, `PrefixRL`, `LUFFY`, `GRAFT-RLVR`), and **Logit / Policy-Shift Space** (`GKD`, `Direct-OPD`, `OPRD`, `Waypoint-OPD`, `Sequential OPD`$\to$`RL`)—while treating transfer as a two-model problem and overlooking **Pretraining–RL Double-Counting** ($\Delta_{\text{Gen}} \parallel \Delta_{\text{RL}}$), which motivates our **Residual Policy-Shift Migration (`Res-OPD`)**.
 
 ---
 
@@ -39,8 +35,8 @@ Existing literature addresses isolated pieces of this problem across **three dis
 | 6 | **RL Finetunes Small Subnetworks in LLMs** | Mukherjee et al., NeurIPS 2025 | `arXiv:2505.11711` | **Critical:** RL/RLVR natively modifies only **5–30% of parameters** (sparse), yet updates remain **nearly full-rank spatially** inside weight matrices. |
 | 7 | **The Multiple Ticket Hypothesis** | Adewuyi et al., Feb 2026 | `arXiv:2602.01599` | Training even 1% of *randomly* masked weights matches full-parameter RLVR due to implicit per-step KL bounds. |
 | 8 | **RELEX** | Wei et al., May 2026 | `arXiv:2605.21468` | RLVR trajectories are **rank-1 in time** ($\Delta W(t) \approx c(t) V_1$); extrapolating from 15–20% of steps matches 100% RLVR on warm-startable math. |
-| 9 | **SparseRL-Sync** | May 2026 | `arXiv:2605.07330` | Exploited extreme element-wise sparsity of RLVR updates for ~100× lossless weight-sync compression. |
-| 10 | **Structure Over Scale** | Kazakov & Javat, TMLR Oct 2026 | *Rethinking Adaptation for RLVR* | Standard high-rank LoRA suffers spectral rank collapse in cold-start RLVR; structured adapters (DoRA/QuanTA) stay stable. |
+| 9 | **SparseRL-Sync** | May 2026 | `arXiv:2605.07330` | Systems work showing per-step RL parameter changes are 99%+ sparse, enabling ~100× weight-sync compression. |
+| 10 | **Structure Over Scale** | Kazakov & Javat, 2026 (ICML WS / TMLR) | `arXiv:2611.27148` | Standard high-rank LoRA suffers spectral rank collapse in cold-start RLVR; structured adapters (DoRA/QuanTA) stay stable. |
 | 11 | **RL's Razor** | Shenfeld et al., NeurIPS 2025 | `arXiv:2509.04259` | Online RL forgets dramatically less than SFT because on-policy updates stay implicitly **KL-minimal** to the base model. |
 
 ---
@@ -56,42 +52,50 @@ Existing literature addresses isolated pieces of this problem across **three dis
 | 16 | **Cross-LoRA** | Aug 2025 | `arXiv:2508.05232` | Data-free, training-free cross-model SFT LoRA transfer via SVD subspace alignment (`LoRA-Align`) and projection (`LoRA-Shift`). |
 | 17 | **Reasoning Vectors** | Zbeeb et al., Sept 2025 | *Transferring CoT via Task Arithmetic* | Extracted $v_{\text{reason}} = \theta_{\text{GRPO}} - \theta_{\text{SFT}}$; transfers CoT gains across models with **identical base initialization**. |
 | 18 | **GradFix** | ICLR 2026 | `arXiv:2510.09658` | Re-bases SFT task vectors onto differently pretrained models by masking against target-model gradient signs. |
-| 19 | **GRAFT** | 2025/2026 | *Cross-Backbone LoRA Reuse* | Uses learned linear activation bridges to transfer SFT LoRAs across related backbones (e.g., `Qwen2.5` $\to$ `Qwen2.5-VL`). |
-| 20 | **DoTS / Consolidating RLVR / Selective-RL** | May–Oct 2026 | `DoTS`; `arXiv:2608.27409`; `arXiv:2610.08659` | Showed RLVR deltas are ~30× smaller in norm than SFT deltas (~45% sign conflict in `DoTS`); selective dominant-direction transfer works on sibling backbones (`Selective-RL`). |
+| 19 | **GRAFT-Bridge** *(disambiguated)* | 2025/2026 | *Cross-Backbone LoRA Reuse* | Uses learned linear activation bridges to transfer SFT LoRAs across related backbones (distinct from **GRAFT-RLVR**, #32 below). |
+| 20 | **DoTS / Consolidating RLVR / Selective-RL / SAR-Merging** | May–Oct 2026 | `DoTS`; `arXiv:2608.27409`; `arXiv:2610.08659`; KDD 2026 | `DoTS` reports ~30× smaller $L_2$ norm in RLVR vs. SFT deltas; `SAR-Merging` shows standard merging degrades sparse RLVR updates ("Sparsity Curse"). |
 | 21 | **GrowRL** | Tian et al., Oct 2026 | `arXiv:2610.16489` | Freezes backbone and grows modular attention/FFN pathways during RL for cross-model transfer, *but requires changing $M_1$'s architecture before RL*. |
 
 ---
 
-### Pillar D — SFT vs. RL, Pass@k Limits & Entropy Collapse (5 Papers)
+### Pillar D — SFT vs. RL, Pass@k Limits & Entropy Collapse (6 Papers)
 
 | # | Paper | Authors / Venue / Date | Reference | Core Finding Relevant to Migration |
 | :-: | :--- | :--- | :--- | :--- |
 | 22 | **SFT Memorizes, RL Generalizes** | Chu et al., ICML 2025 | *Comparative Study of Post-training* | SFT memorizes training rules while outcome-based RL generalizes OOD (though SFT stabilizes format). |
 | 23 | **Does RL Really Incentivize Reasoning Beyond the Base Model?** | Yue et al., NeurIPS 2025 Oral | *Limit of RLVR (Pass@k)* | RLVR raises Pass@1 by sharpening existing paths while base models often match or beat RLVR at large Pass@$k$. |
-| 24 | **The Entropy Mechanism of RL for Reasoning LLMs** | Cui et al., May 2025 | `arXiv:2505.22617` | Established the empirical scaling law $R = -a e^H + b$: performance is traded from entropy and plateaus when $H \to 0$. |
-| 25 | **STEER & Revisiting Entropy in RL** | Hao et al. (Oct 2025); Jin et al. (Nov 2025) | `arXiv:2510.10150`; `arXiv:2511.05993` | Characterized token-level entropy change driven by advantage-logit covariance and proposed entropy-modulated reweighting (`STEER`). |
-| 26 | **OPEFO** | May 2026 | `arXiv:2605.11491` | Showed entropy-decreasing tokens dominate GRPO updates; balanced on-policy entropy flow to prevent collapse. |
+| 24 | **Beyond the 80/20 Rule** | Wang et al., NeurIPS 2025 | `arXiv:2506.01939` | ~80% of reasoning tokens are low-entropy execution; RLVR gains come primarily from the ~20% high-entropy "forking" tokens. |
+| 25 | **The Entropy Mechanism of RL for Reasoning LLMs** | Cui et al., May 2025 | `arXiv:2505.22617` | Established the empirical scaling law $R = -a e^H + b$: performance is traded from entropy and plateaus when $H \to 0$. |
+| 26 | **STEER & Revisiting Entropy in RL** | Hao et al. (Oct 2025); Jin et al. (Nov 2025) | `arXiv:2510.10150`; `arXiv:2511.05993` | Characterized token-level entropy change driven by advantage-logit covariance and proposed entropy-modulated reweighting (`STEER`). |
+| 27 | **OPEFO** | May 2026 | `arXiv:2605.11491` | RLVR optimization method showing entropy-decreasing tokens dominate GRPO updates; balances on-policy entropy flow to prevent collapse. |
 
 ---
 
-### Pillar E — On-Policy Distillation & Weak-to-Strong RLVR (6+ Papers)
+### Pillar E — Off-Policy Trajectories, On-Policy Distillation & Weak-to-Strong RLVR (10 Papers)
 
 | # | Paper | Authors / Venue / Date | Reference | Core Finding Relevant to Migration |
 | :-: | :--- | :--- | :--- | :--- |
-| 27 | **Weak-to-Strong Generalization** | Burns et al., ICML 2024 | `arXiv:2312.09390` | Framed how strong students supervised by weaker models can exceed the weak teacher's performance. |
-| 28 | **GKD (On-Policy Distillation)** | Agarwal et al., ICLR 2024 | *Learning from Self-Generated Mistakes* | Introduced on-policy student rollouts + dense teacher logit supervision (Reverse KL / JSD) to cure exposure bias. |
-| 29 | **LUFFY & UFT** | Yan et al. (NeurIPS 2025); Liu et al. (May 2025) | `arXiv:2504.14945`; `arXiv:2505.16984` | Blended off-policy stronger-model traces directly into GRPO via regularized importance sampling (`LUFFY`) or unified SFT+RFT (`UFT`). |
-| 30 | **EOPD & REOPOLD** | Jin et al. (ICML 2026); Ko et al. (2026) | `arXiv:2603.07079`; *REOPOLD* | Prevented OPD entropy collapse via dynamic forward/reverse KL mixing (`EOPD`) and clipped token-credit relaxation (`REOPOLD`). |
-| 31 | **Direct-OPD & OPRD** | Feng et al. (July 2026); Park, Bae et al. (Sept 2026) | *Direct-OPD*; *OPRD* | **Critical:** Isolated the weak teacher's RL *policy shift* $\Delta \log \pi_{M_1} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$ as a dense reward (`Direct-OPD`) or gradient amplifier (`OPRD`) on the strong student's rollouts. |
-| 32 | **SCOUT** | Huang et al., Sept 2026 / NeurIPS | `arXiv:2609.38360` | Demonstrated that student rollouts in OPD are **off-policy for the teacher**, degrading teacher logit quality on long student prefixes without adaptation. |
+| 28 | **Weak-to-Strong Generalization** | Burns et al., ICML 2024 | `arXiv:2312.09390` | Framed how strong students supervised by weaker models can exceed the weak teacher's performance. |
+| 29 | **GKD (On-Policy Distillation)** | Agarwal et al., ICLR 2024 | *Learning from Self-Generated Mistakes* | Introduced on-policy student rollouts + dense teacher logit supervision (Reverse KL / JSD) to cure exposure bias. |
+| 30 | **LUFFY & UFT** | Yan et al. (NeurIPS 2025); Liu et al. (May 2025) | `arXiv:2504.14945`; `arXiv:2505.16984` | Blended off-policy stronger-model traces into GRPO via regularized importance sampling (`LUFFY`) or unified SFT+RFT (`UFT`). |
+| 31 | **PrefixRL** | Setlur et al., Jan 2026 | *Reuse your FLOPs* | Conditions on-policy RL on successful off-policy prefixes when correct traces are rare, avoiding the entropy collapse of naive trace SFT. |
+| 32 | **GRAFT-RLVR** *(disambiguated)* | Sept 2026 | `arXiv:2609.37868` | *Gated Replacement of Answer-Failed groups with peer Trajectories*: replaces all-fail GRPO groups with successful peer-model rollouts at $\le$3B. |
+| 33 | **EOPD & REOPOLD** | Jin et al. (ICML 2026); Ko et al. (2026) | `arXiv:2603.07079`; *REOPOLD* | Prevented OPD entropy collapse via dynamic forward/reverse KL mixing (`EOPD`) and clipped token-credit relaxation (`REOPOLD`). |
+| 34 | **Sequential Beats Joint** | Li et al., EMNLP 2026 | *Interplay between OPD and RLVR* | Two-stage sequential `OPD` $\to$ `RLVR` consistently outperforms joint weighted optimization by separating coverage expansion from sharpening. |
+| 35 | **Direct-OPD & W2S-OPD** | Feng et al., July 2026 | `arXiv:2607.05394`; *W2S-OPD* | **Closest baseline:** Transfers $\Delta_{\text{RL}} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$ onto the student's rollouts, but adds $\Delta_{\text{RL}}$ blindly without accounting for generational pretraining shift $\Delta_{\text{Gen}}$. |
+| 36 | **OPRD & Waypoint-OPD** | Park et al. (Sept 2026); Oct 2026 | *OPRD*; `arXiv:2610.21601` | Amplify verifier-aligned teacher shifts (`OPRD`) or gate endpoint shifts via intermediate teacher checkpoint agreement (`Waypoint-OPD`), tested on same-generation scaling. |
+| 37 | **SCOUT** | Huang et al., Sept 2026 / NeurIPS | `arXiv:2609.38360` | Demonstrated that student rollouts in OPD are **off-policy for the teacher**, degrading teacher logit quality on long student prefixes without adaptation. |
 
 ---
 
-## 3. Synthesis of Open Gaps Targeted by This Project
+## 3. The Core Open Gap Targeted by `PROPOSAL.md`
 
-1. **Temporal Rank-1 vs. Spatial Full-Rank Sparse Paradox:** RLVR updates are rank-1 in time (`RELEX`) yet element-wise sparse and nearly full-rank spatially inside matrices (`Mukherjee et al.`), with ~30× smaller norms than SFT (`DoTS`). Nobody has run a controlled $\Delta W_{\text{SFT}}$ vs. $\Delta W_{\text{RLVR}}$ transport ablation on the identical $(M_1, M_2)$ pair to isolate why SFT bridges fail on RLVR across generations.
-2. **Weight-Delta vs. Logit-Shift vs. Endpoint Distillation Under Equal Compute:** `Direct-OPD` ($\Delta \log \pi_{M_1}$) is the logit-space counterpart of a weight delta ($\Delta W_{M_1}$), while `Rollout-SFT` operates in trajectory space and endpoint `OPD` matches $\pi_{M_1^{\text{RL}}}$. No study compares all three spaces head-to-head against fast from-scratch RLVR (`RELEX`) under strict FLOP/GPU-hour accounting—nor across both warm-startable and sparse-reward cold-start-hard slices.
-3. **Cross-Generation Off-Policy Teacher Shift (`SCOUT`) & Adaptive Handoff:** When $M_1$ and $M_2$ come from *different* pretraining generations (`Qwen2.5` $\to$ `Qwen3`), $M_2$'s CoT prefixes are even further off-policy for $M_1^{\text{RL}}$ than in same-generation scaling. Testing whether static `Direct-OPD` / endpoint OPD degrades or caps $M_2$ across generations—and whether **Adaptive-Handoff** ($\beta(x, t) \to 0$ once $M_2$ matches/beats $M_1^{\text{RL}}$) resolves the ceiling—is completely open.
+Every 2026 policy-shift method (`Direct-OPD`, `W2S-OPD`, `OPRD`, `Waypoint-OPD`) was designed and tested on **same-generation size scaling** (e.g., `Qwen3-4B` $\to$ `Qwen3-8B`), implicitly assuming the student base model has not already absorbed part of the teacher's RLVR update during newer pretraining.
+
+When upgrading **across base-model generations** (`Qwen2.5` $\to$ `Qwen2.5-Math` / `Qwen3`), generational pretraining shifts $\Delta_{\text{Gen}} = \log \pi_{M_2^{\text{base}}} - \log \pi_{M_1^{\text{base}}}$ overlap with $M_1$'s RLVR shift $\Delta_{\text{RL}} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$:
+* **Endpoint OPD** (`GKD`, `Sequential OPD`$\to$`RL`) erases pretraining progress wherever $\Delta_{\text{Gen}} > \Delta_{\text{RL}}$.
+* **Blind Policy-Shift OPD** (`Direct-OPD`, `W2S-OPD`) **double-counts** pretraining progress wherever $\operatorname{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}} > 0$, over-sharpening logits and accelerating entropy collapse.
+* **Residual Policy-Shift Migration (`Res-OPD`)** resolves both in a parameter-free, zero-extra-FLOP three-reference update by subtracting out the already-absorbed generational component.
 
 ---
 
