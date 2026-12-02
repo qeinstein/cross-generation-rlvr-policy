@@ -30,7 +30,7 @@ Every existing post-hoc migration method treats cross-generation transfer as a t
 2. **Pretraining–RL Double-Counting (2026 Weak-to-Strong Policy-Shift Methods):**
    Recent 2026 methods—*Direct-OPD* (*Feng et al., July 2026*, `arXiv:2607.05394`), *W2S-OPD* (*July 2026*), *OPRD* (*Sept 2026*), and *Waypoint-OPD* (*Oct 2026*, `arXiv:2610.21601`)—isolate $\Delta_{\text{RL}}$ and add it blindly onto the student:
    $$\log \hat{\pi}_{M_2}^{\text{Direct}}(v \mid s_t) \propto \log \pi_{M_2^{\text{base}}}(v \mid s_t) + \Delta_{\text{RL}}(v \mid s_t) = \log \pi_{M_1^{\text{base}}}(v \mid s_t) + \Delta_{\text{Gen}}(v \mid s_t) + \Delta_{\text{RL}}(v \mid s_t)$$
-   In within-family size scaling (where teacher and student share the same pretraining generation), adding $\Delta_{\text{RL}}$ works well. Across **base-model generations**, however, wherever Generation-2 pretraining *already absorbed* $M_1$'s RLVR shift ($\operatorname{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}} > 0$), adding $\Delta_{\text{RL}}$ **double-counts the same update**—over-sharpening token probabilities, accelerating policy entropy collapse (*Cui et al., 2025*, `arXiv:2505.22617`; *OPEFO*, `arXiv:2605.11491`), and shrinking multi-sample exploration (`Pass@k`, *Yue et al., NeurIPS 2025*). Meanwhile, off-policy rollout SFT suffers similar entropy compression (*PrefixRL*, *Setlur et al., Jan 2026*), and cross-generation weight/adapter bridges (`GRAFT-Bridge`, `Cross-LoRA`, `GradFix`) break because RLVR updates are 5–30% sparse yet spatially full-rank (*Mukherjee et al., NeurIPS 2025*, `arXiv:2505.11711`; *Structure Over Scale*, `arXiv:2611.27148`) across unaligned hidden dimensions.
+   In within-family size scaling (where teacher and student share the same pretraining generation), adding $\Delta_{\text{RL}}$ works well. Across **base-model generations**, however, wherever Generation-2 pretraining *already absorbed* $M_1$'s RLVR shift ($\mathrm{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}} > 0$), adding $\Delta_{\text{RL}}$ **double-counts the same update**—over-sharpening token probabilities, accelerating policy entropy collapse (*Cui et al., 2025*, `arXiv:2505.22617`; *OPEFO*, `arXiv:2605.11491`), and shrinking multi-sample exploration (`Pass@k`, *Yue et al., NeurIPS 2025*). Meanwhile, off-policy rollout SFT suffers similar entropy compression (*PrefixRL*, *Setlur et al., Jan 2026*), and cross-generation weight/adapter bridges (`GRAFT-Bridge`, `Cross-LoRA`, `GradFix`) break because RLVR updates are 5–30% sparse yet spatially full-rank (*Mukherjee et al., NeurIPS 2025*, `arXiv:2505.11711`; *Structure Over Scale*, `arXiv:2611.27148`) across unaligned hidden dimensions.
 
 ---
 
@@ -45,11 +45,11 @@ Every existing post-hoc migration method treats cross-generation transfer as a t
 ### 3.1 Parameter-Free Residual Shift Formulation
 Cross-generation RLVR migration is inherently a **three-reference problem** involving $(M_1^{\text{base}},\, M_1^{\text{RL}},\, M_2^{\text{base}})$. Over the shared vocabulary intersection $v \in \mathcal{V}_{\cap}$, we subtract out the component of $\Delta_{\text{RL}}$ that $M_2^{\text{base}}$ has **already acquired** in the same direction during generational pretraining via exact same-sign soft-thresholding:
 
-$$\Delta_{\text{res}}(v \mid s_t) \;=\; \operatorname{sign}\!\big(\Delta_{\text{RL}}(v \mid s_t)\big)\,\max\!\Big(0,\; \big|\Delta_{\text{RL}}(v \mid s_t)\big| - \max\!\big(0,\; \operatorname{sign}(\Delta_{\text{RL}}(v \mid s_t))\,\Delta_{\text{Gen}}(v \mid s_t)\big)\Big)$$
+$$\Delta_{\text{res}}(v \mid s_t) \;=\; \mathrm{sign}\!\big(\Delta_{\text{RL}}(v \mid s_t)\big)\,\max\!\Big(0,\; \big|\Delta_{\text{RL}}(v \mid s_t)\big| - \max\!\big(0,\; \mathrm{sign}(\Delta_{\text{RL}}(v \mid s_t))\,\Delta_{\text{Gen}}(v \mid s_t)\big)\Big)$$
 
 The student $M_2$ then minimizes on-policy Reverse KL (followed by pure verifiable GRPO polish, following *Sequential Beats Joint*, *Li et al., 2026*) against the normalized residual target policy:
 
-$$\hat{\pi}_{M_2}^{\text{Res}}(v \mid s_t) \;=\; \operatorname{softmax}_{v \in \mathcal{V}_{\cap}}\!\Big(\log \pi_{M_2^{\text{base}}}(v \mid s_t) + \Delta_{\text{res}}(v \mid s_t)\Big)$$
+$$\hat{\pi}_{M_2}^{\text{Res}}(v \mid s_t) \;=\; \mathrm{softmax}_{v \in \mathcal{V}_{\cap}}\!\Big(\log \pi_{M_2^{\text{base}}}(v \mid s_t) + \Delta_{\text{res}}(v \mid s_t)\Big)$$
 
 ### 3.2 Exact Boundary Properties & Zero Extra Compute
 * **No unlearned skill left behind ($\Delta_{\text{Gen}} = 0$):** When $M_2^{\text{base}}$ has not yet acquired an RLVR behavior, $\Delta_{\text{res}} = \Delta_{\text{RL}}$ (recovering full `Direct-OPD`).
@@ -83,11 +83,11 @@ All teacher forward passes ($M_1^{\text{RL}}$, $M_1^{\text{base}}$, and $M_2^{\t
 2. **From-Scratch RLVR + `RELEX` (20% Fast Scratch Baseline):** Rank-1 temporal extrapolation (`arXiv:2605.21468`) from the 30-step checkpoint, cross-checked directly against `RELEX`'s published `Qwen2.5-Math-1.5B` results.
 3. **Off-Policy `Rollout-SFT` $\to$ GRPO:** SFT on verified $M_1^{\text{RL}}$ trajectories (reporting both zero-cost *logged-rollout* and *fresh-rollout* accounting) followed by GRPO polish.
 4. **`Sequential Endpoint OPD` $\to$ GRPO (*Li et al., EMNLP 2026*):** On-policy Reverse KL toward $\pi_{M_1^{\text{RL}}}$ followed by GRPO polish (*tests Pretraining Erasure*).
-5. **`Direct-OPD` $\to$ GRPO (*Feng et al., July 2026*):** On-policy Reverse KL toward $\operatorname{softmax}(\log \pi_{M_2^{\text{base}}} + \Delta_{\text{RL}})$ followed by GRPO polish (*tests Pretraining–RL Double-Counting*).
-6. **`Res-OPD` $\to$ GRPO (Proposed):** On-policy Reverse KL toward $\operatorname{softmax}(\log \pi_{M_2^{\text{base}}} + \Delta_{\text{res}})$ followed by GRPO polish (*tests De-Duplicated Residual Transfer*).
+5. **`Direct-OPD` $\to$ GRPO (*Feng et al., July 2026*):** On-policy Reverse KL toward $\mathrm{softmax}(\log \pi_{M_2^{\text{base}}} + \Delta_{\text{RL}})$ followed by GRPO polish (*tests Pretraining–RL Double-Counting*).
+6. **`Res-OPD` $\to$ GRPO (Proposed):** On-policy Reverse KL toward $\mathrm{softmax}(\log \pi_{M_2^{\text{base}}} + \Delta_{\text{res}})$ followed by GRPO polish (*tests De-Duplicated Residual Transfer*).
 
 ### 4.4 Four Targeted Mechanistic Measurements
-1. **Direct Overlap & Double-Counting Audit:** Token-level correlation and absorbed-energy fraction $\frac{\sum \min(|\Delta_{\text{RL}}|, \max(0, \operatorname{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}}))}{\sum |\Delta_{\text{RL}}|}$, stratified by routine execution tokens vs. high-entropy reasoning forks (*Wang et al., NeurIPS 2025*, `arXiv:2506.01939`).
+1. **Direct Overlap & Double-Counting Audit:** Token-level correlation and absorbed-energy fraction $\frac{\sum \min(|\Delta_{\text{RL}}|, \max(0, \mathrm{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}}))}{\sum |\Delta_{\text{RL}}|}$, stratified by routine execution tokens vs. high-entropy reasoning forks (*Wang et al., NeurIPS 2025*, `arXiv:2506.01939`).
 2. **Policy Entropy Curves ($H(\pi_\theta)$):** Directly tests whether `Direct-OPD` collapses student entropy faster than `Res-OPD` during warm-start and restricts subsequent GRPO exploration.
 3. **`Pass@1` vs. `Pass@16` (and `avg@16`):** Tests whether `Res-OPD` preserves multi-trajectory diversity (`Pass@16`) and lifts $M_2$'s final post-GRPO ceiling above both $M_1^{\text{RL}}$ and `Direct-OPD`.
 4. **Off-Policy Teacher Prefix Drift (*SCOUT*, `arXiv:2609.38360`):** Tracks teacher surprise on $M_2$-generated prefixes across training steps to quantify cross-generation distribution shift.

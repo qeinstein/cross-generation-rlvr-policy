@@ -94,7 +94,7 @@ Every 2026 policy-shift method (`Direct-OPD`, `W2S-OPD`, `OPRD`, `Waypoint-OPD`)
 
 When upgrading **across base-model generations** (`Qwen2.5` $\to$ `Qwen2.5-Math` / `Qwen3`), generational pretraining shifts $\Delta_{\text{Gen}} = \log \pi_{M_2^{\text{base}}} - \log \pi_{M_1^{\text{base}}}$ overlap with $M_1$'s RLVR shift $\Delta_{\text{RL}} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$:
 * **Endpoint OPD** (`GKD`, `Sequential OPD`$\to$`RL`) erases pretraining progress wherever $\Delta_{\text{Gen}} > \Delta_{\text{RL}}$.
-* **Blind Policy-Shift OPD** (`Direct-OPD`, `W2S-OPD`) **double-counts** pretraining progress wherever $\operatorname{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}} > 0$, over-sharpening logits and accelerating entropy collapse.
+* **Blind Policy-Shift OPD** (`Direct-OPD`, `W2S-OPD`) **double-counts** pretraining progress wherever $\mathrm{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}} > 0$, over-sharpening logits and accelerating entropy collapse.
 * **Residual Policy-Shift Migration (`Res-OPD`)** resolves both in a parameter-free, zero-extra-FLOP three-reference update by subtracting out the already-absorbed generational component.
 
 ---
