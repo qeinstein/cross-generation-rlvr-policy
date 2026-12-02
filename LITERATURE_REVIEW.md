@@ -1,6 +1,6 @@
 # Literature Review: Cross-Generation RLVR Policy Migration (2023–2026)
 
-This document synthesizes **37 foundational and recent papers (2023–late 2026)** across RLVR optimization, parameter geometry, cross-model weight/adapter transfer, entropy dynamics, and weak-to-strong on-policy distillation.
+This document synthesizes **38 foundational and recent papers (2023–late 2026)** across RLVR optimization, parameter geometry, cross-model weight/adapter transfer, entropy dynamics, and weak-to-strong on-policy distillation.
 
 ---
 
@@ -82,9 +82,9 @@ Existing literature explores **three distinct transport spaces**—**Weight / Ac
 | 32 | **GRAFT-RLVR** *(disambiguated)* | Sept 2026 | `arXiv:2609.37868` | *Gated Replacement of Answer-Failed groups with peer Trajectories*: replaces all-fail GRPO groups with successful peer-model rollouts at $\le$3B. |
 | 33 | **EOPD & REOPOLD** | Jin et al. (ICML 2026); Ko et al. (2026) | `arXiv:2603.07079`; *REOPOLD* | Prevented OPD entropy collapse via dynamic forward/reverse KL mixing (`EOPD`) and clipped token-credit relaxation (`REOPOLD`). |
 | 34 | **Sequential Beats Joint** | Li et al., EMNLP 2026 | *Interplay between OPD and RLVR* | Two-stage sequential `OPD` $\to$ `RLVR` consistently outperforms joint weighted optimization by separating coverage expansion from sharpening. |
-| 35 | **Direct-OPD & W2S-OPD** | Feng et al., July 2026 | `arXiv:2607.05394`; *W2S-OPD* | **Closest baseline:** Transfers $\Delta_{\text{RL}} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$ onto the student's rollouts, but adds $\Delta_{\text{RL}}$ blindly without accounting for generational pretraining shift $\Delta_{\text{Gen}}$. |
+| 35 | **Direct-OPD, $\text{OPD}^2$, & W2S-OPD** | Feng et al. (July 2026); Heo et al. (NAVER AI, July 2026) | `arXiv:2607.05394`; `arXiv:2607.15161`; *W2S-OPD* | **Closest baselines:** Transfer $\Delta_{\text{RL}} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$ onto the student's rollouts (`Direct-OPD`, On-Policy Delta Distillation $\text{OPD}^2$), but add $\Delta_{\text{RL}}$ blindly without accounting for generational pretraining shift $\Delta_{\text{Gen}}$. |
 | 36 | **OPRD & Waypoint-OPD** | Park et al. (Sept 2026); Oct 2026 | *OPRD*; `arXiv:2610.21601` | Amplify verifier-aligned teacher shifts (`OPRD`) or gate endpoint shifts via intermediate teacher checkpoint agreement (`Waypoint-OPD`), tested on same-generation scaling. |
-| 37 | **SCOUT** | Huang et al., Sept 2026 / NeurIPS | `arXiv:2609.38360` | Demonstrated that student rollouts in OPD are **off-policy for the teacher**, degrading teacher logit quality on long student prefixes without adaptation. |
+| 37 | **SCOUT** | Huang et al., Sept 2026 / NeurIPS | `arXiv:2609.38360` | Co-training framework adapting the teacher via RLVR on student prefixes after documenting that teacher continuation performance degrades as off-policy student prefixes grow longer. |
 
 ---
 
