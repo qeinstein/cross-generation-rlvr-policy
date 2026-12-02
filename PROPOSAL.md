@@ -2,13 +2,17 @@
 
 **Working Title:** *Upgrading Reasoning Policies: A Compute-Matched Study of Weight Transport, Distillation, and Adaptive Handoff for Cross-Generation RLVR Migration*
 
-**Target Venues:** ICML / NeurIPS / ICLR
+**Stage 1 Compute Budget:** **$50.00 hard cap** — **20.0 GPU-hours** on Hugging Face Jobs (`1× NVIDIA A100 80GB @ $2.50/hr`; do **not** use HF Spaces or ZeroGPU for RLVR training)
+
+**Publication Path:**
+1. **Stage 1 ($50 Small-Scale Paper):** Complete, standalone empirical & mechanistic study at the **1.5B–1.7B** scale (suitable for an arXiv preprint / ICML–NeurIPS–ICLR workshop paper or short paper).
+2. **Stage 2 (Expanded Scale-Up):** Once Stage 1 passes the Go/No-Go gate with positive results, expand budget to **4B–8B** models, multi-seed runs, `AIME 2025/2026` + `LiveCodeBench`, and out-of-sample cross-family validation for a full main-track **ICML / NeurIPS / ICLR** submission.
 
 ---
 
 ## 1. Problem Statement & Motivation
 
-Reinforcement Learning with Verifiable Rewards (RLVR) has become a primary driver of reasoning capabilities in open-weight models across mathematics, code generation, and structured tool-use workflows. However, RLVR post-training is computationally expensive—frequently consuming hundreds of thousands of long-horizon rollouts across multi-stage verifiable environments.
+Reinforcement Learning with Verifiable Rewards (RLVR) has become a primary driver of reasoning capabilities in open-weight models across mathematics, code generation, and structured workflows. However, RLVR post-training is computationally expensive—frequently consuming tens to hundreds of thousands of long-horizon rollouts.
 
 At the same time, open-weight foundation models refresh every 3–6 months (e.g., Qwen2.5 $\to$ Qwen3, Llama-3 $\to$ Llama-3.1). Whenever a stronger base model $M_2^{\text{base}}$ is released, teams operating an expensive legacy policy $M_1^{\text{RL}}$ face a recurring **post-hoc migration** problem: **how to transfer the reasoning policy learned on $M_1^{\text{RL}}$ onto $M_2^{\text{base}}$ without modifying $M_1$'s architecture in advance, without re-running full RLVR from scratch, and without silently capping $M_2$'s final reasoning ceiling?**
 
@@ -31,60 +35,64 @@ Existing transfer and distillation work does not resolve this regime:
 ## 2. Core Research Questions
 
 1. **RQ1 (Controlled SFT vs. RLVR Geometric Transportability):** In an apples-to-apples comparison on identical $(M_1, M_2)$ pairs across **same-lineage** vs. **cross-generation** upgrades, how does transporting $\Delta W_{\text{RLVR}}$ compare to transporting $\Delta W_{\text{SFT}}$ under direct addition, activation bridges (`GRAFT`-style), and rank-1 temporal projection (`RELEX` $V_1$)? What fraction of any failure is explained by effective rank, update norm disparity, or input-trigger ($v^\top x$) misalignment?
-2. **RQ2 (The Compute–Ceiling Frontier & Fast From-Scratch Baselines):** At strictly matched total compute (FLOPs / GPU-hours) covering 20%, 40%, and 60% of full GRPO, how do Weight/Bridge Transport, Off-Policy Rollout-SFT, Static On-Policy Distillation, and **Adaptive-Handoff On-Policy Migration** compare against both **From-Scratch RLVR** and **From-Scratch RLVR + `RELEX`**, particularly when stratified into warm-startable vs. **cold-start-hard / sparse-reward** problems?
-3. **RQ3 (The Weak-Teacher Ceiling & Entropy Tax):** Does initializing $M_2$ via Off-Policy Rollout-SFT induce policy entropy collapse ($H(\pi_\theta)$) and mode-locking that cap Pass@$k$ ($k \in \{1, 8, 32\}$)? Conversely, does static On-Policy Distillation preserve entropy yet still cap $M_2$ below $M_2^{\text{RL, full}}$ unless KL supervision from the weaker teacher $M_1^{\text{RL}}$ is dynamically annealed?
-4. **RQ4 (Actionable Migration Decision Matrix):** Can lightweight pre-migration diagnostics—specifically base-model representation alignment, cold-start reward sparsity on $M_2^{\text{base}}$, and teacher-student KL/win-rate gap—form a reliable decision matrix for choosing among From-Scratch RLVR (+ `RELEX`), Rollout-SFT, and Adaptive-Handoff OPD, validated out-of-sample on held-out 1.5B–4B model pairs?
+2. **RQ2 (The Compute–Ceiling Frontier & Fast From-Scratch Baselines):** At strictly matched total compute (FLOPs / A100-hours) against a 100% GRPO reference, how do Weight/Bridge Transport, Off-Policy Rollout-SFT, Static On-Policy Distillation, and **Adaptive-Handoff On-Policy Migration** compare against both **From-Scratch RLVR** and **From-Scratch RLVR + `RELEX`**, particularly when stratified into warm-startable vs. **cold-start-hard / sparse-reward** problems?
+3. **RQ3 (The Weak-Teacher Ceiling & Entropy Tax):** Does initializing $M_2$ via Off-Policy Rollout-SFT induce policy entropy collapse ($H(\pi_\theta)$) and mode-locking that cap Pass@$k$ ($k \in \{1, 16\}$)? Conversely, does static On-Policy Distillation preserve entropy yet still cap $M_2$ below $M_2^{\text{RL, full}}$ unless KL supervision from the weaker teacher $M_1^{\text{RL}}$ is dynamically annealed?
+4. **RQ4 (Actionable Migration Decision Matrix):** Can lightweight pre-migration diagnostics—base-model representation alignment, cold-start reward sparsity on $M_2^{\text{base}}$, and teacher-student KL/win-rate gap—form a reliable decision matrix for choosing among From-Scratch RLVR (+ `RELEX`), Rollout-SFT, and Adaptive-Handoff OPD, calibrated on the 1.5B–1.7B pairs (with optional sanity check on `Qwen/Qwen3-0.6B-Base` if budget remains, and full out-of-sample validation in Stage 2)?
 
 ---
 
-## 3. Experimental Design
+## 3. $50 Small-Scale Experimental Design
 
-To separate backbone refresh effects from genuine representation-space shifts—and to ensure $M_2^{\text{base}}$ does not start ahead of $M_1^{\text{RL}}$—all target models are explicitly **`-Base`** checkpoints (unless testing a modality/instruct-aligned sibling pair).
+To maximize scientific signal per dollar, Stage 1 trains **one shared source policy** $M_1^{\text{RL}}$ (plus one matched $M_1^{\text{SFT}}$ for RQ1) and migrates it onto two carefully chosen `-Base` target models covering both regimes.
 
-### 3.1 Model Upgrade Regimes
+### 3.1 Model Upgrade Regimes (Single Shared Source $M_1$)
 
 | Regime | Source Model ($M_1$) | Target Base ($M_2$) | Structural / Pretraining Shift |
 | --- | --- | --- | --- |
-| **A. Same-Lineage** | `Qwen2.5-7B-Base` | `Qwen2.5-Math-7B-Base` (or `Qwen2.5-Coder-7B-Base`) | Shared architecture & initialization; continual pretraining shift |
-| **A. Same-Lineage (Alt)** | `Llama-3-8B` | `Llama-3.1-8B` (or `Qwen2.5-7B-Base` $\to$ `Qwen2.5-VL-7B`) | Same-family backbone / modality refresh |
-| **B. Cross-Generation** | `Qwen2.5-Math-7B-Base` / `Qwen2.5-7B-Base` | `Qwen3-4B-Base` and `Qwen3-8B-Base` | Independent pretraining, QK-Norm, unaligned neuron basis |
+| **A. Same-Lineage** | `Qwen/Qwen2.5-1.5B` | `Qwen/Qwen2.5-Math-1.5B` | Shared architecture & initialization; continual math pretraining shift |
+| **B. Cross-Generation** | `Qwen/Qwen2.5-1.5B` | `Qwen/Qwen3-1.7B-Base` | Independent pretraining, QK-Norm, unaligned neuron basis |
 
-*Out-of-sample validation pairs (Phase 3, lightweight 1.5B–4B scale):* Additional cross-family and cross-size pairs (e.g., `Qwen2.5-1.5B-Base` $\to$ `Qwen3-1.7B-Base`, `Qwen2.5-3B-Base` $\to$ `Qwen3-4B-Base`, and `Llama-3.2-3B` $\to$ `Qwen3-4B-Base` via outcome/importance-weighted migration) to test RQ4 beyond $N=4$ pairs.
+*Why full-parameter training on 1× A100 80GB works cleanly here:* At 1.5B–1.7B scale, full-parameter BF16 training with `AdamW8bit` + gradient checkpointing uses ~15–18 GB VRAM, a frozen BF16 teacher ($M_1^{\text{RL}}$) adds ~3 GB, and colocated vLLM rollout generation comfortably uses the remaining ~55+ GB of HBM on a single A100 80GB. Running full-parameter GRPO also avoids LoRA rank-collapse confounds (*Structure Over Scale*, 2026) during the Stage 1 study.
 
-### 3.2 Verifiable Domains, Cold-Start Stratification & Benchmarks
+### 3.2 Verifiable Benchmarks Matched to 1.5B–1.7B Signal
 
-* **Mathematics:** Train on verifiable math prompts (e.g., DAPO-Math / OpenR1-Math / MATH train); evaluate on **MATH-500**, **AIME 2025/2026** (reporting both **avg@32** and **Pass@$k$** to control for 30-problem variance), and **OlympiadBench**.
-* **Code Generation:** Train on unit-test-verified coding tasks; evaluate on **LiveCodeBench** and **MBPP+**.
-* **Warm-Startable vs. Cold-Start-Hard Stratification:** Partition training/evaluation prompts using $M_2^{\text{base}}$'s initial Pass@16:
-  * *Warm-startable:* $\text{Pass@16}(M_2^{\text{base}}) > 0$ (where standard GRPO and `RELEX` have immediate non-zero reward gradients).
-  * *Cold-start-hard / Sparse-reward:* $\text{Pass@16}(M_2^{\text{base}}) \approx 0$ while $\text{Pass@16}(M_1^{\text{RL}}) > 0$. On these prompts, standard GRPO suffers zero-advantage groups and early `RELEX` has minimal reward signal to extrapolate, isolating where teacher migration provides irreplaceable value.
+* **Training Corpus:** Verifiable mathematics prompts (MATH Levels 1–5 / DAPO-Math difficulty-filtered subset), with max response length capped at **1,536–2,048 tokens** to keep single-A100 rollout throughput high.
+* **Primary Evaluation Suite:**
+  * **MATH-500** (overall accuracy + **Levels 4–5 hard split**),
+  * **AMC23** (reporting **avg@16** and **Pass@16** to control small-benchmark variance),
+  * **GSM8K** (sanity/regression check), and
+  * **MBPP+** (lightweight zero-shot transfer check; full Code RLVR on `LiveCodeBench` and `AIME 2025/2026` are deferred to Stage 2 at 4B–8B scale where base models have non-trivial signal).
+* **Warm-Startable vs. Cold-Start-Hard Stratification:** Partition training and evaluation prompts using $M_2^{\text{base}}$'s initial Pass@16:
+  * *Warm-startable:* $\text{Pass@16}(M_2^{\text{base}}) > 0$ (where standard GRPO and `RELEX` receive immediate non-zero reward gradients).
+  * *Cold-start-hard / Sparse-reward:* $\text{Pass@16}(M_2^{\text{base}}) \approx 0$ while $\text{Pass@16}(M_1^{\text{RL}}) > 0$. Here standard GRPO suffers zero-advantage groups and early `RELEX` lacks reward signal to extrapolate, isolating where teacher migration provides decisive value.
 
 ### 3.3 Migration Methods & Strict Compute Accounting
 
-Every migration pipeline is evaluated at **20%, 40%, and 60%** of the total FLOPs / GPU-hours used by **From-Scratch RLVR on $M_2^{\text{base}}$** (100% reference budget).
+#### Reference Scale & Zero-Cost Checkpoint Reuse
+* **100% Reference Run:** **150 GRPO steps** on a single A100 80GB (64 prompts/step × 8 rollouts/prompt = 512 rollouts/step $\approx$ 76,800 rollouts total; ~62 seconds/step $\approx$ **2.6 hours** per full run using `verl` or `TRL` + colocated vLLM).
+* **Free Intermediate & `RELEX` Baselines:** Saving checkpoints every 15 steps during the 100% From-Scratch runs automatically yields the **20%, 40%, 60%, and 100%** scratch curves *and* the **20% From-Scratch + `RELEX`** rank-1 extrapolation baseline at zero extra training cost.
 
 #### Compute-Accounting Rules
-To ensure fair FLOP- and wall-clock-matched comparisons:
-1. **From-Scratch RLVR (100%):** Counts all $M_2$ rollout generation, verifier execution, and policy forward/backward updates.
-2. **From-Scratch RLVR + `RELEX`:** Counts the 15–20% GRPO prefix plus checkpoint SVD/extrapolation overhead.
-3. **Weight-Space & Activation Bridges:** Counts paired activation collection and bridge-optimization FLOPs/GPU-hours plus subsequent GRPO polish.
-4. **Off-Policy Rollout-SFT:** Reports **two accounting conventions**: *(i) Logged-rollout* (zero sampling cost, assuming verified trajectories were already logged during $M_1^{\text{RL}}$'s training) and *(ii) Fresh-rollout* (explicitly charging $M_1^{\text{RL}}$ rollout generation FLOPs/GPU-hours to the migration budget).
-5. **On-Policy Distillation (Static & Adaptive-Handoff):** Explicitly includes the **$M_1^{\text{RL}}$ teacher forward-pass FLOPs/GPU-hours** required to score $M_2$'s on-policy rollouts, in addition to $M_2$ rollout generation and gradient updates.
+1. **From-Scratch RLVR (100%):** Counts all $M_2$ rollout generation, verifier checks, and policy updates.
+2. **From-Scratch RLVR + `RELEX` (20%):** Uses the 30-step (20%) GRPO prefix plus negligible CPU/GPU SVD extrapolation cost.
+3. **Weight-Space & Activation Bridges:** Counts paired activation extraction and bridge-fitting time plus subsequent GRPO polish.
+4. **Off-Policy Rollout-SFT:** Reports **two conventions**: *(i) Logged-rollout* (zero sampling cost, reusing verified trajectories logged during $M_1^{\text{RL}}$'s prior run) and *(ii) Fresh-rollout* (charging $M_1^{\text{RL}}$ rollout generation hours to the budget).
+5. **On-Policy Distillation (Static & Adaptive-Handoff):** Explicitly charges the **$M_1^{\text{RL}}$ teacher forward-pass time** required to score $M_2$'s on-policy rollouts, alongside $M_2$ rollouts and gradient updates.
 
 #### Candidate Methods
-1. **From-Scratch RLVR (Reference):** Standard GRPO run directly on $M_2^{\text{base}}$ to convergence.
-2. **From-Scratch RLVR + `RELEX` (Fast Scratch Baseline):** Rank-1 trajectory extrapolation from the first 15–20% of GRPO checkpoints on $M_2^{\text{base}}$, matching the 20% compute slice.
+1. **From-Scratch RLVR (Reference):** Standard GRPO directly on $M_2^{\text{base}}$ (150 steps = 100%).
+2. **From-Scratch RLVR + `RELEX` (Fast Scratch Baseline):** Rank-1 trajectory extrapolation from the first 30 steps (20% budget).
 3. **Weight-Space & Activation-Bridge Transport (+ Short GRPO):**
-   * *Direct Delta Addition:* $W_{M_2} + \alpha \Delta W_{M_1}$ (same-lineage pairs).
-   * *Activation-Space Bridge (`GRAFT`-style):* Lightweight linear/orthogonal alignment mapping $M_1$'s RLVR updates into $M_2$'s hidden-state space.
-   * *Rank-1 Temporal Direction (`RELEX` $V_1$) / SVD Transport:* Projecting only the dominant RLVR update direction into $M_2$ to test whether the temporal 1D ray survives base-model shifts.
-   * *Controlled SFT-vs-RLVR Bridge Ablation:* On the exact same $(M_1, M_2)$ pair, train matched SFT and RLVR checkpoints on $M_1$ and apply the identical weight/activation bridge to $\Delta W_{\text{SFT}}$ vs. $\Delta W_{\text{RLVR}}$.
-4. **Off-Policy Rollout-SFT (+ Short GRPO):** Rejection-sample verified rollouts from $M_1^{\text{RL}}$, run 1–2 epochs of SFT on $M_2^{\text{base}}$, followed by GRPO polish.
-5. **Static On-Policy Distillation (+ Short GRPO):** $M_2$ samples rollouts on-policy; $M_1^{\text{RL}}$ provides token-level Reverse-KL supervision alongside verifiable outcome rewards, followed by pure GRPO polish.
-   * *Cross-Generation Tokenizer Alignment (`Qwen2.5` $\to$ `Qwen3`):* Although `Qwen2.5` and `Qwen3` share the same core BBPE family, their `vocab_size` padding and special/control tokens (`<think>`, `</think>`, agent tags, `eos_token_id`) differ. Token-level Reverse-KL will restrict KL computation via **shared-vocabulary intersection masking** and standardize CoT prompt/stop-token formatting across $M_1^{\text{RL}}$ and $M_2$.
+   * *Direct Delta Addition:* $W_{M_2} + \alpha \Delta W_{M_1}$ (Regime A same-lineage).
+   * *Activation-Space Bridge (`GRAFT`-style):* Lightweight linear/orthogonal alignment mapping $M_1$'s updates into $M_2$'s hidden states.
+   * *Rank-1 Temporal Direction (`RELEX` $V_1$) / SVD Transport:* Projecting only the dominant RLVR update direction into $M_2$.
+   * *Controlled SFT-vs-RLVR Bridge Ablation (RQ1):* Using $M_1^{\text{SFT}}$ and $M_1^{\text{RL}}$ trained from the identical `Qwen/Qwen2.5-1.5B` base, apply the exact same bridge to $\Delta W_{\text{SFT}}$ vs. $\Delta W_{\text{RLVR}}$.
+4. **Off-Policy Rollout-SFT (+ Short GRPO):** Rejection-sample verified rollouts from $M_1^{\text{RL}}$, run 1–2 epochs of SFT on $M_2^{\text{base}}$, followed by short GRPO polish.
+5. **Static On-Policy Distillation (+ Short GRPO):** $M_2$ samples rollouts on-policy; $M_1^{\text{RL}}$ supplies token-level Reverse-KL supervision alongside verifiable outcome rewards, followed by pure GRPO polish.
+   * *Cross-Generation Tokenizer Alignment (`Qwen2.5` $\to$ `Qwen3`):* Because `Qwen2.5` and `Qwen3` share the core BBPE family but differ in `vocab_size` padding and special/control tokens (`<think>`, `</think>`, `eos_token_id`), token-level Reverse-KL applies **shared-vocabulary intersection masking** and standardized CoT/stop-token templates across both models.
 6. **Adaptive-Handoff On-Policy Migration (Proposed Method):** To resolve the *Weak-Teacher-to-Strong-Base Ceiling Paradox*, combine verifiable outcome rewards with a **per-prompt, performance-gated Reverse-KL weight** $\beta(x, t)$:
-   * Maintain KL guidance from $M_1^{\text{RL}}$ on prompts where $M_2$ still trails $M_1^{\text{RL}}$ or suffers near-zero reward variance (cold-start-hard regime).
-   * Automatically anneal $\beta(x, t) \to 0$ once $M_2$'s rolling empirical win-rate/reward on prompt $x$ (or global batch entropy/reward) matches or exceeds $M_1^{\text{RL}}$, smoothly handing control to pure verifiable RLVR (and optionally combining with `RELEX` extrapolation post-handoff).
+   * Retain KL guidance from $M_1^{\text{RL}}$ on prompts where $M_2$ still trails $M_1^{\text{RL}}$ or suffers near-zero reward variance (cold-start-hard slice).
+   * Automatically anneal $\beta(x, t) \to 0$ once $M_2$'s rolling empirical reward/win-rate on prompt $x$ matches or exceeds $M_1^{\text{RL}}$, handing control smoothly to pure verifiable RLVR.
 
 ---
 
@@ -92,56 +100,63 @@ To ensure fair FLOP- and wall-clock-matched comparisons:
 
 Every accuracy curve will be paired with four quantitative diagnostics:
 
-1. **Pass@1 vs. Pass@32 (and avg@32 on AIME):** Distinguishes genuine exploration expansion (Pass@32 improves or holds) from mode sharpening (Pass@1 rises early while Pass@32 collapses).
-2. **Policy Entropy Trajectories ($H(\pi_\theta)$):** Tracks token-level entropy across warm-start and GRPO polish to test whether Rollout-SFT triggers irreversible entropy collapse relative to Static OPD, Adaptive-Handoff OPD, and From-Scratch RLVR.
-3. **Controlled SFT vs. RLVR Update Geometry:** Compares $\Delta W_{\text{SFT}}$ and $\Delta W_{\text{RLVR}}$ on identical $(M_1, M_2)$ pairs along three axes:
+1. **Pass@1 vs. Pass@16 (and avg@16 on AMC23 / MATH-500 Hard):** Separates genuine exploration expansion (Pass@16 rises or holds) from mode sharpening (Pass@1 rises early while Pass@16 collapses).
+2. **Policy Entropy Trajectories ($H(\pi_\theta)$):** Tracks token-level entropy across warm-start and GRPO polish to test whether Rollout-SFT causes irreversible entropy collapse compared to Static OPD, Adaptive-Handoff OPD, and From-Scratch RLVR.
+3. **Controlled SFT vs. RLVR Update Geometry:** Compares $\Delta W_{\text{SFT}}$ and $\Delta W_{\text{RLVR}}$ from `Qwen/Qwen2.5-1.5B` along three axes:
    * *Effective rank* (singular value spectrum / stable rank per weight matrix),
    * *Update norm disparity* ($\|\Delta W\|_F$ ratio), and
    * *Input-trigger alignment* (cosine alignment and sign-flip rate of $v^\top x$ when projecting source rank-$k$ components onto $M_2$'s hidden states).
-4. **KL-to-Base Drift & Teacher-Exceedance Rate:** Measures $D_{\text{KL}}(\pi_{\text{migrated}} \Vert \pi_{M_2^{\text{base}}})$ during warm-start and tracks the fraction of training prompts on which $M_2$ surpasses $M_1^{\text{RL}}$'s reward ceiling over time.
+4. **KL-to-Base Drift & Teacher-Exceedance Rate:** Tracks $D_{\text{KL}}(\pi_{\text{migrated}} \Vert \pi_{M_2^{\text{base}}})$ during warm-start and the fraction of prompts where $M_2$ surpasses $M_1^{\text{RL}}$'s reward over training.
 
 ---
 
-## 5. Phased Execution Plan & Falsification Gates (12 Weeks)
+## 5. Line-Item $50 Compute Budget Ledger (HF Jobs)
 
-### Phase 1: Falsification Pilot (Weeks 1–3)
-* **Scope:** Math domain only (`MATH-500`, `AIME 2025/2026` avg@32, cold-start-hard slice); two clean pairs: `Qwen2.5-7B-Base` $\to$ `Qwen2.5-Math-7B-Base` (same-lineage) and `Qwen2.5-Math-7B-Base` $\to$ `Qwen3-4B-Base` (cross-generation).
-* **Experiments:**
-  * Train $M_1^{\text{RL}}$ once (plus matched $M_1^{\text{SFT}}$ for the controlled RQ1 ablation).
-  * Run **From-Scratch RLVR** (100% reference), **From-Scratch RLVR + `RELEX`** (20%), **Weight/Bridge Transport**, **Rollout-SFT**, **Static OPD**, and **Adaptive-Handoff OPD** at 25% compute.
-* **Go/No-Go Gate:**
-  * *Strong Positive:* Adaptive-Handoff OPD preserves Pass@32, breaks the weak-teacher ceiling on `Qwen3-4B-Base`, and beats From-Scratch RLVR + `RELEX` on the cold-start-hard slice at $\le$30% compute.
-  * *Clean Negative (Still Publishable):* If weight/bridge transport fails on $\Delta W_{\text{RLVR}}$ while succeeding on $\Delta W_{\text{SFT}}$ on the identical pair, isolate the geometric cause (rank vs. norm vs. $v^\top x$ sign flips) and establish the compute–ceiling trade-off across distillation recipes.
+All jobs run on **Hugging Face Jobs (`1× NVIDIA A100 80GB @ $2.50/hr`)** with strict `--timeout` wall-clock caps and automatic checkpoint saving to HF Hub so zero idle GPU time is billed.
 
-### Phase 2: Full Compute-Matched Matrix & Code Domain (Weeks 4–8)
-* Scale cross-generation experiments to **`Qwen3-8B-Base`** and add **`Llama-3-8B` $\to$ `Llama-3.1-8B`**.
-* Add the **Code Generation** domain (`LiveCodeBench`, `MBPP+`) to test generality beyond math CoT.
-* Sweep **20%, 40%, 60%, and 100%** compute budgets (under both logged-rollout and fresh-rollout Rollout-SFT accounting) and run ablations on KL temperature, handoff gating threshold, and Migration + `RELEX` synergy.
+| Step | Work Package | Runs / Scope | A100 Hours | Cost ($2.50/hr) |
+| --- | --- | --- | :---: | :---: |
+| **0** | **Smoke Test & Cold-Start Audit** | End-to-end `verl`/vLLM throughput benchmark, `Qwen2.5`$\leftrightarrow$`Qwen3` shared-vocab KL mask check, Pass@16 cold-start-hard slice verification | **1.0 hr** | **$2.50** |
+| **1** | **Shared Source $M_1$ Training** | 100% GRPO on `Qwen/Qwen2.5-1.5B` $\to M_1^{\text{RL}}$ (150 steps, 2.6h) + matched $M_1^{\text{SFT}}$ on verified traces (0.4h) | **3.0 hrs** | **$7.50** |
+| **2** | **100% From-Scratch Baselines** | Full 150-step GRPO on `Qwen2.5-Math-1.5B` (2.6h) and `Qwen3-1.7B-Base` (2.6h); checkpoints every 15 steps yield 20–100% curve + free 20% `RELEX` | **5.2 hrs** | **$13.00** |
+| **3** | **RQ1 Weight/Bridge Transport** | Controlled $\Delta W_{\text{SFT}}$ vs. $\Delta W_{\text{RLVR}}$ direct/bridge/SVD geometry diagnostics (0.6h) + 25% GRPO polish on both targets (1.4h) | **2.0 hrs** | **$5.00** |
+| **4** | **RQ2/RQ3 Distillation Matrix** | Across both targets at 25% & 50% matched budgets: Rollout-SFT + GRPO (1.8h), Static OPD + GRPO (2.0h), Adaptive-Handoff OPD (2.0h) | **5.8 hrs** | **$14.50** |
+| **5** | **Evals, 2nd Seed & Buffer** | Batched vLLM Pass@16 / avg@16 across MATH-500, AMC23, GSM8K, MBPP+ (1.2h) + 1 headline confirmation seed on `Qwen3-1.7B-Base` (1.0h) + retry buffer (0.8h) | **3.0 hrs** | **$7.50** |
+| **Total** | **Complete Stage 1 Study** | **Full small-scale empirical & mechanistic paper** | **20.0 hrs** | **$50.00** |
 
-### Phase 3: Out-of-Sample Decision Matrix & Release (Weeks 9–12)
-* Validate the RQ4 migration decision matrix out-of-sample on lightweight 1.5B–4B pairs (`Qwen2.5-1.5B-Base` $\to$ `Qwen3-1.7B-Base`, `Qwen2.5-3B-Base` $\to$ `Qwen3-4B-Base`, `Llama-3.2-3B` $\to$ `Qwen3-4B-Base`).
-* Finalize figures, statistical error bars (multi-seed GRPO + avg@32), manuscript, and open-source release of training/evaluation scripts and migration benchmarks.
-
-### Execution Rigor & Baseline Standards
-* **Strong, Well-Tuned Scratch Baselines:** Tune learning rate, clipping/KL penalties, and group size for the From-Scratch GRPO (+ `RELEX`) reference so any migration gains reflect real sample-efficiency or cold-start advantages rather than an under-tuned baseline.
-* **Early Cold-Start-Hard Slice Verification:** Before launching the full pilot matrix, measure the empirical mass of prompts satisfying $\text{Pass@16}(M_2^{\text{base}}) \approx 0$ and $\text{Pass@16}(M_1^{\text{RL}}) > 0$. If standard math sets are too easy for `Qwen3-4B-Base`, immediately shift training/evaluation weight toward harder subsets (`DeepMath-Hard`, `OlympiadBench`, `AIME`) and `LiveCodeBench`.
-* **Variance Control:** Report `avg@32` and `Pass@k` across multiple random seeds on all primary comparisons so separated Pareto curves stand clearly above RLVR optimization noise.
+### Execution Rigor & Cost Guardrails
+* **Strong, Well-Tuned Scratch Baselines:** Spend Step 0 verifying LR, KL penalty, and group size ($G=8$) so the 100% From-Scratch GRPO (+ `RELEX`) curves are genuinely competitive—not strawmen.
+* **Early Cold-Start-Hard Slice Verification:** Measure $\text{Pass@16}(M_2^{\text{base}}) \approx 0$ vs. $\text{Pass@16}(M_1^{\text{RL}}) > 0$ in Step 0. If standard MATH Levels 1–3 are already too easy for `Qwen/Qwen3-1.7B-Base`, immediately weight the training and evaluation slices toward MATH Levels 4–5 and AMC-difficulty prompts before spending Step 2 compute.
+* **Variance Control:** Report `avg@16` and `Pass@16` on all benchmarks and allocate 1.0 hr in Step 5 to confirm the headline Adaptive-Handoff vs. Rollout-SFT/Scratch gap on a second random seed.
+* **Platform Discipline:** Always launch via **HF Jobs** with hard wall-clock timeouts (e.g., `--timeout 3h`) and automated artifact push—never leave an interactive HF Space running idle. If single-A100 step time exceeds ~75s/step in Step 0, trim the 100% reference budget from 150 steps to 110–120 steps (scaling 20–60% slices proportionally) to stay strictly inside the $50.00 cap.
 
 ---
 
-## 6. Expected Contributions & Risk Mitigation
+## 6. Go/No-Go Gate & Stage 2 Scale-Up Path (4B–8B)
+
+### Stage 1 Go/No-Go Signal (End of $50 Study)
+* **Strong Positive (Proceed to Stage 2):** Adaptive-Handoff OPD preserves Pass@16 and entropy $H(\pi_\theta)$, breaks past $M_1^{\text{RL}}$'s accuracy ceiling on `Qwen/Qwen3-1.7B-Base`, and beats From-Scratch GRPO + `RELEX` at $\le$30–40% compute on the cold-start-hard slice, while RQ1 cleanly isolates why weight/activation bridges behave differently on $\Delta W_{\text{SFT}}$ vs. $\Delta W_{\text{RLVR}}$.
+* **Clean Negative (Still Publishable at Small Scale):** Weight/bridge transport fails on $\Delta W_{\text{RLVR}}$ while succeeding on $\Delta W_{\text{SFT}}$ on the exact same pair, and/or Rollout-SFT vs. OPD vs. `RELEX` reveals a clean Pareto law under strict FLOP accounting.
+
+### Stage 2 Expansion Plan (Once Positive Results Are Confirmed)
+With Stage 1 validated for $50, expand compute (~$2,500–$5,000 on 8× H100/H200 cloud nodes for 2–3× better rollout throughput per dollar than 8× A100) to upgrade the study into a full **ICML / NeurIPS / ICLR** submission:
+1. **Model Scale-Up:** `Qwen2.5-Math-7B-Base` $\to$ `Qwen3-4B-Base` and `Qwen3-8B-Base`, plus `Llama-3-8B` $\to$ `Llama-3.1-8B`.
+2. **Harder Benchmarks & Second Domain:** Add **AIME 2025/2026** (avg@32 / Pass@32), **OlympiadBench**, and full RLVR in **Code Generation** (`LiveCodeBench`, `MBPP+`).
+3. **Full Multi-Seed & Out-of-Sample RQ4 Validation:** 3-seed error bars across 20%/40%/60%/100% budgets and out-of-sample testing of the RQ4 decision matrix across additional cross-family pairs (`Llama-3.2-3B` $\to$ `Qwen3-4B-Base`).
+
+---
+
+## 7. Expected Contributions & Risk Mitigation
 
 ### Primary Contributions
 1. **First Compute-Matched Taxonomy of Post-Hoc RLVR Policy Migration:** Evaluates weight/activation bridges, off-policy rollout SFT, static OPD, adaptive-handoff migration, and fast from-scratch RLVR (`RELEX`) on equal FLOP/GPU-hour budgets.
-2. **Controlled Mechanistic Account of RLVR Transfer Failure:** Apples-to-apples ablation of $\Delta W_{\text{SFT}}$ vs. $\Delta W_{\text{RLVR}}$ on identical model pairs, separating effective rank, norm disparity, and input-trigger misalignment, paired with Pass@1 vs. Pass@32 and entropy trajectories.
-3. **Adaptive-Handoff Migration for Weak-Teacher-to-Strong-Base Upgrades:** A simple, architecture-agnostic method that leverages $M_1^{\text{RL}}$ to overcome sparse-reward cold starts while annealing KL supervision before $M_1^{\text{RL}}$ caps $M_2$'s ceiling.
+2. **Controlled Mechanistic Account of RLVR Transfer Failure:** Apples-to-apples ablation of $\Delta W_{\text{SFT}}$ vs. $\Delta W_{\text{RLVR}}$ on identical model pairs, separating effective rank, norm disparity, and input-trigger misalignment alongside Pass@1 vs. Pass@16 and entropy trajectories.
+3. **Adaptive-Handoff Migration for Weak-Teacher-to-Strong-Base Upgrades:** An architecture-agnostic method that uses $M_1^{\text{RL}}$ to overcome sparse-reward cold starts while annealing KL supervision before $M_1^{\text{RL}}$ caps $M_2$'s ceiling.
 
 ### Risk Mitigation
-* **Risk 1: From-Scratch RLVR + `RELEX` matches migration on standard math.**
-  * *Mitigation:* Explicitly stratify evaluation into warm-startable vs. cold-start-hard slices (where early GRPO gradients are near zero) and test **Adaptive-Handoff Migration + `RELEX`**, verifying whether migration unlocks earlier extrapolatable trajectories on hard reasoning tasks.
-* **Risk 2: Off-Policy Rollout-SFT matches OPD on Pass@1.**
-  * *Mitigation:* Compare at both low (20%) and higher (60%) compute budgets and examine Pass@32 and harder out-of-distribution splits (`AIME 2025/2026`, `LiveCodeBench`). If Rollout-SFT genuinely matches OPD without Pass@32 collapse under logged-rollout accounting, that counter-intuitive empirical finding is valuable in its own right.
-* **Risk 3: Static OPD caps $M_2$ below $M_2^{\text{RL, full}}$.**
-  * *Mitigation:* Directly motivates and tests **Adaptive-Handoff OPD** ($\beta(x, t) \to 0$ upon teacher exceedance) as a core algorithmic contribution.
-* **Risk 4: Compute constraints at 8B scale.**
-  * *Mitigation:* Validate all pipelines on `Qwen3-4B-Base` in Phase 1 before scaling to `Qwen3-8B-Base`, use vLLM/SGLang for rollout throughput, and reuse a single trained $M_1^{\text{RL}}$ checkpoint across all target $M_2$ runs.
+* **Risk 1: `Qwen/Qwen2.5-1.5B` + GRPO ($M_1^{\text{RL}}$) is weaker than `Qwen/Qwen3-1.7B-Base` on standard math.**
+  * *Mitigation:* Checked immediately in Step 0. If `Qwen3-1.7B-Base` starts too strong on MATH Levels 1–3, train/eval on the verified cold-start-hard slice (Levels 4–5 + AMC23) or start $M_1^{\text{RL}}$ from `Qwen/Qwen2.5-Math-1.5B` for the cross-generation pair while keeping `Qwen/Qwen2.5-1.5B` $\to$ `Qwen/Qwen2.5-Math-1.5B` for same-lineage.
+* **Risk 2: From-Scratch RLVR + `RELEX` catches up on warm-startable math.**
+  * *Mitigation:* Cold-start-hard stratification isolates zero-gradient prompts where early `RELEX` has no signal to extrapolate, and we also test **Adaptive-Handoff Migration + `RELEX`**.
+* **Risk 3: Single-A100 step time runs slower than ~75s/step.**
+  * *Mitigation:* Benchmark step time in Step 0; if slower, reduce 100% reference from 150 to 110–120 steps or tighten `max_tokens` from 2048 to 1536 so the entire matrix stays strictly within 20.0 A100 hours ($50.00).
