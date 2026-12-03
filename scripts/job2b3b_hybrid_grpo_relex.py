@@ -455,7 +455,7 @@ def main():
         tok.padding_side = "left"
         enc = tok(flat_prompts, return_tensors="pt", padding=True, truncation=True, max_length=512).to(device)
         in_len = enc["input_ids"].shape[1]
-        with torch.inference_mode():
+        with torch.no_grad():
             out = student.generate(
                 **enc, max_new_tokens=768, do_sample=True, temperature=1.0, top_p=0.95,
                 pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id,
@@ -506,7 +506,7 @@ def main():
             lp_s = F.log_softmax(logits_s, dim=-1)
             tok_lp_s = lp_s.gather(-1, mb_ids[:, in_len:].unsqueeze(-1)).squeeze(-1)
 
-            with torch.inference_mode():
+            with torch.no_grad():
                 logits_r = ref_m2(input_ids=mb_ids, attention_mask=mb_fmask).logits[:, in_len - 1 : -1, :].float()
                 lp_r = F.log_softmax(logits_r, dim=-1)
                 tok_lp_r = lp_r.gather(-1, mb_ids[:, in_len:].unsqueeze(-1)).squeeze(-1)
