@@ -1,0 +1,118 @@
+{
+  "eval_name": "phase6_step0_code_rlvr",
+  "models": {
+    "m1_base": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "m1_rl": "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule",
+    "m2_base": "Qwen/Qwen3-1.7B-Base"
+  },
+  "dataset": "evalplus/humanevalplus (first 120)",
+  "total_wall_sec": 690.2,
+  "estimated_a100_cost_usd": 0.479,
+  "gen_seconds": {
+    "m2_base": 207.4,
+    "m1_rl": 264.1
+  },
+  "vocab_intersection": {
+    "lens": [
+      151665,
+      151665,
+      151669
+    ],
+    "checked_range": 151665,
+    "shared_exact_id_count": 151665,
+    "shared_fraction": 1.0
+  },
+  "cold_start_audit": {
+    "n_problems": 120,
+    "m1_avg_at_k": 0.3677,
+    "m2_avg_at_k": 0.1469,
+    "m1_pass_at_k": 0.7083,
+    "m2_pass_at_k": 0.5167,
+    "cold_start_hard_count": 36,
+    "cold_start_hard_frac": 0.3,
+    "m2_beats_m1_zero_count": 13,
+    "both_zero_count": 22
+  },
+  "overlap_vs_sharpening_null": {
+    "m2_on_m2_rollouts": {
+      "m1_base_mean_entropy": 0.2069,
+      "m2_base_mean_entropy": 0.3237,
+      "matched_null_T": 1.0,
+      "matched_null_mean_entropy": 0.2069,
+      "fork_entropy_80pct_threshold": 0.6006,
+      "all_tokens": {
+        "n_tokens": 66661,
+        "mean_abs_delta_rl": 0.03139,
+        "mean_abs_delta_gen": 0.26053,
+        "absorbed_frac_gen": 0.1657,
+        "absorbed_frac_temp_null": 0.0,
+        "excess_absorption_over_null": 0.1657,
+        "sign_agreement_frac": 0.187,
+        "res_zeroed_frac": 0.1663,
+        "corr_rl_gen": -0.5319
+      },
+      "routine_80pct": {
+        "n_tokens": 53328,
+        "mean_abs_delta_rl": 0.00683,
+        "mean_abs_delta_gen": 0.07596,
+        "absorbed_frac_gen": 0.2594,
+        "absorbed_frac_temp_null": 0.0,
+        "excess_absorption_over_null": 0.2594,
+        "sign_agreement_frac": 0.1661,
+        "res_zeroed_frac": 0.1483,
+        "corr_rl_gen": -0.3989
+      },
+      "forks_top20pct": {
+        "n_tokens": 13333,
+        "mean_abs_delta_rl": 0.12963,
+        "mean_abs_delta_gen": 0.99879,
+        "absorbed_frac_gen": 0.1459,
+        "absorbed_frac_temp_null": 0.0,
+        "excess_absorption_over_null": 0.1459,
+        "sign_agreement_frac": 0.2705,
+        "res_zeroed_frac": 0.2386,
+        "corr_rl_gen": -0.5724
+      }
+    },
+    "m2_on_m1_rollouts": {
+      "m1_base_mean_entropy": 0.2057,
+      "m2_base_mean_entropy": 1.2116,
+      "matched_null_T": 1.0,
+      "matched_null_mean_entropy": 0.2057,
+      "fork_entropy_80pct_threshold": 1.403,
+      "all_tokens": {
+        "n_tokens": 25378,
+        "mean_abs_delta_rl": 0.02037,
+        "mean_abs_delta_gen": 1.61275,
+        "absorbed_frac_gen": 0.3472,
+        "absorbed_frac_temp_null": 0.0,
+        "excess_absorption_over_null": 0.3472,
+        "sign_agreement_frac": 0.1144,
+        "res_zeroed_frac": 0.1099,
+        "corr_rl_gen": 0.0111
+      },
+      "routine_80pct": {
+        "n_tokens": 20302,
+        "mean_abs_delta_rl": 0.01044,
+        "mean_abs_delta_gen": 0.21364,
+        "absorbed_frac_gen": 0.3787,
+        "absorbed_frac_temp_null": 0.0,
+        "excess_absorption_over_null": 0.3787,
+        "sign_agreement_frac": 0.0612,
+        "res_zeroed_frac": 0.0566,
+        "corr_rl_gen": 0.0082
+      },
+      "forks_top20pct": {
+        "n_tokens": 5076,
+        "mean_abs_delta_rl": 0.06007,
+        "mean_abs_delta_gen": 7.20862,
+        "absorbed_frac_gen": 0.3253,
+        "absorbed_frac_temp_null": 0.0,
+        "excess_absorption_over_null": 0.3253,
+        "sign_agreement_frac": 0.3272,
+        "res_zeroed_frac": 0.3229,
+        "corr_rl_gen": 0.1034
+      }
+    }
+  }
+}
