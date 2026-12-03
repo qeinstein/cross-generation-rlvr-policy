@@ -40,7 +40,7 @@ def main():
     assert len(steps) >= 2, "Need at least 2 early checkpoints for RELEX extrapolation"
 
     print(f"[RELEX] Base={args.base_model}, steps={steps} -> target={args.target_step}", flush=True)
-    base_model = AutoModelForCausalLM.from_pretrained(args.base_model, torch_dtype=torch.float32, trust_remote_code=True)
+    base_model = AutoModelForCausalLM.from_pretrained(args.base_model, torch_dtype=torch.bfloat16, trust_remote_code=True)
     tok = AutoTokenizer.from_pretrained(args.base_model, trust_remote_code=True)
     w0 = {k: v.clone() for k, v in base_model.state_dict().items()}
 
@@ -53,14 +53,11 @@ def main():
             local_dir="/tmp/relex_dl",
         )
         m_dir = Path(local_dir) / "checkpoints" / args.scratch_run_name / f"step_{s}"
-        m = AutoModelForCausalLM.from_pretrained(m_dir, torch_dtype=torch.float32, trust_remote_code=True)
+        m = AutoModelForCausalLM.from_pretrained(m_dir, torch_dtype=torch.bfloat16, trust_remote_code=True)
         ckpts.append((s, {k: v.clone() for k, v in m.state_dict().items()}))
         del m
 
     # Extrapolate each parameter tensor via rank-1 trajectory SVD across observation steps t in {0, s1, s2, ...}
-    # For each tensor, stack flattened deltas D = [d_{s1}, d_{s2}, ...] (shape [K, P]),
-    # compute leading right singular vector v1 and projections c_k = d_{s_k} . v1,
-    # fit linear slope c(t) = a * t through origin (since c(0)=0), and set W_T = W_0 + (a * T) * v1.
     ts = torch.tensor(steps, dtype=torch.float32)
     denom_t = float((ts * ts).sum().item())
 
@@ -70,7 +67,8 @@ def main():
         if not base_w.is_floating_point():
             new_sd[k] = base_w
             continue
-        deltas = torch.stack([(sd[k] - base_w).reshape(-1) for _, sd in ckpts], dim=0)  # [K, P]
+        bw_f32 = base_w.float()
+        deltas = torch.stack([(sd[k].float() - bw_f32).reshape(-1) for _, sd in ckpts], dim=0)  # [K, P]
         # Gram matrix G = D D^T (tiny KxK) to avoid huge P-dim SVD
         G = deltas @ deltas.T  # [K, K]
         eigvals, eigvecs = torch.linalg.eigh(G)
@@ -85,7 +83,7 @@ def main():
         c_obs = deltas @ v1  # [K]
         slope = float((ts * c_obs).sum().item()) / denom_t
         c_target = slope * args.target_step
-        new_sd[k] = (base_w + (c_target * v1).reshape_as(base_w)).to(torch.bfloat16)
+        new_sd[k] = (bw_f32 + (c_target * v1).reshape_as(bw_f32)).to(torch.bfloat16)
 
     base_model.load_state_dict(new_sd)
     out_dir = Path("/tmp/relex_out") / args.output_run_name
