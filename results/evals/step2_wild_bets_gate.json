@@ -1,0 +1,132 @@
+{
+  "meta": {
+    "n_calib_prompts": 256,
+    "total_calib_tokens": 117942,
+    "gen_sec": 83.17,
+    "cache_sec": 44.88,
+    "fork_tau_80": 0.6553,
+    "n_trainable_params": 1089536,
+    "n_total_params": 1721664512,
+    "total_wall_sec": 2959.3,
+    "estimated_a100_cost_usd": 2.055
+  },
+  "variants": {
+    "r1_naive_alltok_kd_a1.0": {
+      "compile": {
+        "fit_sec": 106.97,
+        "steps": 96,
+        "first_kl": 0.11802,
+        "last_kl": 0.04974
+      },
+      "eval": {
+        "scale": 1.0,
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.515,
+          "pass_at_1": 0.515,
+          "pass_at_4": 0.6923,
+          "pass_at_k": 0.7733,
+          "hard_L4_5_avg_at_k": 0.2542,
+          "hard_L4_5_pass_at_k": 0.5667,
+          "sample_mean_entropy": 0.6715
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.1812,
+          "pass_at_1": 0.1812,
+          "pass_at_4": 0.3595,
+          "pass_at_k": 0.55
+        },
+        "gsm8k": {
+          "n_problems": 100,
+          "n_samples": 4,
+          "avg_at_k": 0.5975,
+          "pass_at_1": 0.5975,
+          "pass_at_4": 0.89,
+          "pass_at_k": 0.89
+        },
+        "eval_sec": 874.2
+      }
+    },
+    "r1_fork_compiler_a1.0": {
+      "compile": {
+        "fit_sec": 102.01,
+        "steps": 96,
+        "first_kl": 0.01672,
+        "last_kl": 0.0074
+      },
+      "eval": {
+        "scale": 1.0,
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.5733,
+          "pass_at_1": 0.5733,
+          "pass_at_4": 0.7247,
+          "pass_at_k": 0.78,
+          "hard_L4_5_avg_at_k": 0.2854,
+          "hard_L4_5_pass_at_k": 0.5833,
+          "sample_mean_entropy": 0.4144
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.1953,
+          "pass_at_1": 0.1953,
+          "pass_at_4": 0.3789,
+          "pass_at_k": 0.55
+        },
+        "gsm8k": {
+          "n_problems": 100,
+          "n_samples": 4,
+          "avg_at_k": 0.6225,
+          "pass_at_1": 0.6225,
+          "pass_at_4": 0.91,
+          "pass_at_k": 0.91
+        },
+        "eval_sec": 873.0
+      }
+    },
+    "r1_fork_compiler_a1.5": {
+      "compile": {
+        "fit_sec": 102.01,
+        "steps": 96,
+        "first_kl": 0.01672,
+        "last_kl": 0.0074
+      },
+      "eval": {
+        "scale": 1.5,
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.585,
+          "pass_at_1": 0.585,
+          "pass_at_4": 0.7159,
+          "pass_at_k": 0.7533,
+          "hard_L4_5_avg_at_k": 0.2917,
+          "hard_L4_5_pass_at_k": 0.5333,
+          "sample_mean_entropy": 0.4144
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.2016,
+          "pass_at_1": 0.2016,
+          "pass_at_4": 0.3654,
+          "pass_at_k": 0.55
+        },
+        "gsm8k": {
+          "n_problems": 100,
+          "n_samples": 4,
+          "avg_at_k": 0.69,
+          "pass_at_1": 0.69,
+          "pass_at_4": 0.88,
+          "pass_at_k": 0.88
+        },
+        "eval_sec": 856.6
+      }
+    }
+  }
+}

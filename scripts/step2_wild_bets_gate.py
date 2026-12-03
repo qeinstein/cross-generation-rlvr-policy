@@ -262,6 +262,7 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--eval-batch-size", type=int, default=160)
     parser.add_argument("--hf-repo", default="Fluxx08/res-opd-artifacts")
+    parser.add_argument("--only-gen-arrow", action="store_true", help="Run ONLY Wild Bet #2 (zero-RL base-model generational arrow)")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -363,22 +364,26 @@ def main():
     torch.cuda.empty_cache()
 
     # M1_RL (used ONLY for Control 0 and Wild Bet #1; NEVER touched by Wild Bet #2!)
-    m1_rl = AutoModelForCausalLM.from_pretrained(
-        m1_rl_id, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-    ).to(device)
-    m1_rl.eval()
-    with torch.inference_mode():
+    if not args.only_gen_arrow:
+        m1_rl = AutoModelForCausalLM.from_pretrained(
+            m1_rl_id, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
+        ).to(device)
+        m1_rl.eval()
+        with torch.inference_mode():
+            for s in sequences:
+                ids = s["ids"].clone()
+                ids[ids >= shared_vocab] = tok.eos_token_id
+                ids = ids.unsqueeze(0).to(device)
+                p_len, g_len = s["p_len"], s["g_len"]
+                logits = m1_rl(input_ids=ids).logits[0, p_len - 1 : p_len + g_len - 1, :shared_vocab].float()
+                lp_rl = F.log_softmax(logits, dim=-1)
+                t_idx = s["top_idx"].long().to(device)
+                s["lp_m1_rl"] = lp_rl.gather(-1, t_idx).cpu()
+        del m1_rl
+        torch.cuda.empty_cache()
+    else:
         for s in sequences:
-            ids = s["ids"].clone()
-            ids[ids >= shared_vocab] = tok.eos_token_id
-            ids = ids.unsqueeze(0).to(device)
-            p_len, g_len = s["p_len"], s["g_len"]
-            logits = m1_rl(input_ids=ids).logits[0, p_len - 1 : p_len + g_len - 1, :shared_vocab].float()
-            lp_rl = F.log_softmax(logits, dim=-1)
-            t_idx = s["top_idx"].long().to(device)
-            s["lp_m1_rl"] = lp_rl.gather(-1, t_idx).cpu()
-    del m1_rl
-    torch.cuda.empty_cache()
+            s["lp_m1_rl"] = s["lp_m2"].clone()
     cache_sec = round(time.time() - t_cache, 2)
 
     all_ents = torch.cat([s["ent_m2"] for s in sequences])
@@ -547,19 +552,21 @@ def main():
         out_f = "/tmp/step2_wild_bets_gate.json"
         with open(out_f, "w") as f:
             json.dump(report, f, indent=2)
-        HfApi().upload_file(path_or_fileobj=out_f, path_in_repo="evals/step2_wild_bets_gate.json", repo_id=args.hf_repo, repo_type="dataset")
+        dest_name = "evals/step2_gen_arrow_gate.json" if args.only_gen_arrow else "evals/step2_wild_bets_gate.json"
+        HfApi().upload_file(path_or_fileobj=out_f, path_in_repo=dest_name, repo_id=args.hf_repo, repo_type="dataset")
 
-    # Variant 0: Morris et al. (2026) control — Naive All-Token Rank-1 KD
-    fit0 = train_rank1_variant("tgt_naive", "r1_naive_alltok_kd")
-    report["variants"]["r1_naive_alltok_kd_a1.0"] = {"compile": fit0, "eval": eval_current_scale("r1_naive_alltok_kd", 1.0)}
-    save_partial()
+    if not args.only_gen_arrow:
+        # Variant 0: Morris et al. (2026) control — Naive All-Token Rank-1 KD
+        fit0 = train_rank1_variant("tgt_naive", "r1_naive_alltok_kd")
+        report["variants"]["r1_naive_alltok_kd_a1.0"] = {"compile": fit0, "eval": eval_current_scale("r1_naive_alltok_kd", 1.0)}
+        save_partial()
 
-    # Variant 1: Wild Bet #1 — 90s Zero-RL Dual-Filtered Fork Compiler (alpha=1.0 & 1.5)
-    fit1 = train_rank1_variant("tgt_fork_compiler", "r1_fork_compiler")
-    report["variants"]["r1_fork_compiler_a1.0"] = {"compile": fit1, "eval": eval_current_scale("r1_fork_compiler", 1.0)}
-    save_partial()
-    report["variants"]["r1_fork_compiler_a1.5"] = {"compile": fit1, "eval": eval_current_scale("r1_fork_compiler", 1.5)}
-    save_partial()
+        # Variant 1: Wild Bet #1 — 90s Zero-RL Dual-Filtered Fork Compiler (alpha=1.0 & 1.5)
+        fit1 = train_rank1_variant("tgt_fork_compiler", "r1_fork_compiler")
+        report["variants"]["r1_fork_compiler_a1.0"] = {"compile": fit1, "eval": eval_current_scale("r1_fork_compiler", 1.0)}
+        save_partial()
+        report["variants"]["r1_fork_compiler_a1.5"] = {"compile": fit1, "eval": eval_current_scale("r1_fork_compiler", 1.5)}
+        save_partial()
 
     # Variant 2: Wild Bet #2 — Zero-RL, Zero-Verifier Generational Arrow (alpha=0.8 & 1.5)
     fit2 = train_rank1_variant("tgt_gen_arrow", "r1_gen_arrow")
