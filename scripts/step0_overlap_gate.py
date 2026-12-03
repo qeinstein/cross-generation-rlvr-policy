@@ -414,6 +414,8 @@ def main():
     parser.add_argument("--max-new-tokens", type=int, default=768)
     parser.add_argument("--gen-batch-size", type=int, default=64)
     parser.add_argument("--score-batch-size", type=int, default=16)
+    parser.add_argument("--hf-repo", default="Fluxx08/res-opd-artifacts")
+    parser.add_argument("--hf-upload-path", default="")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -446,11 +448,13 @@ def main():
     shared_mask_np = shared_mask_t.numpy()
     print("[Step 0] Vocab intersection:", json.dumps(vocab_stats, indent=2))
 
-    # 3. Generate rollouts from M1_RL, M2_same, and M2_cross for Pass@k & Cold-Start audit
+    # 3. Generate rollouts from M1_RL, (optional) M2_same, and M2_cross for Pass@k & Cold-Start audit
+    target_labels = ["m2_cross"] if not args.m2_same else ["m2_same", "m2_cross"]
+    gen_specs = [("m1_rl", args.m1_rl)] + ([("m2_same", args.m2_same)] if args.m2_same else []) + [("m2_cross", args.m2_cross)]
     rollouts = {}
     gen_times = {}
     pass_rates = {}
-    for label, mid in [("m1_rl", args.m1_rl), ("m2_same", args.m2_same), ("m2_cross", args.m2_cross)]:
+    for label, mid in gen_specs:
         print(f"[Step 0] Generating {len(prompts)}x{args.num_samples} rollouts for {label} ({mid})...")
         outs, dt = generate_rollouts(
             mid, prompts, args.num_samples, args.max_new_tokens, 0.7, args.gen_batch_size, device
@@ -471,7 +475,7 @@ def main():
 
     # Cold-start-hard counts: Pass@k(M2) == 0 and Pass@k(M1_RL) > 0
     cold_start_summary = {}
-    for target_label in ["m2_same", "m2_cross"]:
+    for target_label in target_labels:
         c_m1 = pass_rates["m1_rl"]
         c_m2 = pass_rates[target_label]
         cold_all = sum(1 for a, b in zip(c_m1, c_m2) if b == 0 and a > 0)
@@ -492,10 +496,11 @@ def main():
         }
 
     # 4. Score rollouts (2 samples per problem = 240 traces per rollout source).
-    # Load each model ONCE and score only the trace sets it is needed for (4 loads total).
+    # Load each model ONCE and score only the trace sets it is needed for.
     temp_grid = [0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.92, 1.0]
+    all_sources = ["m1_rl"] + target_labels
     trace_sets = {}
-    for source_label in ["m1_rl", "m2_same", "m2_cross"]:
+    for source_label in all_sources:
         p_flat, r_flat = [], []
         for p, resps in zip(prompts, rollouts[source_label]):
             for r in resps[:2]:
@@ -503,13 +508,14 @@ def main():
                 r_flat.append(r)
         trace_sets[source_label] = (p_flat, r_flat)
 
-    scored = {src: {} for src in ["m1_rl", "m2_same", "m2_cross"]}
+    scored = {src: {} for src in all_sources}
     score_plan = [
-        ("m1_base", args.m1_base, ["m1_rl", "m2_same", "m2_cross"], temp_grid),
-        ("m1_rl", args.m1_rl, ["m1_rl", "m2_same", "m2_cross"], None),
-        ("m2_same", args.m2_same, ["m1_rl", "m2_same"], None),
-        ("m2_cross", args.m2_cross, ["m1_rl", "m2_cross"], None),
+        ("m1_base", args.m1_base, all_sources, temp_grid),
+        ("m1_rl", args.m1_rl, all_sources, None),
     ]
+    if args.m2_same:
+        score_plan.append(("m2_same", args.m2_same, ["m1_rl", "m2_same"], None))
+    score_plan.append(("m2_cross", args.m2_cross, ["m1_rl", "m2_cross"], None))
     for model_label, model_id, needed_sources, t_grid in score_plan:
         print(f"[Step 0] Loading {model_label} ({model_id}) once to score {needed_sources}...")
         model = AutoModelForCausalLM.from_pretrained(
@@ -530,7 +536,7 @@ def main():
 
     # 5. Compute overlap metrics vs. sharpening null on BOTH on-policy M2 rollouts and M1 rollouts
     overlap_results = {}
-    for target_label in ["m2_same", "m2_cross"]:
+    for target_label in target_labels:
         overlap_results[f"{target_label}_on_m2_rollouts"] = compute_overlap_metrics(
             scored[target_label]["m1_base"]["logp"],
             scored[target_label]["m1_rl"]["logp"],
@@ -572,6 +578,14 @@ def main():
         "cold_start_audit": cold_start_summary,
         "overlap_vs_sharpening_null": overlap_results,
     }
+
+    if args.hf_upload_path:
+        from huggingface_hub import HfApi
+        out_f = "/tmp/step0_report_upload.json"
+        with open(out_f, "w") as f:
+            json.dump(report, f, indent=2)
+        HfApi().upload_file(path_or_fileobj=out_f, path_in_repo=args.hf_upload_path, repo_id=args.hf_repo, repo_type="dataset")
+        print(f"[Step 0] Uploaded report to {args.hf_repo}/{args.hf_upload_path}", flush=True)
 
     print("\n=== STEP0_REPORT_JSON_BEGIN ===")
     print(json.dumps(report, indent=2))
