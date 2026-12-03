@@ -1,0 +1,228 @@
+{
+  "meta": {
+    "grpo_steps": 19,
+    "relex_alpha": 3.0,
+    "seed": 42,
+    "total_wall_sec": 2147.6,
+    "estimated_a100_cost_usd": 1.491,
+    "decoupled_relex_rank1_ev": 0.99324
+  },
+  "grpo_logs": [
+    {
+      "step": 1,
+      "mean_reward": 0.2734,
+      "nonzero_groups": 8,
+      "entropy": 0.323,
+      "kl_to_base": 0.0017,
+      "step_sec": 49.2
+    },
+    {
+      "step": 2,
+      "mean_reward": 0.3359,
+      "nonzero_groups": 10,
+      "entropy": 0.3817,
+      "kl_to_base": 0.0021,
+      "step_sec": 47.7
+    },
+    {
+      "step": 3,
+      "mean_reward": 0.2812,
+      "nonzero_groups": 7,
+      "entropy": 0.3834,
+      "kl_to_base": 0.002,
+      "step_sec": 55.1
+    },
+    {
+      "step": 4,
+      "mean_reward": 0.1953,
+      "nonzero_groups": 8,
+      "entropy": 0.2985,
+      "kl_to_base": 0.0017,
+      "step_sec": 50.2
+    },
+    {
+      "step": 5,
+      "mean_reward": 0.4062,
+      "nonzero_groups": 11,
+      "entropy": 0.3321,
+      "kl_to_base": 0.0019,
+      "step_sec": 48.9
+    },
+    {
+      "step": 6,
+      "mean_reward": 0.3438,
+      "nonzero_groups": 13,
+      "entropy": 0.3125,
+      "kl_to_base": 0.0021,
+      "step_sec": 48.5
+    },
+    {
+      "step": 7,
+      "mean_reward": 0.2656,
+      "nonzero_groups": 8,
+      "entropy": 0.3569,
+      "kl_to_base": 0.0022,
+      "step_sec": 48.6
+    },
+    {
+      "step": 8,
+      "mean_reward": 0.2578,
+      "nonzero_groups": 9,
+      "entropy": 0.3239,
+      "kl_to_base": 0.0021,
+      "step_sec": 48.4
+    },
+    {
+      "step": 9,
+      "mean_reward": 0.3203,
+      "nonzero_groups": 10,
+      "entropy": 0.3922,
+      "kl_to_base": 0.0026,
+      "step_sec": 50.4
+    },
+    {
+      "step": 10,
+      "mean_reward": 0.125,
+      "nonzero_groups": 6,
+      "entropy": 0.3306,
+      "kl_to_base": 0.0019,
+      "step_sec": 48.6
+    },
+    {
+      "step": 11,
+      "mean_reward": 0.2109,
+      "nonzero_groups": 6,
+      "entropy": 0.3541,
+      "kl_to_base": 0.0024,
+      "step_sec": 48.8
+    },
+    {
+      "step": 12,
+      "mean_reward": 0.2422,
+      "nonzero_groups": 11,
+      "entropy": 0.3373,
+      "kl_to_base": 0.0021,
+      "step_sec": 48.5
+    },
+    {
+      "step": 13,
+      "mean_reward": 0.2109,
+      "nonzero_groups": 7,
+      "entropy": 0.3091,
+      "kl_to_base": 0.0019,
+      "step_sec": 49.2
+    },
+    {
+      "step": 14,
+      "mean_reward": 0.2109,
+      "nonzero_groups": 9,
+      "entropy": 0.4389,
+      "kl_to_base": 0.0024,
+      "step_sec": 48.8
+    },
+    {
+      "step": 15,
+      "mean_reward": 0.2812,
+      "nonzero_groups": 9,
+      "entropy": 0.2862,
+      "kl_to_base": 0.0019,
+      "step_sec": 49.8
+    },
+    {
+      "step": 16,
+      "mean_reward": 0.3047,
+      "nonzero_groups": 10,
+      "entropy": 0.2863,
+      "kl_to_base": 0.002,
+      "step_sec": 50.2
+    },
+    {
+      "step": 17,
+      "mean_reward": 0.3359,
+      "nonzero_groups": 10,
+      "entropy": 0.3244,
+      "kl_to_base": 0.0021,
+      "step_sec": 52.2
+    },
+    {
+      "step": 18,
+      "mean_reward": 0.2344,
+      "nonzero_groups": 8,
+      "entropy": 0.3205,
+      "kl_to_base": 0.0022,
+      "step_sec": 49.6
+    },
+    {
+      "step": 19,
+      "mean_reward": 0.2656,
+      "nonzero_groups": 10,
+      "entropy": 0.3292,
+      "kl_to_base": 0.0021,
+      "step_sec": 52.3
+    }
+  ],
+  "variants": {
+    "r1_7b_to_06b_fork_plus_grpo": {
+      "math500": {
+        "n_problems": 150,
+        "n_samples": 8,
+        "avg_at_k": 0.3842,
+        "pass_at_1": 0.3842,
+        "pass_at_4": 0.619,
+        "pass_at_k": 0.7,
+        "hard_L4_5_avg_at_k": 0.1604,
+        "hard_L4_5_pass_at_k": 0.45,
+        "sample_mean_entropy": 0.2462,
+        "entropy_valid_tokens": 5724
+      },
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 16,
+        "avg_at_k": 0.1,
+        "pass_at_1": 0.1,
+        "pass_at_4": 0.2589,
+        "pass_at_k": 0.45
+      },
+      "gsm8k": {
+        "n_problems": 100,
+        "n_samples": 4,
+        "avg_at_k": 0.5175,
+        "pass_at_1": 0.5175,
+        "pass_at_4": 0.8,
+        "pass_at_k": 0.8
+      },
+      "eval_sec": 477.0
+    },
+    "r1_7b_to_06b_fork_plus_grpo_relex": {
+      "math500": {
+        "n_problems": 150,
+        "n_samples": 8,
+        "avg_at_k": 0.4333,
+        "pass_at_1": 0.4333,
+        "pass_at_4": 0.6179,
+        "pass_at_k": 0.6733,
+        "hard_L4_5_avg_at_k": 0.1854,
+        "hard_L4_5_pass_at_k": 0.45,
+        "sample_mean_entropy": 0.2239,
+        "entropy_valid_tokens": 5949
+      },
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 16,
+        "avg_at_k": 0.1297,
+        "pass_at_1": 0.1297,
+        "pass_at_4": 0.2741,
+        "pass_at_k": 0.475
+      },
+      "gsm8k": {
+        "n_problems": 100,
+        "n_samples": 4,
+        "avg_at_k": 0.555,
+        "pass_at_1": 0.555,
+        "pass_at_4": 0.76,
+        "pass_at_k": 0.76
+      },
+      "eval_sec": 441.6
+    }
+  }
+}
