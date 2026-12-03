@@ -364,12 +364,33 @@ def eval_bench(model, tok, prompts, golds, levels, n_samples, max_new_tokens, ba
     return res
 
 
-def eval_4b_all(model, tok, m500_p, m500_g, m500_l, amc_p, amc_g, aime_p, aime_g, device, seed):
+def merge_adapters(adapters: dict[str, Rank1Linear], alpha: float):
+    with torch.no_grad():
+        for m in adapters.values():
+            delta = (alpha * (m.lora_B @ m.lora_A)).to(m.base.weight.dtype)
+            m.base.weight.data.add_(delta)
+            m.scale = 0.0
+
+
+def unmerge_adapters(adapters: dict[str, Rank1Linear], alpha: float):
+    with torch.no_grad():
+        for m in adapters.values():
+            delta = (alpha * (m.lora_B @ m.lora_A)).to(m.base.weight.dtype)
+            m.base.weight.data.sub_(delta)
+
+
+def eval_4b_all(model, tok, m500_p, m500_g, m500_l, amc_p, amc_g, aime_p, aime_g, device, seed, adapters=None, alpha=0.0):
     ts = time.time()
-    torch.manual_seed(seed); np.random.seed(seed)
-    r_m = eval_bench(model, tok, m500_p, m500_g, m500_l, 8, 768, 128, device, measure_entropy=True)
-    r_a = eval_bench(model, tok, amc_p, amc_g, None, 16, 768, 128, device, measure_entropy=False)
-    r_aime = eval_bench(model, tok, aime_p, aime_g, None, 8, 2048, 64, device, measure_entropy=False)
+    if adapters is not None and alpha != 0.0:
+        merge_adapters(adapters, alpha)
+    try:
+        torch.manual_seed(seed); np.random.seed(seed)
+        r_m = eval_bench(model, tok, m500_p, m500_g, m500_l, 8, 768, 160, device, measure_entropy=True)
+        r_a = eval_bench(model, tok, amc_p, amc_g, None, 16, 768, 160, device, measure_entropy=False)
+        r_aime = eval_bench(model, tok, aime_p, aime_g, None, 8, 2048, 80, device, measure_entropy=False)
+    finally:
+        if adapters is not None and alpha != 0.0:
+            unmerge_adapters(adapters, alpha)
     return {"math500": r_m, "amc23": r_a, "aime_25_26": r_aime, "eval_sec": round(time.time() - ts, 1)}
 
 
@@ -454,15 +475,17 @@ def main():
         print(f"  -> Base 4B: MATH={ev['math500']['avg_at_k']:.3f}/{ev['math500']['pass_at_k']:.3f} | AMC={ev['amc23']['avg_at_k']:.3f}/{ev['amc23']['pass_at_k']:.3f} | AIME={ev['aime_25_26']['avg_at_k']:.3f}/{ev['aime_25_26']['pass_at_k']:.3f} | H={ev['math500']['sample_mean_entropy']:.4f}", flush=True)
         upload_report(variants, t0, args.hf_repo)
 
-    # Round 1 caching (offload 4B to CPU while loading each 14B teacher to stay ultra-safe on 80GB!)
+    # Round 1 caching (skip 14B caching if alltok is already evaluated and fork_compiler adapter is already on HF Hub!)
     print("[Round 1] Generating 256 static prefixes from Qwen3-4B-Base...", flush=True)
     seqs1, rs1 = generate_prefixes(model, tok, cal_prompts, 64, device)
-    idx1, lp_m2_1, ent1 = cache_topk_from_4b(model, seqs1, rs1, pad_id, shared_vocab, 32, 8, device)
-    model.cpu()
-    torch.cuda.empty_cache()
-    lp_m1b_1 = gather_14b_on_indices(m1_base_id, seqs1, rs1, idx1, pad_id, shared_vocab, 4, device)
-    lp_m1r_1 = gather_14b_on_indices(m1_rl_id, seqs1, rs1, idx1, pad_id, shared_vocab, 4, device)
-    model.to(device)
+    need_r1_teachers = ("r1_14b_to_4b_alltok_direct_opd_a1.0" not in variants)
+    if need_r1_teachers:
+        idx1, lp_m2_1, ent1 = cache_topk_from_4b(model, seqs1, rs1, pad_id, shared_vocab, 32, 8, device)
+        model.cpu()
+        torch.cuda.empty_cache()
+        lp_m1b_1 = gather_14b_on_indices(m1_base_id, seqs1, rs1, idx1, pad_id, shared_vocab, 4, device)
+        lp_m1r_1 = gather_14b_on_indices(m1_rl_id, seqs1, rs1, idx1, pad_id, shared_vocab, 4, device)
+        model.to(device)
 
     # 1. All-Token Direct-OPD
     if "r1_14b_to_4b_alltok_direct_opd_a1.0" not in variants:
@@ -474,29 +497,38 @@ def main():
         print(f"  -> alltok: MATH={ev['math500']['avg_at_k']:.3f}/{ev['math500']['pass_at_k']:.3f} | AMC={ev['amc23']['avg_at_k']:.3f}/{ev['amc23']['pass_at_k']:.3f} | AIME={ev['aime_25_26']['avg_at_k']:.3f}/{ev['aime_25_26']['pass_at_k']:.3f} | H={ev['math500']['sample_mean_entropy']:.4f}", flush=True)
         upload_report(variants, t0, args.hf_repo)
 
-    # 2. Fork Compiler (alpha=1.0 and 1.5)
-    t_fork = build_targets(lp_m2_1, lp_m1b_1, lp_m1r_1, ent1, "fork_af")
-    c_fork = fit_rank1(model, adapters, seqs1, rs1, idx1, t_fork, pad_id, shared_vocab, 96, 4, 5e-4, device, args.seed)
-    save_adapter(adapters, "adapters/r1_14b_to_4b_fork_compiler_s42.pt", args.hf_repo)
+    # 2. Fork Compiler (alpha=1.0 and 1.5) — load already-uploaded adapter if available to skip recompile!
+    c_fork = None
+    try:
+        pt = hf_hub_download(args.hf_repo, "adapters/r1_14b_to_4b_fork_compiler_s42.pt", repo_type="dataset")
+        state = torch.load(pt, map_location=device)
+        for name, mod in adapters.items():
+            mod.lora_A.data.copy_(state[name]["lora_A"].to(device))
+            mod.lora_B.data.copy_(state[name]["lora_B"].to(device))
+            mod.scale = 1.0
+        c_fork = {"n_seqs": 256, "steps": 96, "loaded_from_hub": True}
+        print("[Resume] Loaded pre-compiled adapters/r1_14b_to_4b_fork_compiler_s42.pt!", flush=True)
+    except Exception:
+        t_fork = build_targets(lp_m2_1, lp_m1b_1, lp_m1r_1, ent1, "fork_af")
+        c_fork = fit_rank1(model, adapters, seqs1, rs1, idx1, t_fork, pad_id, shared_vocab, 96, 4, 5e-4, device, args.seed)
+        save_adapter(adapters, "adapters/r1_14b_to_4b_fork_compiler_s42.pt", args.hf_repo)
     for alpha in [1.0, 1.5]:
         lbl = f"r1_14b_to_4b_fork_compiler_a{alpha}"
         if lbl in variants:
             continue
-        for m in adapters.values():
-            m.scale = alpha
-        ev = eval_4b_all(model, tok, m500_p, m500_g, m500_l, amc_p, amc_g, aime_p, aime_g, device, args.seed)
+        ev = eval_4b_all(model, tok, m500_p, m500_g, m500_l, amc_p, amc_g, aime_p, aime_g, device, args.seed, adapters=adapters, alpha=alpha)
         variants[lbl] = {"compile": c_fork, "eval": ev}
         print(f"  -> {lbl}: MATH={ev['math500']['avg_at_k']:.3f}/{ev['math500']['pass_at_k']:.3f} | AMC={ev['amc23']['avg_at_k']:.3f}/{ev['amc23']['pass_at_k']:.3f} | AIME={ev['aime_25_26']['avg_at_k']:.3f}/{ev['aime_25_26']['pass_at_k']:.3f} | H={ev['math500']['sample_mean_entropy']:.4f}", flush=True)
         upload_report(variants, t0, args.hf_repo)
 
     # 3. 2-Round Moving Anchor
     if "r1_14b_to_4b_fork_2round_moving_a1.0" not in variants:
-        for m in adapters.values():
-            m.scale = 1.0
+        merge_adapters(adapters, 1.0)
         print("[Round 2] Generating 256 fresh prefixes from Round-1 r1_14b_to_4b_fork_compiler...", flush=True)
         seqs2, rs2 = generate_prefixes(model, tok, cal_prompts, 64, device)
         seqs_all, rs_all = seqs1 + seqs2, rs1 + rs2
         idx_all, lp_pi1_all, ent_pi1_all = cache_topk_from_4b(model, seqs_all, rs_all, pad_id, shared_vocab, 32, 8, device)
+        unmerge_adapters(adapters, 1.0)
         model.cpu()
         torch.cuda.empty_cache()
         lp_m1b_all = gather_14b_on_indices(m1_base_id, seqs_all, rs_all, idx_all, pad_id, shared_vocab, 4, device)
@@ -505,7 +537,7 @@ def main():
         t_mov = build_targets(lp_pi1_all, lp_m1b_all, lp_m1r_all, ent_pi1_all, "fork_af")
         c_mov = fit_rank1(model, adapters, seqs_all, rs_all, idx_all, t_mov, pad_id, shared_vocab, 128, 4, 5e-4, device, args.seed)
         save_adapter(adapters, "adapters/r1_14b_to_4b_fork_2round_moving_s42.pt", args.hf_repo)
-        ev = eval_4b_all(model, tok, m500_p, m500_g, m500_l, amc_p, amc_g, aime_p, aime_g, device, args.seed)
+        ev = eval_4b_all(model, tok, m500_p, m500_g, m500_l, amc_p, amc_g, aime_p, aime_g, device, args.seed, adapters=adapters, alpha=1.0)
         variants["r1_14b_to_4b_fork_2round_moving_a1.0"] = {"compile": c_mov, "eval": ev}
         print(f"  -> 2round_moving: MATH={ev['math500']['avg_at_k']:.3f}/{ev['math500']['pass_at_k']:.3f} | AMC={ev['amc23']['avg_at_k']:.3f}/{ev['amc23']['pass_at_k']:.3f} | AIME={ev['aime_25_26']['avg_at_k']:.3f}/{ev['aime_25_26']['pass_at_k']:.3f} | H={ev['math500']['sample_mean_entropy']:.4f}", flush=True)
         upload_report(variants, t0, args.hf_repo)
