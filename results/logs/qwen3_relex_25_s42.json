@@ -1,0 +1,12 @@
+{
+  "output_run_name": "qwen3_relex_25_s42",
+  "base_model": "Qwen/Qwen3-1.7B-Base",
+  "scratch_run_name": "qwen3_scratch_grpo_s42",
+  "obs_steps": [
+    15,
+    20
+  ],
+  "target_step": 80,
+  "mean_rank1_explained_variance": 0.99405,
+  "wall_sec": 45.5
+}

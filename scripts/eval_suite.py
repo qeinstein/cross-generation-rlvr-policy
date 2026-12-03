@@ -260,6 +260,19 @@ def main():
         if cleanup_dir:
             shutil.rmtree(cleanup_dir, ignore_errors=True)
 
+        # Incremental checkpoint upload so partial progress is never lost on timeout
+        partial_sec = time.time() - t0
+        partial_report = {
+            "eval_name": args.eval_name,
+            "total_wall_sec": round(partial_sec, 1),
+            "estimated_a100_cost_usd": round((partial_sec / 3600.0) * 2.50, 3),
+            "results": results,
+        }
+        out_file = f"/tmp/eval_{args.eval_name}.json"
+        with open(out_file, "w") as f:
+            json.dump(partial_report, f, indent=2)
+        HfApi().upload_file(path_or_fileobj=out_file, path_in_repo=f"evals/{args.eval_name}.json", repo_id=args.hf_repo, repo_type="dataset")
+
     total_sec = time.time() - t0
     report = {
         "eval_name": args.eval_name,

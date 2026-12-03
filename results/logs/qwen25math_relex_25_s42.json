@@ -1,0 +1,12 @@
+{
+  "output_run_name": "qwen25math_relex_25_s42",
+  "base_model": "Qwen/Qwen2.5-Math-1.5B",
+  "scratch_run_name": "qwen25math_scratch_grpo_s42",
+  "obs_steps": [
+    15,
+    20
+  ],
+  "target_step": 80,
+  "mean_rank1_explained_variance": 0.99276,
+  "wall_sec": 42.2
+}

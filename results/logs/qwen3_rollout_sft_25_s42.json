@@ -1,0 +1,420 @@
+{
+  "run_name": "qwen3_rollout_sft_25_s42",
+  "method": "rollout_sft_grpo",
+  "m1_base": "Qwen/Qwen2.5-1.5B",
+  "m1_rl": "hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo",
+  "m2_base": "Qwen/Qwen3-1.7B-Base",
+  "seed": 42,
+  "sft_steps": 25,
+  "opd_steps": 0,
+  "grpo_steps": 19,
+  "prompts_per_step": 16,
+  "group_size": 8,
+  "total_wall_sec": 1607.8,
+  "estimated_a100_cost_usd": 1.117,
+  "logs": [
+    {
+      "stage": "sft",
+      "step": 1,
+      "loss": 0.1685,
+      "tokens": 5237,
+      "step_sec": 4.77
+    },
+    {
+      "stage": "sft",
+      "step": 2,
+      "loss": 0.1694,
+      "tokens": 6560,
+      "step_sec": 1.36
+    },
+    {
+      "stage": "sft",
+      "step": 3,
+      "loss": 0.1644,
+      "tokens": 5181,
+      "step_sec": 1.05
+    },
+    {
+      "stage": "sft",
+      "step": 4,
+      "loss": 0.1858,
+      "tokens": 4213,
+      "step_sec": 0.96
+    },
+    {
+      "stage": "sft",
+      "step": 5,
+      "loss": 0.1489,
+      "tokens": 6010,
+      "step_sec": 1.05
+    },
+    {
+      "stage": "sft",
+      "step": 6,
+      "loss": 0.161,
+      "tokens": 5365,
+      "step_sec": 1.06
+    },
+    {
+      "stage": "sft",
+      "step": 7,
+      "loss": 0.136,
+      "tokens": 4464,
+      "step_sec": 0.99
+    },
+    {
+      "stage": "sft",
+      "step": 8,
+      "loss": 0.1555,
+      "tokens": 4795,
+      "step_sec": 1.0
+    },
+    {
+      "stage": "sft",
+      "step": 9,
+      "loss": 0.1427,
+      "tokens": 5661,
+      "step_sec": 1.1
+    },
+    {
+      "stage": "sft",
+      "step": 10,
+      "loss": 0.1454,
+      "tokens": 6500,
+      "step_sec": 1.14
+    },
+    {
+      "stage": "sft",
+      "step": 11,
+      "loss": 0.175,
+      "tokens": 5908,
+      "step_sec": 1.35
+    },
+    {
+      "stage": "sft",
+      "step": 12,
+      "loss": 0.1445,
+      "tokens": 5513,
+      "step_sec": 1.03
+    },
+    {
+      "stage": "sft",
+      "step": 13,
+      "loss": 0.1589,
+      "tokens": 3974,
+      "step_sec": 0.93
+    },
+    {
+      "stage": "sft",
+      "step": 14,
+      "loss": 0.1279,
+      "tokens": 5167,
+      "step_sec": 0.92
+    },
+    {
+      "stage": "sft",
+      "step": 15,
+      "loss": 0.1298,
+      "tokens": 5718,
+      "step_sec": 1.04
+    },
+    {
+      "stage": "sft",
+      "step": 16,
+      "loss": 0.1387,
+      "tokens": 5149,
+      "step_sec": 1.12
+    },
+    {
+      "stage": "sft",
+      "step": 17,
+      "loss": 0.1636,
+      "tokens": 4772,
+      "step_sec": 1.01
+    },
+    {
+      "stage": "sft",
+      "step": 18,
+      "loss": 0.126,
+      "tokens": 4285,
+      "step_sec": 0.99
+    },
+    {
+      "stage": "sft",
+      "step": 19,
+      "loss": 0.1849,
+      "tokens": 3711,
+      "step_sec": 0.94
+    },
+    {
+      "stage": "sft",
+      "step": 20,
+      "loss": 0.1512,
+      "tokens": 6604,
+      "step_sec": 1.15
+    },
+    {
+      "stage": "sft",
+      "step": 21,
+      "loss": 0.1541,
+      "tokens": 6123,
+      "step_sec": 1.12
+    },
+    {
+      "stage": "sft",
+      "step": 22,
+      "loss": 0.1403,
+      "tokens": 5505,
+      "step_sec": 1.31
+    },
+    {
+      "stage": "sft",
+      "step": 23,
+      "loss": 0.1692,
+      "tokens": 5651,
+      "step_sec": 1.06
+    },
+    {
+      "stage": "sft",
+      "step": 24,
+      "loss": 0.1467,
+      "tokens": 6765,
+      "step_sec": 1.11
+    },
+    {
+      "stage": "sft",
+      "step": 25,
+      "loss": 0.1353,
+      "tokens": 4755,
+      "step_sec": 1.01
+    },
+    {
+      "stage": "grpo",
+      "step": 1,
+      "mean_reward": 0.4141,
+      "nonzero_groups": 8,
+      "loss": -0.0017,
+      "entropy": 0.1544,
+      "kl_to_base": 0.0045,
+      "tokens": 61045,
+      "gen_sec": 67.46,
+      "step_sec": 79.7
+    },
+    {
+      "stage": "grpo",
+      "step": 2,
+      "mean_reward": 0.2188,
+      "nonzero_groups": 7,
+      "loss": -0.0019,
+      "entropy": 0.1682,
+      "kl_to_base": 0.0046,
+      "tokens": 67000,
+      "gen_sec": 68.6,
+      "step_sec": 82.19
+    },
+    {
+      "stage": "grpo",
+      "step": 3,
+      "mean_reward": 0.5703,
+      "nonzero_groups": 10,
+      "loss": -0.0004,
+      "entropy": 0.1502,
+      "kl_to_base": 0.0054,
+      "tokens": 51133,
+      "gen_sec": 70.1,
+      "step_sec": 81.97
+    },
+    {
+      "stage": "grpo",
+      "step": 4,
+      "mean_reward": 0.4219,
+      "nonzero_groups": 7,
+      "loss": -0.0011,
+      "entropy": 0.1535,
+      "kl_to_base": 0.0053,
+      "tokens": 56270,
+      "gen_sec": 70.59,
+      "step_sec": 82.81
+    },
+    {
+      "stage": "grpo",
+      "step": 5,
+      "mean_reward": 0.8125,
+      "nonzero_groups": 8,
+      "loss": -0.0017,
+      "entropy": 0.1529,
+      "kl_to_base": 0.0067,
+      "tokens": 43989,
+      "gen_sec": 72.19,
+      "step_sec": 83.28
+    },
+    {
+      "stage": "grpo",
+      "step": 6,
+      "mean_reward": 0.4453,
+      "nonzero_groups": 8,
+      "loss": 0.0005,
+      "entropy": 0.1662,
+      "kl_to_base": 0.0043,
+      "tokens": 59850,
+      "gen_sec": 68.58,
+      "step_sec": 80.99
+    },
+    {
+      "stage": "grpo",
+      "step": 7,
+      "mean_reward": 0.4141,
+      "nonzero_groups": 11,
+      "loss": -0.0023,
+      "entropy": 0.1386,
+      "kl_to_base": 0.0047,
+      "tokens": 57693,
+      "gen_sec": 69.51,
+      "step_sec": 81.48
+    },
+    {
+      "stage": "grpo",
+      "step": 8,
+      "mean_reward": 0.5078,
+      "nonzero_groups": 11,
+      "loss": -0.0011,
+      "entropy": 0.1961,
+      "kl_to_base": 0.006,
+      "tokens": 52821,
+      "gen_sec": 70.52,
+      "step_sec": 82.43
+    },
+    {
+      "stage": "grpo",
+      "step": 9,
+      "mean_reward": 0.5625,
+      "nonzero_groups": 10,
+      "loss": -0.0006,
+      "entropy": 0.118,
+      "kl_to_base": 0.0043,
+      "tokens": 64937,
+      "gen_sec": 68.08,
+      "step_sec": 79.78
+    },
+    {
+      "stage": "grpo",
+      "step": 10,
+      "mean_reward": 0.7891,
+      "nonzero_groups": 5,
+      "loss": -0.002,
+      "entropy": 0.1464,
+      "kl_to_base": 0.0054,
+      "tokens": 54143,
+      "gen_sec": 67.66,
+      "step_sec": 79.16
+    },
+    {
+      "stage": "grpo",
+      "step": 11,
+      "mean_reward": 0.375,
+      "nonzero_groups": 8,
+      "loss": -0.0004,
+      "entropy": 0.1591,
+      "kl_to_base": 0.0046,
+      "tokens": 68600,
+      "gen_sec": 69.38,
+      "step_sec": 82.19
+    },
+    {
+      "stage": "grpo",
+      "step": 12,
+      "mean_reward": 0.3516,
+      "nonzero_groups": 9,
+      "loss": -0.0012,
+      "entropy": 0.1671,
+      "kl_to_base": 0.0055,
+      "tokens": 57461,
+      "gen_sec": 69.01,
+      "step_sec": 81.26
+    },
+    {
+      "stage": "grpo",
+      "step": 13,
+      "mean_reward": 0.5703,
+      "nonzero_groups": 10,
+      "loss": -0.0019,
+      "entropy": 0.1504,
+      "kl_to_base": 0.0053,
+      "tokens": 58780,
+      "gen_sec": 68.84,
+      "step_sec": 80.42
+    },
+    {
+      "stage": "grpo",
+      "step": 14,
+      "mean_reward": 0.3828,
+      "nonzero_groups": 6,
+      "loss": -0.0019,
+      "entropy": 0.1642,
+      "kl_to_base": 0.005,
+      "tokens": 65703,
+      "gen_sec": 70.1,
+      "step_sec": 82.99
+    },
+    {
+      "stage": "grpo",
+      "step": 15,
+      "mean_reward": 0.5,
+      "nonzero_groups": 7,
+      "loss": -0.0018,
+      "entropy": 0.1276,
+      "kl_to_base": 0.0047,
+      "tokens": 63021,
+      "gen_sec": 68.7,
+      "step_sec": 80.53
+    },
+    {
+      "stage": "grpo",
+      "step": 16,
+      "mean_reward": 0.5234,
+      "nonzero_groups": 6,
+      "loss": -0.0011,
+      "entropy": 0.1136,
+      "kl_to_base": 0.0051,
+      "tokens": 59987,
+      "gen_sec": 69.53,
+      "step_sec": 80.9
+    },
+    {
+      "stage": "grpo",
+      "step": 17,
+      "mean_reward": 0.5469,
+      "nonzero_groups": 3,
+      "loss": -0.0009,
+      "entropy": 0.1217,
+      "kl_to_base": 0.0054,
+      "tokens": 55561,
+      "gen_sec": 69.02,
+      "step_sec": 80.02
+    },
+    {
+      "stage": "grpo",
+      "step": 18,
+      "mean_reward": 0.6719,
+      "nonzero_groups": 6,
+      "loss": -0.0011,
+      "entropy": 0.1759,
+      "kl_to_base": 0.0057,
+      "tokens": 55500,
+      "gen_sec": 68.17,
+      "step_sec": 79.6
+    },
+    {
+      "stage": "grpo",
+      "step": 19,
+      "mean_reward": 0.4609,
+      "nonzero_groups": 5,
+      "loss": -0.0027,
+      "entropy": 0.1642,
+      "kl_to_base": 0.0043,
+      "tokens": 68405,
+      "gen_sec": 69.79,
+      "step_sec": 82.53
+    }
+  ]
+}
