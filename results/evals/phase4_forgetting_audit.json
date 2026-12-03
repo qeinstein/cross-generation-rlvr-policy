@@ -1,0 +1,105 @@
+{
+  "eval_name": "phase4_forgetting_audit",
+  "total_wall_sec": 128.2,
+  "estimated_a100_cost_usd": 0.089,
+  "results": {
+    "qwen3_base": {
+      "mmlu_nonmath_500": 0.632,
+      "mmlu_by_domain": {
+        "biology": 0.66,
+        "cs": 0.63,
+        "humanities": 0.69,
+        "law": 0.48,
+        "social_sciences": 0.7
+      },
+      "arc_challenge_500": 0.78,
+      "n_mmlu": 500,
+      "n_arc": 500,
+      "eval_sec": 7.7
+    },
+    "scratch_grpo_25_s42": {
+      "mmlu_nonmath_500": 0.628,
+      "mmlu_by_domain": {
+        "biology": 0.68,
+        "cs": 0.6,
+        "humanities": 0.68,
+        "law": 0.48,
+        "social_sciences": 0.7
+      },
+      "arc_challenge_500": 0.79,
+      "n_mmlu": 500,
+      "n_arc": 500,
+      "eval_sec": 7.2
+    },
+    "relex_25_s42": {
+      "mmlu_nonmath_500": 0.63,
+      "mmlu_by_domain": {
+        "biology": 0.69,
+        "cs": 0.61,
+        "humanities": 0.68,
+        "law": 0.48,
+        "social_sciences": 0.69
+      },
+      "arc_challenge_500": 0.792,
+      "n_mmlu": 500,
+      "n_arc": 500,
+      "eval_sec": 7.2
+    },
+    "online_direct_opd_25_s42": {
+      "mmlu_nonmath_500": 0.632,
+      "mmlu_by_domain": {
+        "biology": 0.67,
+        "cs": 0.62,
+        "humanities": 0.68,
+        "law": 0.49,
+        "social_sciences": 0.7
+      },
+      "arc_challenge_500": 0.784,
+      "n_mmlu": 500,
+      "n_arc": 500,
+      "eval_sec": 7.2
+    },
+    "r1_alltok_direct_opd_a1.0": {
+      "mmlu_nonmath_500": 0.634,
+      "mmlu_by_domain": {
+        "biology": 0.66,
+        "cs": 0.64,
+        "humanities": 0.68,
+        "law": 0.5,
+        "social_sciences": 0.69
+      },
+      "arc_challenge_500": 0.788,
+      "n_mmlu": 500,
+      "n_arc": 500,
+      "eval_sec": 10.6
+    },
+    "r1_fork_compiler_a1.0": {
+      "mmlu_nonmath_500": 0.632,
+      "mmlu_by_domain": {
+        "biology": 0.68,
+        "cs": 0.64,
+        "humanities": 0.68,
+        "law": 0.48,
+        "social_sciences": 0.68
+      },
+      "arc_challenge_500": 0.778,
+      "n_mmlu": 500,
+      "n_arc": 500,
+      "eval_sec": 10.5
+    },
+    "r1_fork_compiler_a1.5": {
+      "mmlu_nonmath_500": 0.636,
+      "mmlu_by_domain": {
+        "biology": 0.67,
+        "cs": 0.64,
+        "humanities": 0.68,
+        "law": 0.49,
+        "social_sciences": 0.7
+      },
+      "arc_challenge_500": 0.782,
+      "n_mmlu": 500,
+      "n_arc": 500,
+      "eval_sec": 10.5
+    }
+  }
+}
