@@ -1,0 +1,80 @@
+{
+  "eval_name": "phase5a_4b_offline_suite",
+  "total_wall_sec": 4626.7,
+  "estimated_a100_cost_usd": 3.213,
+  "variants": {
+    "qwen3_4b_base": {
+      "eval": {
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.4917,
+          "pass_at_1": 0.4917,
+          "pass_at_4": 0.736,
+          "pass_at_k": 0.7867,
+          "hard_L4_5_avg_at_k": 0.2875,
+          "hard_L4_5_pass_at_k": 0.5833,
+          "sample_mean_entropy": 0.4305,
+          "entropy_valid_tokens": 9317
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.1578,
+          "pass_at_1": 0.1578,
+          "pass_at_4": 0.3534,
+          "pass_at_k": 0.625
+        },
+        "aime_25_26": {
+          "n_problems": 60,
+          "n_samples": 8,
+          "avg_at_k": 0.0125,
+          "pass_at_1": 0.0125,
+          "pass_at_4": 0.0464,
+          "pass_at_k": 0.0833
+        },
+        "eval_sec": 1596.0
+      }
+    },
+    "r1_14b_to_4b_alltok_direct_opd_a1.0": {
+      "compile": {
+        "n_seqs": 256,
+        "steps": 96,
+        "fit_sec": 45.25,
+        "first_kl": 0.01198,
+        "last_kl": 0.00393
+      },
+      "eval": {
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.56,
+          "pass_at_1": 0.56,
+          "pass_at_4": 0.7426,
+          "pass_at_k": 0.7933,
+          "hard_L4_5_avg_at_k": 0.3021,
+          "hard_L4_5_pass_at_k": 0.5833,
+          "sample_mean_entropy": 0.3949,
+          "entropy_valid_tokens": 9667
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.2109,
+          "pass_at_1": 0.2109,
+          "pass_at_4": 0.4159,
+          "pass_at_k": 0.6
+        },
+        "aime_25_26": {
+          "n_problems": 60,
+          "n_samples": 8,
+          "avg_at_k": 0.0146,
+          "pass_at_1": 0.0146,
+          "pass_at_4": 0.0512,
+          "pass_at_k": 0.0833
+        },
+        "eval_sec": 2719.7
+      }
+    }
+  }
+}
