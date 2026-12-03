@@ -1,0 +1,30 @@
+{
+  "eval_name": "phase6_code_online_opd",
+  "total_wall_sec": 1620.8,
+  "estimated_a100_cost_usd": 1.126,
+  "results": {
+    "online_code_direct_opd_25_s42": {
+      "humaneval_plus": {
+        "n_problems": 164,
+        "n_samples": 8,
+        "avg_at_k": 0.1212,
+        "pass_at_1": 0.1212,
+        "pass_at_4": 0.3431,
+        "pass_at_k": 0.4878,
+        "zero_solve_count": 84,
+        "sample_mean_entropy": 0.3819,
+        "entropy_valid_tokens": 4792
+      },
+      "mbpp_plus": {
+        "n_problems": 120,
+        "n_samples": 8,
+        "avg_at_k": 0.3885,
+        "pass_at_1": 0.3885,
+        "pass_at_4": 0.6243,
+        "pass_at_k": 0.6833,
+        "zero_solve_count": 38
+      },
+      "eval_sec": 409.5
+    }
+  }
+}
