@@ -1,7 +1,7 @@
 {
   "eval_name": "phase6_code_offline_suite",
-  "total_wall_sec": 1979.0,
-  "estimated_a100_cost_usd": 1.374,
+  "total_wall_sec": 3447.2,
+  "estimated_a100_cost_usd": 2.394,
   "variants": {
     "r1_code_alltok_direct_opd_a1.0": {
       "compile": {
@@ -97,6 +97,70 @@
           "zero_solve_count": 37
         },
         "eval_sec": 580.5
+      }
+    },
+    "r1_code_fork_2round_fixed_a1.0": {
+      "compile": {
+        "n_seqs": 512,
+        "steps": 128,
+        "fit_sec": 36.58,
+        "first_kl": 0.01071,
+        "last_kl": 0.00272
+      },
+      "eval": {
+        "humaneval_plus": {
+          "n_problems": 164,
+          "n_samples": 8,
+          "avg_at_k": 0.1197,
+          "pass_at_1": 0.1197,
+          "pass_at_4": 0.3442,
+          "pass_at_k": 0.4817,
+          "zero_solve_count": 85,
+          "sample_mean_entropy": 0.3359,
+          "entropy_valid_tokens": 4807
+        },
+        "mbpp_plus": {
+          "n_problems": 120,
+          "n_samples": 8,
+          "avg_at_k": 0.4125,
+          "pass_at_1": 0.4125,
+          "pass_at_4": 0.6369,
+          "pass_at_k": 0.6833,
+          "zero_solve_count": 38
+        },
+        "eval_sec": 598.9
+      }
+    },
+    "r1_code_fork_2round_moving_a1.0": {
+      "compile": {
+        "n_seqs": 512,
+        "steps": 128,
+        "fit_sec": 36.67,
+        "first_kl": 0.02262,
+        "last_kl": 0.003
+      },
+      "eval": {
+        "humaneval_plus": {
+          "n_problems": 164,
+          "n_samples": 8,
+          "avg_at_k": 0.1235,
+          "pass_at_1": 0.1235,
+          "pass_at_4": 0.3321,
+          "pass_at_k": 0.4573,
+          "zero_solve_count": 89,
+          "sample_mean_entropy": 0.3186,
+          "entropy_valid_tokens": 4894
+        },
+        "mbpp_plus": {
+          "n_problems": 120,
+          "n_samples": 8,
+          "avg_at_k": 0.4552,
+          "pass_at_1": 0.4552,
+          "pass_at_4": 0.6523,
+          "pass_at_k": 0.6917,
+          "zero_solve_count": 37
+        },
+        "eval_sec": 609.1
       }
     }
   }
