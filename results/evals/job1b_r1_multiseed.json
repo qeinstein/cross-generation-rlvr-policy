@@ -1,0 +1,176 @@
+{
+  "meta": {
+    "seeds": [
+      101,
+      202
+    ],
+    "total_wall_sec": 3112.7,
+    "estimated_a100_cost_usd": 2.162
+  },
+  "variants": {
+    "r1_fork_compiler_s101_a1.0": {
+      "compile": {
+        "seed": 101,
+        "fit_sec": 104.67,
+        "tau_80": 0.6696,
+        "first_kl": 0.0193,
+        "last_kl": 0.00655
+      },
+      "eval": {
+        "scale": 1.0,
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.5733,
+          "pass_at_1": 0.5733,
+          "pass_at_4": 0.7068,
+          "pass_at_k": 0.7467,
+          "hard_L4_5_avg_at_k": 0.2854,
+          "hard_L4_5_pass_at_k": 0.5,
+          "sample_mean_entropy": 0.207,
+          "entropy_valid_tokens": 5923
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.1875,
+          "pass_at_1": 0.1875,
+          "pass_at_4": 0.3579,
+          "pass_at_k": 0.55
+        },
+        "gsm8k": {
+          "n_problems": 100,
+          "n_samples": 4,
+          "avg_at_k": 0.6725,
+          "pass_at_1": 0.6725,
+          "pass_at_4": 0.89,
+          "pass_at_k": 0.89
+        },
+        "eval_sec": 661.9
+      }
+    },
+    "r1_fork_compiler_s101_a1.5": {
+      "compile": {
+        "seed": 101,
+        "fit_sec": 104.67,
+        "tau_80": 0.6696,
+        "first_kl": 0.0193,
+        "last_kl": 0.00655
+      },
+      "eval": {
+        "scale": 1.5,
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.5842,
+          "pass_at_1": 0.5842,
+          "pass_at_4": 0.6982,
+          "pass_at_k": 0.7267,
+          "hard_L4_5_avg_at_k": 0.3021,
+          "hard_L4_5_pass_at_k": 0.4833,
+          "sample_mean_entropy": 0.192,
+          "entropy_valid_tokens": 6024
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.2172,
+          "pass_at_1": 0.2172,
+          "pass_at_4": 0.4081,
+          "pass_at_k": 0.55
+        },
+        "gsm8k": {
+          "n_problems": 100,
+          "n_samples": 4,
+          "avg_at_k": 0.7325,
+          "pass_at_1": 0.7325,
+          "pass_at_4": 0.93,
+          "pass_at_k": 0.93
+        },
+        "eval_sec": 651.7
+      }
+    },
+    "r1_fork_compiler_s202_a1.0": {
+      "compile": {
+        "seed": 202,
+        "fit_sec": 103.56,
+        "tau_80": 0.649,
+        "first_kl": 0.01459,
+        "last_kl": 0.00565
+      },
+      "eval": {
+        "scale": 1.0,
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.5792,
+          "pass_at_1": 0.5792,
+          "pass_at_4": 0.727,
+          "pass_at_k": 0.7867,
+          "hard_L4_5_avg_at_k": 0.3146,
+          "hard_L4_5_pass_at_k": 0.5667,
+          "sample_mean_entropy": 0.206,
+          "entropy_valid_tokens": 5861
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.1891,
+          "pass_at_1": 0.1891,
+          "pass_at_4": 0.3628,
+          "pass_at_k": 0.625
+        },
+        "gsm8k": {
+          "n_problems": 100,
+          "n_samples": 4,
+          "avg_at_k": 0.69,
+          "pass_at_1": 0.69,
+          "pass_at_4": 0.92,
+          "pass_at_k": 0.92
+        },
+        "eval_sec": 672.5
+      }
+    },
+    "r1_fork_compiler_s202_a1.5": {
+      "compile": {
+        "seed": 202,
+        "fit_sec": 103.56,
+        "tau_80": 0.649,
+        "first_kl": 0.01459,
+        "last_kl": 0.00565
+      },
+      "eval": {
+        "scale": 1.5,
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.5958,
+          "pass_at_1": 0.5958,
+          "pass_at_4": 0.7233,
+          "pass_at_k": 0.7667,
+          "hard_L4_5_avg_at_k": 0.3438,
+          "hard_L4_5_pass_at_k": 0.5667,
+          "sample_mean_entropy": 0.1761,
+          "entropy_valid_tokens": 6062
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.1938,
+          "pass_at_1": 0.1938,
+          "pass_at_4": 0.3712,
+          "pass_at_k": 0.6
+        },
+        "gsm8k": {
+          "n_problems": 100,
+          "n_samples": 4,
+          "avg_at_k": 0.735,
+          "pass_at_1": 0.735,
+          "pass_at_4": 0.91,
+          "pass_at_k": 0.91
+        },
+        "eval_sec": 649.3
+      }
+    }
+  }
+}
