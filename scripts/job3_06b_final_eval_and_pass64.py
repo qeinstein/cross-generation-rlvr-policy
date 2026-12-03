@@ -360,6 +360,7 @@ def main():
         ("qwen3_06b_base", None, 0.0),
         ("r1_7b_to_06b_alltok_direct_opd_a1.0", "adapters/r1_7b_to_06b_alltok_direct_opd_s42.pt", 1.0),
         ("r1_7b_to_06b_fork_compiler_a1.5", "adapters/r1_7b_to_06b_fork_compiler_s42.pt", 1.5),
+        ("r1_7b_to_06b_fork_2round_moving_a1.0", "adapters/r1_7b_to_06b_fork_2round_moving_s42.pt", 1.0),
     ]
     for label, repo_path, scale in adapter_specs:
         if label in results:
