@@ -2,7 +2,8 @@
   "eval_name": "phase5a_4b_baselines_eval",
   "meta": {
     "base_model": "Qwen/Qwen3-4B-Base",
-    "grpo_steps": 20
+    "grpo_steps": 20,
+    "relex_rank1_explained_variance": 0.976
   },
   "total_wall_sec": 4695.1,
   "estimated_a100_cost_usd": 3.26,
@@ -37,6 +38,37 @@
         "pass_at_k": 0.0167
       },
       "eval_sec": 1730.9
+    },
+    "qwen3_4b_relex_25_s42": {
+      "math500": {
+        "n_problems": 150,
+        "n_samples": 8,
+        "avg_at_k": 0.5333,
+        "pass_at_1": 0.5333,
+        "pass_at_4": 0.73,
+        "pass_at_k": 0.7933,
+        "hard_L4_5_avg_at_k": 0.2708,
+        "hard_L4_5_pass_at_k": 0.5833,
+        "sample_mean_entropy": 0.3984,
+        "entropy_valid_tokens": 6791
+      },
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 16,
+        "avg_at_k": 0.2,
+        "pass_at_1": 0.2,
+        "pass_at_4": 0.441,
+        "pass_at_k": 0.675
+      },
+      "aime_25_26": {
+        "n_problems": 60,
+        "n_samples": 8,
+        "avg_at_k": 0.0083,
+        "pass_at_1": 0.0083,
+        "pass_at_4": 0.0333,
+        "pass_at_k": 0.0667
+      },
+      "eval_sec": 1403.3
     }
   }
 }
