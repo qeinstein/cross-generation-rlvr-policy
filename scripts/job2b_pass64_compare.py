@@ -241,34 +241,42 @@ def main():
     amc_golds = [str(r["answer"]) for r in amc]
 
     results = {}
+    try:
+        prev_path = hf_hub_download(args.hf_repo, "evals/job2b_pass64_compare.json", repo_type="dataset")
+        with open(prev_path) as f:
+            results = json.load(f).get("results", {})
+        print(f"[Resume] Loaded {len(results)} existing models: {list(results.keys())}", flush=True)
+    except Exception:
+        pass
 
     # 1. Online 7B Direct-OPD checkpoint
-    print("[1/3] Evaluating ckpt:online_7b_direct_opd_25_s42/final...", flush=True)
-    ts = time.time()
-    dl = snapshot_download(
-        repo_id=args.hf_repo,
-        repo_type="dataset",
-        allow_patterns=["checkpoints/online_7b_direct_opd_25_s42/final/*"],
-        local_dir="/tmp/eval_dl_p64",
-    )
-    ckpt_path = str(Path(dl) / "checkpoints" / "online_7b_direct_opd_25_s42" / "final")
-    tok = AutoTokenizer.from_pretrained(ckpt_path, trust_remote_code=True)
-    if tok.pad_token_id is None:
-        tok.pad_token_id = tok.eos_token_id
-    model = AutoModelForCausalLM.from_pretrained(
-        ckpt_path, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-    ).to(device)
-    model.eval()
-    torch.manual_seed(args.seed)
-    np.random.seed(args.seed)
-    r_amc = eval_large_k(model, tok, amc_prompts, amc_golds, 64, [1, 2, 4, 8, 16, 32, 64], 768, args.batch_size, device, measure_entropy=False)
-    r_hard = eval_large_k(model, tok, hard_prompts, hard_golds, 32, [1, 2, 4, 8, 16, 32], 768, args.batch_size, device, measure_entropy=True)
-    results["online_7b_direct_opd_25_s42"] = {"amc23": r_amc, "math500_hard_L4_5": r_hard, "eval_sec": round(time.time() - ts, 1)}
-    print(f"  -> online_7b_direct_opd_25_s42: AMC23={r_amc['curve']} | Hard={r_hard['curve']} | H={r_hard.get('sample_mean_entropy')}", flush=True)
-    del model
-    torch.cuda.empty_cache()
-    shutil.rmtree(ckpt_path, ignore_errors=True)
-    upload_report(results, t0, args.hf_repo)
+    if "online_7b_direct_opd_25_s42" not in results:
+        print("[1/3] Evaluating ckpt:online_7b_direct_opd_25_s42/final...", flush=True)
+        ts = time.time()
+        dl = snapshot_download(
+            repo_id=args.hf_repo,
+            repo_type="dataset",
+            allow_patterns=["checkpoints/online_7b_direct_opd_25_s42/final/*"],
+            local_dir="/tmp/eval_dl_p64",
+        )
+        ckpt_path = str(Path(dl) / "checkpoints" / "online_7b_direct_opd_25_s42" / "final")
+        tok = AutoTokenizer.from_pretrained(ckpt_path, trust_remote_code=True)
+        if tok.pad_token_id is None:
+            tok.pad_token_id = tok.eos_token_id
+        model = AutoModelForCausalLM.from_pretrained(
+            ckpt_path, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
+        ).to(device)
+        model.eval()
+        torch.manual_seed(args.seed)
+        np.random.seed(args.seed)
+        r_amc = eval_large_k(model, tok, amc_prompts, amc_golds, 64, [1, 2, 4, 8, 16, 32, 64], 768, args.batch_size, device, measure_entropy=False)
+        r_hard = eval_large_k(model, tok, hard_prompts, hard_golds, 32, [1, 2, 4, 8, 16, 32], 768, args.batch_size, device, measure_entropy=True)
+        results["online_7b_direct_opd_25_s42"] = {"amc23": r_amc, "math500_hard_L4_5": r_hard, "eval_sec": round(time.time() - ts, 1)}
+        print(f"  -> online_7b_direct_opd_25_s42: AMC23={r_amc['curve']} | Hard={r_hard['curve']} | H={r_hard.get('sample_mean_entropy')}", flush=True)
+        del model
+        torch.cuda.empty_cache()
+        shutil.rmtree(ckpt_path, ignore_errors=True)
+        upload_report(results, t0, args.hf_repo)
 
     # 2 & 3. Offline 7B Rank-1 Adapters on Qwen3-1.7B-Base
     tok = AutoTokenizer.from_pretrained(m2_base_id, trust_remote_code=True)
@@ -287,6 +295,9 @@ def main():
         ],
         start=2,
     ):
+        if label in results:
+            print(f"[{idx}/3] Skipping already-completed {label}", flush=True)
+            continue
         print(f"[{idx}/3] Evaluating {label} ({repo_path})...", flush=True)
         ts = time.time()
         pt_path = hf_hub_download(args.hf_repo, repo_path, repo_type="dataset")
