@@ -1,0 +1,82 @@
+{
+  "eval_name": "phase6_code_baselines",
+  "meta": {
+    "base_model": "Qwen/Qwen3-1.7B-Base",
+    "train_size": 596,
+    "grpo_steps": 20,
+    "relex_rank1_explained_variance": 0.98418
+  },
+  "total_wall_sec": 2556.8,
+  "estimated_a100_cost_usd": 1.776,
+  "results": {
+    "qwen3_17b_base": {
+      "humaneval_plus": {
+        "n_problems": 164,
+        "n_samples": 8,
+        "avg_at_k": 0.1174,
+        "pass_at_1": 0.1174,
+        "pass_at_4": 0.3403,
+        "pass_at_k": 0.4817,
+        "zero_solve_count": 85,
+        "sample_mean_entropy": 0.3932,
+        "entropy_valid_tokens": 4761
+      },
+      "mbpp_plus": {
+        "n_problems": 120,
+        "n_samples": 8,
+        "avg_at_k": 0.4188,
+        "pass_at_1": 0.4188,
+        "pass_at_4": 0.6645,
+        "pass_at_k": 0.725,
+        "zero_solve_count": 33
+      },
+      "eval_sec": 420.1
+    },
+    "code_scratch_grpo_25_s42": {
+      "humaneval_plus": {
+        "n_problems": 164,
+        "n_samples": 8,
+        "avg_at_k": 0.1166,
+        "pass_at_1": 0.1166,
+        "pass_at_4": 0.3275,
+        "pass_at_k": 0.4634,
+        "zero_solve_count": 88,
+        "sample_mean_entropy": 0.3811,
+        "entropy_valid_tokens": 4869
+      },
+      "mbpp_plus": {
+        "n_problems": 120,
+        "n_samples": 8,
+        "avg_at_k": 0.4198,
+        "pass_at_1": 0.4198,
+        "pass_at_4": 0.6245,
+        "pass_at_k": 0.6833,
+        "zero_solve_count": 38
+      },
+      "eval_sec": 421.8
+    },
+    "code_relex_25_s42": {
+      "humaneval_plus": {
+        "n_problems": 164,
+        "n_samples": 8,
+        "avg_at_k": 0.1326,
+        "pass_at_1": 0.1326,
+        "pass_at_4": 0.3659,
+        "pass_at_k": 0.5122,
+        "zero_solve_count": 80,
+        "sample_mean_entropy": 0.4221,
+        "entropy_valid_tokens": 4178
+      },
+      "mbpp_plus": {
+        "n_problems": 120,
+        "n_samples": 8,
+        "avg_at_k": 0.4604,
+        "pass_at_1": 0.4604,
+        "pass_at_4": 0.6415,
+        "pass_at_k": 0.675,
+        "zero_solve_count": 39
+      },
+      "eval_sec": 422.3
+    }
+  }
+}
