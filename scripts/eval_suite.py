@@ -122,7 +122,8 @@ def eval_benchmark(
     tok.padding_side = "left"
     flat_prompts = [p for p in prompts for _ in range(n_samples)]
     flat_outputs = []
-    ent_values = []
+    ent_sum = 0.0
+    ent_toks = 0
 
     for start in range(0, len(flat_prompts), batch_size):
         batch_p = flat_prompts[start : start + batch_size]
@@ -141,14 +142,24 @@ def eval_benchmark(
         texts = tok.batch_decode(gen_ids, skip_special_tokens=True)
         flat_outputs.extend(texts)
 
-        # Measure policy entropy on first batch of MATH-500 for clean, fast entropy comparison
-        if measure_entropy and start == 0:
-            sub_ids = out[:16, : in_len + min(256, gen_ids.shape[1])]
-            sub_mask = (sub_ids != tok.pad_token_id).long()
-            logits = model(input_ids=sub_ids, attention_mask=sub_mask).logits[:, in_len - 1 : -1, :].float()
-            lp = F.log_softmax(logits, dim=-1)
-            ent = -(lp.exp() * lp).sum(dim=-1)
-            ent_values.append(float(ent.mean().item()))
+        # Stratified, pad-masked policy entropy across every batch (valid generated tokens only)
+        if measure_entropy:
+            n_sub = min(4, out.shape[0])
+            max_g = min(256, gen_ids.shape[1])
+            if max_g > 1:
+                sub_ids = out[:n_sub, : in_len + max_g]
+                sub_gen = sub_ids[:, in_len:]
+                valid_gen = torch.zeros_like(sub_gen, dtype=torch.bool)
+                for r in range(n_sub):
+                    eos_pos = (sub_gen[r] == tok.eos_token_id).nonzero(as_tuple=True)[0]
+                    end_idx = int(eos_pos[0].item()) + 1 if len(eos_pos) > 0 else max_g
+                    valid_gen[r, :end_idx] = True
+                sub_mask = torch.cat([enc["attention_mask"][:n_sub], valid_gen.long()], dim=1)
+                logits = model(input_ids=sub_ids, attention_mask=sub_mask).logits[:, in_len - 1 : -1, :].float()
+                lp = F.log_softmax(logits, dim=-1)
+                ent = -(lp.exp() * lp).sum(dim=-1)
+                ent_sum += float((ent * valid_gen.float()).sum().item())
+                ent_toks += int(valid_gen.sum().item())
 
     grouped = [flat_outputs[i * n_samples : (i + 1) * n_samples] for i in range(len(prompts))]
     counts = [sum(answers_match(extract_boxed(r), g) for r in resps) for resps, g in zip(grouped, golds)]
@@ -166,8 +177,9 @@ def eval_benchmark(
         hard_idx = [i for i, l in enumerate(levels) if l >= 4]
         res["hard_L4_5_avg_at_k"] = round(float(np.mean([counts[i] / n_samples for i in hard_idx])), 4)
         res["hard_L4_5_pass_at_k"] = round(float(np.mean([pass_at_k_unbiased(n_samples, counts[i], n_samples) for i in hard_idx])), 4)
-    if ent_values:
-        res["sample_mean_entropy"] = round(float(np.mean(ent_values)), 4)
+    if ent_toks > 0:
+        res["sample_mean_entropy"] = round(ent_sum / ent_toks, 4)
+        res["entropy_valid_tokens"] = ent_toks
     return res
 
 
