@@ -1,0 +1,207 @@
+{
+  "eval_name": "phase4_diversity_audit",
+  "total_wall_sec": 5173.5,
+  "estimated_a100_cost_usd": 3.593,
+  "results": {
+    "qwen3_base": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "curve": {
+          "pass@1": 0.1613,
+          "pass@8": 0.478,
+          "pass@16": 0.5898,
+          "pass@32": 0.6828,
+          "pass@64": 0.775
+        },
+        "zero_solve_count": 9,
+        "solved_ge2_count": 25,
+        "mean_distinct4_correct": 0.713,
+        "mean_1_minus_selfbleu_correct": 0.827,
+        "mean_1_minus_jaccard4_correct": 0.945,
+        "mean_distinct_failed_answers": 15.075,
+        "mean_distinct_failed_ratio": 0.5441,
+        "mean_distinct_all_answers": 15.875
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "curve": {
+          "pass@1": 0.2484,
+          "pass@8": 0.5176,
+          "pass@16": 0.5854,
+          "pass@32": 0.6333
+        },
+        "zero_solve_count": 22,
+        "solved_ge2_count": 35,
+        "mean_distinct4_correct": 0.6355,
+        "mean_1_minus_selfbleu_correct": 0.7615,
+        "mean_1_minus_jaccard4_correct": 0.9071,
+        "mean_distinct_failed_answers": 9.2931,
+        "mean_distinct_failed_ratio": 0.6522,
+        "mean_distinct_all_answers": 9.7
+      },
+      "eval_sec": 931.9
+    },
+    "scratch_grpo_25_s42": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "curve": {
+          "pass@1": 0.2008,
+          "pass@8": 0.4989,
+          "pass@16": 0.5945,
+          "pass@32": 0.6709,
+          "pass@64": 0.725
+        },
+        "zero_solve_count": 11,
+        "solved_ge2_count": 27,
+        "mean_distinct4_correct": 0.65,
+        "mean_1_minus_selfbleu_correct": 0.7746,
+        "mean_1_minus_jaccard4_correct": 0.9178,
+        "mean_distinct_failed_answers": 11.675,
+        "mean_distinct_failed_ratio": 0.5423,
+        "mean_distinct_all_answers": 12.4
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "curve": {
+          "pass@1": 0.3057,
+          "pass@8": 0.5542,
+          "pass@16": 0.6173,
+          "pass@32": 0.6667
+        },
+        "zero_solve_count": 20,
+        "solved_ge2_count": 36,
+        "mean_distinct4_correct": 0.5573,
+        "mean_1_minus_selfbleu_correct": 0.6916,
+        "mean_1_minus_jaccard4_correct": 0.8726,
+        "mean_distinct_failed_answers": 6.9821,
+        "mean_distinct_failed_ratio": 0.6323,
+        "mean_distinct_all_answers": 7.2667
+      },
+      "eval_sec": 922.4
+    },
+    "online_direct_opd_25_s42": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "curve": {
+          "pass@1": 0.2121,
+          "pass@8": 0.4966,
+          "pass@16": 0.5993,
+          "pass@32": 0.6769,
+          "pass@64": 0.75
+        },
+        "zero_solve_count": 10,
+        "solved_ge2_count": 25,
+        "mean_distinct4_correct": 0.5903,
+        "mean_1_minus_selfbleu_correct": 0.7221,
+        "mean_1_minus_jaccard4_correct": 0.8874,
+        "mean_distinct_failed_answers": 10.0513,
+        "mean_distinct_failed_ratio": 0.5839,
+        "mean_distinct_all_answers": 10.55
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "curve": {
+          "pass@1": 0.3177,
+          "pass@8": 0.5667,
+          "pass@16": 0.6412,
+          "pass@32": 0.7
+        },
+        "zero_solve_count": 18,
+        "solved_ge2_count": 38,
+        "mean_distinct4_correct": 0.5259,
+        "mean_1_minus_selfbleu_correct": 0.6579,
+        "mean_1_minus_jaccard4_correct": 0.8462,
+        "mean_distinct_failed_answers": 6.4151,
+        "mean_distinct_failed_ratio": 0.5914,
+        "mean_distinct_all_answers": 6.4167
+      },
+      "eval_sec": 923.5
+    },
+    "r1_alltok_direct_opd_a1.0": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "curve": {
+          "pass@1": 0.2359,
+          "pass@8": 0.49,
+          "pass@16": 0.5766,
+          "pass@32": 0.6633,
+          "pass@64": 0.75
+        },
+        "zero_solve_count": 10,
+        "solved_ge2_count": 25,
+        "mean_distinct4_correct": 0.573,
+        "mean_1_minus_selfbleu_correct": 0.7062,
+        "mean_1_minus_jaccard4_correct": 0.8778,
+        "mean_distinct_failed_answers": 7.1892,
+        "mean_distinct_failed_ratio": 0.5507,
+        "mean_distinct_all_answers": 7.45
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "curve": {
+          "pass@1": 0.3318,
+          "pass@8": 0.5398,
+          "pass@16": 0.6101,
+          "pass@32": 0.6833
+        },
+        "zero_solve_count": 19,
+        "solved_ge2_count": 35,
+        "mean_distinct4_correct": 0.4803,
+        "mean_1_minus_selfbleu_correct": 0.6195,
+        "mean_1_minus_jaccard4_correct": 0.8119,
+        "mean_distinct_failed_answers": 5.6531,
+        "mean_distinct_failed_ratio": 0.5539,
+        "mean_distinct_all_answers": 5.3833
+      },
+      "eval_sec": 1200.6
+    },
+    "r1_fork_compiler_a1.0": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "curve": {
+          "pass@1": 0.2051,
+          "pass@8": 0.4804,
+          "pass@16": 0.569,
+          "pass@32": 0.6399,
+          "pass@64": 0.7
+        },
+        "zero_solve_count": 12,
+        "solved_ge2_count": 24,
+        "mean_distinct4_correct": 0.6268,
+        "mean_1_minus_selfbleu_correct": 0.7679,
+        "mean_1_minus_jaccard4_correct": 0.9144,
+        "mean_distinct_failed_answers": 10.5385,
+        "mean_distinct_failed_ratio": 0.5555,
+        "mean_distinct_all_answers": 11.025
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "curve": {
+          "pass@1": 0.3078,
+          "pass@8": 0.5645,
+          "pass@16": 0.6265,
+          "pass@32": 0.6833
+        },
+        "zero_solve_count": 19,
+        "solved_ge2_count": 36,
+        "mean_distinct4_correct": 0.5469,
+        "mean_1_minus_selfbleu_correct": 0.7032,
+        "mean_1_minus_jaccard4_correct": 0.8713,
+        "mean_distinct_failed_answers": 6.9245,
+        "mean_distinct_failed_ratio": 0.6073,
+        "mean_distinct_all_answers": 6.9333
+      },
+      "eval_sec": 1186.3
+    }
+  }
+}
