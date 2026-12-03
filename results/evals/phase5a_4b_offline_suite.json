@@ -1,7 +1,7 @@
 {
   "eval_name": "phase5a_4b_offline_suite",
-  "total_wall_sec": 4626.7,
-  "estimated_a100_cost_usd": 3.213,
+  "total_wall_sec": 1502.9,
+  "estimated_a100_cost_usd": 1.044,
   "variants": {
     "qwen3_4b_base": {
       "eval": {
@@ -74,6 +74,44 @@
           "pass_at_k": 0.0833
         },
         "eval_sec": 2719.7
+      }
+    },
+    "r1_14b_to_4b_fork_compiler_a1.0": {
+      "compile": {
+        "n_seqs": 256,
+        "steps": 96,
+        "loaded_from_hub": true
+      },
+      "eval": {
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.54,
+          "pass_at_1": 0.54,
+          "pass_at_4": 0.7345,
+          "pass_at_k": 0.7933,
+          "hard_L4_5_avg_at_k": 0.2917,
+          "hard_L4_5_pass_at_k": 0.6333,
+          "sample_mean_entropy": 0.3821,
+          "entropy_valid_tokens": 7542
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.2078,
+          "pass_at_1": 0.2078,
+          "pass_at_4": 0.4526,
+          "pass_at_k": 0.7
+        },
+        "aime_25_26": {
+          "n_problems": 60,
+          "n_samples": 8,
+          "avg_at_k": 0.0208,
+          "pass_at_1": 0.0208,
+          "pass_at_4": 0.0702,
+          "pass_at_k": 0.1167
+        },
+        "eval_sec": 1379.1
       }
     }
   }

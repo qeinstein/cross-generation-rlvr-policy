@@ -1,0 +1,43 @@
+{
+  "eval_name": "phase6_code_pass64",
+  "total_wall_sec": 3823.0,
+  "estimated_a100_cost_usd": 2.655,
+  "results": {
+    "qwen3_17b_base": {
+      "n_problems": 164,
+      "n_samples": 64,
+      "avg": 0.1244,
+      "curve": {
+        "pass@1": 0.1244,
+        "pass@2": 0.2166,
+        "pass@4": 0.3423,
+        "pass@8": 0.4809,
+        "pass@16": 0.6056,
+        "pass@32": 0.6992,
+        "pass@64": 0.7622
+      },
+      "zero_solve_count": 39,
+      "sample_mean_entropy": 0.3622,
+      "entropy_valid_tokens": 32240,
+      "eval_sec": 1671.8
+    },
+    "r1_code_alltok_direct_opd_a1.0": {
+      "n_problems": 164,
+      "n_samples": 64,
+      "avg": 0.1282,
+      "curve": {
+        "pass@1": 0.1282,
+        "pass@2": 0.2211,
+        "pass@4": 0.3455,
+        "pass@8": 0.4825,
+        "pass@16": 0.6103,
+        "pass@32": 0.713,
+        "pass@64": 0.7866
+      },
+      "zero_solve_count": 35,
+      "sample_mean_entropy": 0.301,
+      "entropy_valid_tokens": 32375,
+      "eval_sec": 2127.1
+    }
+  }
+}

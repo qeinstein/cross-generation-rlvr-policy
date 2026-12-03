@@ -231,15 +231,24 @@ def main():
             if repo_path is None:
                 for m in adapters.values():
                     m.scale = 0.0
+                torch.manual_seed(args.seed); np.random.seed(args.seed)
+                results[lbl] = eval_he_pass64(base_model, tok, he_items, 64, args.batch_size, device)
             else:
                 pt = hf_hub_download(args.hf_repo, repo_path, repo_type="dataset")
                 state = torch.load(pt, map_location=device)
-                for name, mod in adapters.items():
-                    mod.lora_A.data.copy_(state[name]["lora_A"].to(device))
-                    mod.lora_B.data.copy_(state[name]["lora_B"].to(device))
-                    mod.scale = scale
-            torch.manual_seed(args.seed); np.random.seed(args.seed)
-            results[lbl] = eval_he_pass64(base_model, tok, he_items, 64, args.batch_size, device)
+                with torch.no_grad():
+                    for name, mod in adapters.items():
+                        mod.lora_A.data.copy_(state[name]["lora_A"].to(device))
+                        mod.lora_B.data.copy_(state[name]["lora_B"].to(device))
+                        mod.base.weight.data.add_((scale * (mod.lora_B @ mod.lora_A)).to(mod.base.weight.dtype))
+                        mod.scale = 0.0
+                try:
+                    torch.manual_seed(args.seed); np.random.seed(args.seed)
+                    results[lbl] = eval_he_pass64(base_model, tok, he_items, 64, args.batch_size, device)
+                finally:
+                    with torch.no_grad():
+                        for mod in adapters.values():
+                            mod.base.weight.data.sub_((scale * (mod.lora_B @ mod.lora_A)).to(mod.base.weight.dtype))
             print(f"  -> {lbl}: {results[lbl]['curve']} | H={results[lbl]['sample_mean_entropy']}", flush=True)
             upload_report(results, t0, args.hf_repo)
         del base_model

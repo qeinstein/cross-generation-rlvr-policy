@@ -254,16 +254,26 @@ def main():
             if repo_path is None:
                 for m in adapters.values():
                     m.scale = 0.0
+                torch.manual_seed(args.seed); np.random.seed(args.seed)
+                r_amc = eval_large_k(base_model, tok, amc_p, amc_g, 64, [1, 2, 4, 8, 16, 32, 64], 768, args.batch_size, device, False)
+                r_hard = eval_large_k(base_model, tok, hard_p, hard_g, 32, [1, 2, 4, 8, 16, 32], 768, args.batch_size, device, True)
             else:
                 pt = hf_hub_download(args.hf_repo, repo_path, repo_type="dataset")
                 state = torch.load(pt, map_location=device)
-                for name, mod in adapters.items():
-                    mod.lora_A.data.copy_(state[name]["lora_A"].to(device))
-                    mod.lora_B.data.copy_(state[name]["lora_B"].to(device))
-                    mod.scale = scale
-            torch.manual_seed(args.seed); np.random.seed(args.seed)
-            r_amc = eval_large_k(base_model, tok, amc_p, amc_g, 64, [1, 2, 4, 8, 16, 32, 64], 768, args.batch_size, device, False)
-            r_hard = eval_large_k(base_model, tok, hard_p, hard_g, 32, [1, 2, 4, 8, 16, 32], 768, args.batch_size, device, True)
+                with torch.no_grad():
+                    for name, mod in adapters.items():
+                        mod.lora_A.data.copy_(state[name]["lora_A"].to(device))
+                        mod.lora_B.data.copy_(state[name]["lora_B"].to(device))
+                        mod.base.weight.data.add_((scale * (mod.lora_B @ mod.lora_A)).to(mod.base.weight.dtype))
+                        mod.scale = 0.0
+                try:
+                    torch.manual_seed(args.seed); np.random.seed(args.seed)
+                    r_amc = eval_large_k(base_model, tok, amc_p, amc_g, 64, [1, 2, 4, 8, 16, 32, 64], 768, args.batch_size, device, False)
+                    r_hard = eval_large_k(base_model, tok, hard_p, hard_g, 32, [1, 2, 4, 8, 16, 32], 768, args.batch_size, device, True)
+                finally:
+                    with torch.no_grad():
+                        for mod in adapters.values():
+                            mod.base.weight.data.sub_((scale * (mod.lora_B @ mod.lora_A)).to(mod.base.weight.dtype))
             results[lbl] = {"amc23": r_amc, "math500_hard_L4_5": r_hard, "eval_sec": round(time.time() - ts, 1)}
             print(f"  -> {lbl}: AMC23={r_amc['curve']} | Hard={r_hard['curve']} | H={r_hard.get('sample_mean_entropy')}", flush=True)
             upload_report(results, t0, args.hf_repo)
