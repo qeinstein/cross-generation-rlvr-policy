@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "n_calib_prompts": 256,
+    "total_calib_tokens": 117942,
+    "gen_sec": 86.98,
+    "cache_sec": 27.02,
+    "fork_tau_80": 0.6553,
+    "n_trainable_params": 1089536,
+    "n_total_params": 1721664512,
+    "total_wall_sec": 1174.0,
+    "estimated_a100_cost_usd": 0.815
+  },
+  "variants": {
+    "r1_gen_arrow_a0.8": {
+      "compile": {
+        "fit_sec": 114.31,
+        "steps": 96,
+        "first_kl": 0.05715,
+        "last_kl": 0.02734
+      },
+      "eval": {
+        "scale": 0.8,
+        "math500": {
+          "n_problems": 150,
+          "n_samples": 8,
+          "avg_at_k": 0.51,
+          "pass_at_1": 0.51,
+          "pass_at_4": 0.7023,
+          "pass_at_k": 0.76,
+          "hard_L4_5_avg_at_k": 0.2396,
+          "hard_L4_5_pass_at_k": 0.5167,
+          "sample_mean_entropy": 0.4058
+        },
+        "amc23": {
+          "n_problems": 40,
+          "n_samples": 16,
+          "avg_at_k": 0.1406,
+          "pass_at_1": 0.1406,
+          "pass_at_4": 0.3252,
+          "pass_at_k": 0.625
+        },
+        "gsm8k": {
+          "n_problems": 100,
+          "n_samples": 4,
+          "avg_at_k": 0.6275,
+          "pass_at_1": 0.6275,
+          "pass_at_4": 0.91,
+          "pass_at_k": 0.91
+        },
+        "eval_sec": 927.3
+      }
+    }
+  }
+}
