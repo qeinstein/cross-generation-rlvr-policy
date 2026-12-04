@@ -1,0 +1,293 @@
+{
+  "eval_name": "capstone_probe_a_policy_algebra",
+  "base_model": "Qwen/Qwen3-1.7B-Base",
+  "adapter_sources": {
+    "math_15b_alltok": "adapters/r1_alltok_direct_opd_s42.pt",
+    "math_15b_fork": "adapters/r1_fork_compiler_s42.pt",
+    "math_7b_alltok": "adapters/r1_7b_alltok_direct_opd_s42.pt",
+    "math_7b_fork_2r": "adapters/r1_7b_fork_2round_moving_s42.pt",
+    "code_7b_alltok": "adapters/r1_code_alltok_direct_opd_s42.pt",
+    "code_7b_fork_2r": "adapters/r1_code_fork_2round_moving_s42.pt"
+  },
+  "total_wall_sec": 2377.4,
+  "estimated_a100_cost_usd": 1.651,
+  "geometry_diagnostics": {
+    "alltok_15b_vs_code_alltok": {
+      "n_modules": 196,
+      "matrix_abs_cos_mean": 0.000813,
+      "matrix_abs_cos_median": 0.000326,
+      "matrix_abs_cos_p95": 0.003131,
+      "matrix_abs_cos_max": 0.0108,
+      "principal_u_abs_cos_mean": 0.048018,
+      "principal_v_abs_cos_mean": 0.016853,
+      "total_frob_math": 6.09509,
+      "total_frob_code": 4.0014,
+      "total_frob_ratio_math_over_code": 1.5232,
+      "per_module_frob_ratio_median": 1.5533,
+      "by_module_type_matrix_cos": {
+        "down_proj": 0.00052,
+        "gate_proj": 0.000409,
+        "k_proj": 0.000607,
+        "o_proj": 0.001103,
+        "q_proj": 0.000469,
+        "up_proj": 0.000447,
+        "v_proj": 0.00214
+      },
+      "by_depth_matrix_cos": {
+        "early_layers": 0.000447,
+        "mid_layers": 0.000913,
+        "late_layers": 0.001054
+      }
+    },
+    "alltok_7b_vs_code_alltok": {
+      "n_modules": 196,
+      "matrix_abs_cos_mean": 0.000786,
+      "matrix_abs_cos_median": 0.000314,
+      "matrix_abs_cos_p95": 0.00321,
+      "matrix_abs_cos_max": 0.009266,
+      "principal_u_abs_cos_mean": 0.044142,
+      "principal_v_abs_cos_mean": 0.016463,
+      "total_frob_math": 5.35774,
+      "total_frob_code": 4.0014,
+      "total_frob_ratio_math_over_code": 1.339,
+      "per_module_frob_ratio_median": 1.371,
+      "by_module_type_matrix_cos": {
+        "down_proj": 0.000811,
+        "gate_proj": 0.000361,
+        "k_proj": 0.000432,
+        "o_proj": 0.000809,
+        "q_proj": 0.000721,
+        "up_proj": 0.000454,
+        "v_proj": 0.00191
+      },
+      "by_depth_matrix_cos": {
+        "early_layers": 0.000405,
+        "mid_layers": 0.000837,
+        "late_layers": 0.001081
+      }
+    },
+    "fork_15b_vs_code_fork_2r": {
+      "n_modules": 196,
+      "matrix_abs_cos_mean": 0.00097,
+      "matrix_abs_cos_median": 0.000335,
+      "matrix_abs_cos_p95": 0.003808,
+      "matrix_abs_cos_max": 0.016574,
+      "principal_u_abs_cos_mean": 0.044637,
+      "principal_v_abs_cos_mean": 0.019006,
+      "total_frob_math": 6.08972,
+      "total_frob_code": 4.93008,
+      "total_frob_ratio_math_over_code": 1.2352,
+      "per_module_frob_ratio_median": 1.2801,
+      "by_module_type_matrix_cos": {
+        "down_proj": 0.001765,
+        "gate_proj": 0.000632,
+        "k_proj": 0.000736,
+        "o_proj": 0.001298,
+        "q_proj": 0.000867,
+        "up_proj": 0.000564,
+        "v_proj": 0.000928
+      },
+      "by_depth_matrix_cos": {
+        "early_layers": 0.000393,
+        "mid_layers": 0.000684,
+        "late_layers": 0.001747
+      }
+    },
+    "fork_7b_2r_vs_code_fork_2r": {
+      "n_modules": 196,
+      "matrix_abs_cos_mean": 0.000989,
+      "matrix_abs_cos_median": 0.0004,
+      "matrix_abs_cos_p95": 0.003647,
+      "matrix_abs_cos_max": 0.01871,
+      "principal_u_abs_cos_mean": 0.044579,
+      "principal_v_abs_cos_mean": 0.018808,
+      "total_frob_math": 6.38263,
+      "total_frob_code": 4.93008,
+      "total_frob_ratio_math_over_code": 1.2946,
+      "per_module_frob_ratio_median": 1.3508,
+      "by_module_type_matrix_cos": {
+        "down_proj": 0.001687,
+        "gate_proj": 0.000417,
+        "k_proj": 0.000619,
+        "o_proj": 0.001354,
+        "q_proj": 0.000932,
+        "up_proj": 0.000503,
+        "v_proj": 0.001409
+      },
+      "by_depth_matrix_cos": {
+        "early_layers": 0.000428,
+        "mid_layers": 0.00078,
+        "late_layers": 0.001681
+      }
+    },
+    "hybrid_fork_15b_vs_code_alltok": {
+      "n_modules": 196,
+      "matrix_abs_cos_mean": 0.000582,
+      "matrix_abs_cos_median": 0.000228,
+      "matrix_abs_cos_p95": 0.002439,
+      "matrix_abs_cos_max": 0.007169,
+      "principal_u_abs_cos_mean": 0.036899,
+      "principal_v_abs_cos_mean": 0.015985,
+      "total_frob_math": 6.08972,
+      "total_frob_code": 4.0014,
+      "total_frob_ratio_math_over_code": 1.5219,
+      "per_module_frob_ratio_median": 1.5621,
+      "by_module_type_matrix_cos": {
+        "down_proj": 0.000399,
+        "gate_proj": 0.00024,
+        "k_proj": 0.000535,
+        "o_proj": 0.000878,
+        "q_proj": 0.000337,
+        "up_proj": 0.000323,
+        "v_proj": 0.001362
+      },
+      "by_depth_matrix_cos": {
+        "early_layers": 0.000495,
+        "mid_layers": 0.00056,
+        "late_layers": 0.000681
+      }
+    },
+    "random_gaussian_rank1_null": {
+      "n_trials": 10,
+      "n_modules": 196,
+      "matrix_abs_cos_mean": 0.000294,
+      "matrix_abs_cos_max_mean": 0.002774,
+      "principal_u_abs_cos_mean": 0.018447,
+      "principal_v_abs_cos_mean": 0.016253
+    }
+  },
+  "behavioral_composition": {
+    "sum_alltok_15b_1.0_code_1.0": {
+      "description": "Control (All-Token Sum): r1_alltok_direct_opd (1.0) + r1_code_alltok_direct_opd (1.0)",
+      "math500": {
+        "n_problems": 150,
+        "n_samples": 8,
+        "avg_at_k": 0.6092,
+        "pass_at_1": 0.6092,
+        "pass_at_4": 0.7293,
+        "pass_at_k": 0.78,
+        "hard_L4_5_avg_at_k": 0.3438,
+        "hard_L4_5_pass_at_k": 0.5667,
+        "sample_mean_entropy": 0.1448,
+        "entropy_valid_tokens": 5073
+      },
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 16,
+        "avg_at_k": 0.2297,
+        "pass_at_1": 0.2297,
+        "pass_at_4": 0.3981,
+        "pass_at_k": 0.55
+      },
+      "humaneval_plus": {
+        "n_problems": 164,
+        "n_samples": 8,
+        "avg_at_k": 0.1166,
+        "pass_at_1": 0.1166,
+        "pass_at_4": 0.3198,
+        "pass_at_k": 0.4451,
+        "zero_solve_count": 91,
+        "sample_mean_entropy": 0.2194,
+        "entropy_valid_tokens": 5323
+      },
+      "mbpp_plus": {
+        "n_problems": 120,
+        "n_samples": 8,
+        "avg_at_k": 0.3937,
+        "pass_at_1": 0.3937,
+        "pass_at_4": 0.628,
+        "pass_at_k": 0.6917,
+        "zero_solve_count": 37
+      },
+      "eval_sec": 777.9
+    },
+    "sum_fork_15b_1.0_code_1.0": {
+      "description": "Fork-Compiled Sum A: r1_fork_compiler (1.0) + r1_code_fork_2round_moving (1.0)",
+      "math500": {
+        "n_problems": 150,
+        "n_samples": 8,
+        "avg_at_k": 0.5733,
+        "pass_at_1": 0.5733,
+        "pass_at_4": 0.7314,
+        "pass_at_k": 0.7867,
+        "hard_L4_5_avg_at_k": 0.3146,
+        "hard_L4_5_pass_at_k": 0.5667,
+        "sample_mean_entropy": 0.2069,
+        "entropy_valid_tokens": 5119
+      },
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 16,
+        "avg_at_k": 0.1969,
+        "pass_at_1": 0.1969,
+        "pass_at_4": 0.3598,
+        "pass_at_k": 0.525
+      },
+      "humaneval_plus": {
+        "n_problems": 164,
+        "n_samples": 8,
+        "avg_at_k": 0.1181,
+        "pass_at_1": 0.1181,
+        "pass_at_4": 0.315,
+        "pass_at_k": 0.4573,
+        "zero_solve_count": 89,
+        "sample_mean_entropy": 0.2653,
+        "entropy_valid_tokens": 5244
+      },
+      "mbpp_plus": {
+        "n_problems": 120,
+        "n_samples": 8,
+        "avg_at_k": 0.4635,
+        "pass_at_1": 0.4635,
+        "pass_at_4": 0.6675,
+        "pass_at_k": 0.7167,
+        "zero_solve_count": 34
+      },
+      "eval_sec": 782.7
+    },
+    "sum_fork_7b_1.0_code_1.0": {
+      "description": "Fork-Compiled Sum B (7B+7B): r1_7b_fork_2round_moving (1.0) + r1_code_fork_2round_moving (1.0)",
+      "math500": {
+        "n_problems": 150,
+        "n_samples": 8,
+        "avg_at_k": 0.5692,
+        "pass_at_1": 0.5692,
+        "pass_at_4": 0.7174,
+        "pass_at_k": 0.78,
+        "hard_L4_5_avg_at_k": 0.2958,
+        "hard_L4_5_pass_at_k": 0.55,
+        "sample_mean_entropy": 0.1915,
+        "entropy_valid_tokens": 5076
+      },
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 16,
+        "avg_at_k": 0.2125,
+        "pass_at_1": 0.2125,
+        "pass_at_4": 0.4167,
+        "pass_at_k": 0.625
+      },
+      "humaneval_plus": {
+        "n_problems": 164,
+        "n_samples": 8,
+        "avg_at_k": 0.1006,
+        "pass_at_1": 0.1006,
+        "pass_at_4": 0.2694,
+        "pass_at_k": 0.3902,
+        "zero_solve_count": 100,
+        "sample_mean_entropy": 0.2569,
+        "entropy_valid_tokens": 4884
+      },
+      "mbpp_plus": {
+        "n_problems": 120,
+        "n_samples": 8,
+        "avg_at_k": 0.4656,
+        "pass_at_1": 0.4656,
+        "pass_at_4": 0.6806,
+        "pass_at_k": 0.7333,
+        "zero_solve_count": 32
+      },
+      "eval_sec": 779.9
+    }
+  }
+}
