@@ -1,6 +1,6 @@
 # Literature Review: Cross-Generation RLVR Policy Migration (2023–2026)
 
-This document synthesizes **38 foundational and recent papers (2023–late 2026)** across RLVR optimization, parameter geometry, cross-model weight/adapter transfer, entropy dynamics, and weak-to-strong on-policy distillation.
+This document synthesizes **44 foundational and recent papers (2023–late 2026)** across RLVR optimization, parameter geometry, cross-model weight/adapter transfer, entropy dynamics, and weak-to-strong on-policy distillation.
 
 ---
 
@@ -87,6 +87,23 @@ Existing literature explores **three distinct transport spaces**—**Weight / Ac
 | 37 | **SCOUT** | Huang et al., Sept 2026 / NeurIPS | `arXiv:2609.38360` | Co-training framework adapting the teacher via RLVR on student prefixes after documenting that teacher continuation performance degrades as off-policy student prefixes grow longer. |
 | 38 | **On the Geometry of On-Policy Distillation** | Shen, Li, Yin, Leong, Wang, Chen, Han, Lee, & Fung (June 2026) | `arXiv:2606.07082` | Shows OPD operates in a "relaxed off-principal regime" that rapidly locks into a narrow low-rank subspace (rank-16 preserves OPD while degrading SFT), and that token sparsification and off-policy rollouts preserve these rank dynamics—directly supporting our offline low-rank policy compilation. |
 | 39 | **Separating Base-Model and RL Contributions to Math Reasoning Gains** | Tomas Sikora (Brno Univ. of Technology, Nov 30, 2026) | `arXiv:2612.00364v1` | Proves on single-model GRPO that the base model dictates *where* changes occur (top-20% most uncertain positions recover 67%–85% of GSM8K gains vs. 25%–38% random), while RL dictates *which* token is picked (injecting GRPO choices at the first 10 disagreement points fixes 85%–88% of GRPO-corrected errors). Remains **single-model / single-generation**—whereas we discover *cross-generation* pretraining absorption on those exact top-20% forks (`+23.1 pp` above sharpening null) and exploit fork localization for offline Rank-1 compilation with zero `Pass@64` collapse. |
+| 40 | **Proxy OPD** | Fu et al., rev. Nov 2026 | `arXiv:2607.11505` | Uses a proxy policy difference to guide strictly **online** cross-scale / cross-generation OPD. Does not measure generational pretraining absorption ($\Delta_{\mathrm{Gen}}$ vs. $\Delta_{\mathrm{RL}}$), does not benchmark against single-model **RELEX** (`arXiv:2605.21468`), and does not achieve offline Rank-1 compilation. |
+| 41 | **Rethinking Relative Policy Differences** | Wu et al., Oct 2026 | `arXiv:2610.13205` | Analyzes and refines relative policy-difference objectives for strictly **online** cross-scale / cross-generation OPD. Like Proxy OPD, does not quantify generational pretraining absorption above a sharpening null, omits RELEX as a zero-migration baseline, and requires online rollouts rather than offline Rank-1 compilation. |
+| 42 | **Consolidating RLVR Capabilities Across Domains** | Wu et al., Aug–Sep 2026 | `arXiv:2608.27409` | Compares same-base Task Arithmetic vs. Mix RL vs. Multi-Teacher OPD (MOPD) for combining RLVR domain skills. **Crucial limitation:** Task Arithmetic strictly requires all domain experts to share one frozen base initialization $\theta_0$—making it mathematically undefined across base generations, whereas our offline Rank-1 fork compilation enables cross-generation policy algebra across *distinct* previous-generation teachers (e.g., `Qwen2.5` Math + `AceCoder-7B` Code onto `Qwen3-1.7B-Base`). |
+| 43 | **Learning to Steer, Steering to See** | Cai et al., Sep 2026 | `arXiv:2609.34344` | Learns online steering vectors on a single frozen base model to modulate reasoning exploration. Remains strictly single-model and online—no cross-generation pretraining absorption analysis and no offline fork-localized compilation. |
+| 44 | **There Is No Free Lunch in RLVR** | Oct 2026 | `arXiv:2610.39295` | **Theoretical anchor:** Proves that single-model Pass@1-increasing exponential tilts inevitably force a large-$k$ Pass@$k$ crossover below the base model. Directly frames why single-model RLVR, RELEX, and blind all-token OPD collapse `Pass@64`, whereas our cross-generation fork-localized $\Delta_{\mathrm{AF}}$ restricts tilting to top-20% decision forks while anchoring the routine 80% to $M_2^{\mathrm{base}}$, eliminating the large-$k$ crossover. |
+
+---
+
+### Explicit Positioning vs. Late-2026 Frontier (Jul–Nov 2026)
+
+| Dimension | Proxy OPD (`2607.11505`) & Rel. Policy Diff (`2610.13205`) | Consolidating RLVR (`2608.27409`) | Learning to Steer (`2609.34344`) | No Free Lunch in RLVR (`2610.39295`) | **Ours (Cross-Gen Fork Compilation)** |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Measures Generational Absorption ($\Delta_{\mathrm{Gen}}$ vs. Null)?** | No | No | No | No | **Yes** (`Qwen2.5→3`, `OLMo 3` 6-ckpt) |
+| **Benchmarks Zero-Migration RELEX?** | No | No | No | No | **Yes** (`0.6B`, `1.7B`, `4B`, Math & Code) |
+| **Offline Rank-1 Compilation (~100s, Zero Verifier)?** | No (strictly online) | No | No (online steering) | Theory only | **Yes** (`r=1`, static prefixes, 0 verifiers) |
+| **Cross-Generation Multi-Domain Policy Algebra?** | No | Same-base $\theta_0$ only | Single-model only | No | **Yes** (Math + Code from distinct legacy teachers) |
+| **Eliminates Large-$k$ `Pass@64` Crossover?** | Unverified | Unverified | Unverified | Proves crossover for global tilts | **Yes** (fork-localized $\Delta_{\mathrm{AF}}$ + routine anchor) |
 
 ---
 
