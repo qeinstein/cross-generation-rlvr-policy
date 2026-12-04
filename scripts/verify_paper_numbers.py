@@ -62,6 +62,7 @@ def check_in_paper(label: str, expected_val: float, fmt: str = "pct", tol: float
 
 
 def main():
+    global checked
     # 0. Guardrail & Red-Team Polish checks (No Probe A, No Cumul. RL, No roll p, No broken Theorem 1 bound, No Theorem 2)
     for forbidden in [
         "capstone_probe_a",
@@ -253,17 +254,97 @@ def main():
     check_in_paper("U3 Code AllTok HE+ mean", u3a["code_17b"]["r1_code_alltok_direct_opd_a1.0"]["humaneval_plus_avg8"]["mean"], "pct", context_pattern=r"1\.7B` Code:.*alltok")
     check_in_paper("U3 Code Fork2R MBPP+ mean", u3a["code_17b"]["r1_code_fork_2round_moving_a1.0"]["mbpp_plus_avg8"]["mean"], "pct", context_pattern=r"1\.7B` Code:.*fork_2round")
 
-    # 10. Stage U1: Statistical Significance CIs & p-values
+    # 10. Stage U1: Statistical Significance CIs & p-values (including pooled s123+s456)
     u1 = J("results/evals/upgrade1_statistical_significance.json")
     check_in_paper("U1 1.7B Fork vs Base diff", u1["paired_comparisons"]["1.7B_amc23_k64"]["r1_fork_a1.5_vs_base_avg64"]["diff_a_minus_b"], "pp", context_pattern=r"1\.7B` AMC23")
     check_in_paper("U1 1.7B Fork vs Base p_perm", u1["paired_comparisons"]["1.7B_amc23_k64"]["r1_fork_a1.5_vs_base_avg64"]["paired_permutation_p_two_sided"], "float", tol=0.0005, context_pattern=r"1\.7B` AMC23")
     check_in_paper("U1 0.6B Fork vs Base AMC diff", u1["paired_comparisons"]["0.6B_amc23_k64_and_hard32"]["r1_fork_2r_vs_base_amc23_avg64"]["diff_a_minus_b"], "pp", context_pattern=r"0\.6B` AMC23")
     check_in_paper("U1 0.6B Fork vs Online Hard diff", u1["paired_comparisons"]["0.6B_amc23_k64_and_hard32"]["r1_fork_2r_vs_online_direct_opd_hard32_avg"]["diff_a_minus_b"], "pp", context_pattern=r"0\.6B` AMC23")
     check_in_paper("U1 U2 Fork2R vs AllTok MBPP diff", u1["paired_comparisons"]["U2_Code_Instruct_1.7B"]["r1_code_inst_fork_2round_moving_a1.0_vs_alltok_mbpp_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Offline R1 Code Fork 2R Moving.*49\.4%")
-    check_in_paper("U1 U3a s123 0.6B Fork vs Base M500 diff", u1["paired_comparisons"]["U3a_Multiseed_Paired_s123"]["0.6B_s123_fork2r_vs_base_math500_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Multi-Seed Paired")
-    check_in_paper("U1 U3a s123 0.6B Fork vs Online M500 diff", u1["paired_comparisons"]["U3a_Multiseed_Paired_s123"]["0.6B_s123_fork2r_vs_online_direct_opd_math500_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Multi-Seed Paired")
-    check_in_paper("U1 U3a s123 0.6B Fork vs RELEX GSM diff", u1["paired_comparisons"]["U3a_Multiseed_Paired_s123"]["0.6B_s123_fork2r_vs_relex_gsm8k_avg4"]["diff_a_minus_b"], "pp", context_pattern=r"Multi-Seed Paired")
-    check_in_paper("U1 U3a s123 Code AllTok vs Fork HE diff", u1["paired_comparisons"]["U3a_Multiseed_Paired_s123"]["Code_s123_alltok_vs_fork2r_he_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Multi-Seed Paired")
+    pooled = u1["paired_comparisons"]["U3a_Multiseed_Paired"]
+    check_in_paper("U1 Pooled 0.6B Fork vs Base M500 diff", pooled["0.6B_pooled_s123_s456_fork2r_vs_base_math500_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled Multi-Seed Paired")
+    check_in_paper("U1 Pooled 0.6B Fork vs Online M500 diff", pooled["0.6B_pooled_s123_s456_fork2r_vs_online_direct_opd_math500_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled Multi-Seed Paired")
+    check_in_paper("U1 Pooled 0.6B Fork vs Base GSM diff", pooled["0.6B_pooled_s123_s456_fork2r_vs_base_gsm8k_avg4"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled Multi-Seed Paired")
+    check_in_paper("U1 Pooled 0.6B Fork vs Online GSM diff", pooled["0.6B_pooled_s123_s456_fork2r_vs_online_direct_opd_gsm8k_avg4"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled Multi-Seed Paired")
+    check_in_paper("U1 Pooled 0.6B Fork vs RELEX GSM diff", pooled["0.6B_pooled_s123_s456_fork2r_vs_relex_gsm8k_avg4"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled Multi-Seed Paired")
+    check_in_paper("U1 U3a s123 Code AllTok vs Fork HE diff", pooled["Code_s123_alltok_vs_fork2r_he_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled Multi-Seed Paired")
+
+    # 11. Verify paper/main.tex numbers + strict double-blind leak scanner on paper/main.tex & paper/main.pdf
+    tex_path = ROOT / "paper" / "main.tex"
+    pdf_path = ROOT / "paper" / "main.pdf"
+    if tex_path.exists():
+        import subprocess
+        tex = tex_path.read_text()
+        pdf_txt = subprocess.check_output(["pdftotext", str(pdf_path), "-"]).decode() if pdf_path.exists() else ""
+
+        def check_in_tex(label: str, expected_val: float, fmt: str = "pct", tol: float = 0.11, context_pattern: str | None = None):
+            global checked
+            checked += 1
+            lines = tex.splitlines()
+            if context_pattern:
+                cand = [ln for ln in lines if re.search(context_pattern, ln)]
+                if not cand:
+                    errors.append(f"[TEX MISSING CONTEXT] {label}: pattern '{context_pattern}' not found in paper/main.tex")
+                    return
+                scope = "\n".join(cand)
+            else:
+                scope = tex
+            # Normalize LaTeX numeric markup like \,pp, \%, \mathbf{...}
+            clean = scope.replace(r"\%", "%").replace(r"\,pp", " pp").replace(r"\mathbf{", "").replace("}", "")
+            if fmt == "pct":
+                target = expected_val * 100.0
+                nums = [float(m) for m in re.findall(r"([+-]?\d+\.\d+)\s*(?:%|pp|/|\$)", clean)]
+            elif fmt == "pp":
+                target = expected_val * 100.0
+                nums = [float(m) for m in re.findall(r"([+-]?\d+\.\d+)", clean)]
+            elif fmt == "float":
+                target = expected_val
+                nums = [float(m) for m in re.findall(r"(?<![A-Za-z0-9.])([+-]?\d+\.\d+)(?![A-Za-z0-9%])", clean)]
+            else:
+                raise ValueError(fmt)
+            if any(abs(n - target) <= tol for n in nums):
+                return
+            errors.append(f"[TEX MISMATCH] {label}: expected {target:.3f} ({fmt}, tol={tol}) not found. Found: {nums[:12]}")
+
+        # Key headline numbers in paper/main.tex across all tables & pooled U1
+        check_in_tex("TEX Step0 1.5B->1.7B fork_exc", s0_15b["overlap_vs_sharpening_null"]["m2_cross_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"Qwen2\.5-1\.5B.*Qwen3-1\.7B")
+        check_in_tex("TEX Step0 14B->4B fork_exc", s0_4b["overlap_vs_sharpening_null"]["m2_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"Qwen2\.5-14B.*Qwen3-4B")
+        check_in_tex("TEX OLMo3 S2-47.7k Math H", pb["olmo3_math"]["trajectory_from_s1_300k"]["stage2_end"]["mean_entropy"], "float", tol=0.002, context_pattern=r"S2-step47\.7k")
+        check_in_tex("TEX OLMo3 S2-47.7k Math exc", pb["olmo3_math"]["trajectory_from_s1_300k"]["stage2_end"]["vs_pure_rl"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"S2-step47\.7k")
+        check_in_tex("TEX 1.7B Fork a1.5 MATH500", wb["r1_fork_compiler_a1.5"]["eval"]["math500"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork.*\\alpha=1\.5.*102\.4")
+        check_in_tex("TEX 0.6B Fork 2R Mov MATH500", j3b["r1_7b_to_06b_fork_2round_moving_a1.0"]["eval"]["math500"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*105\.8")
+        check_in_tex("TEX 0.6B Fork 2R Mov GSM8K", j3b["r1_7b_to_06b_fork_2round_moving_a1.0"]["eval"]["gsm8k"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*105\.8")
+        check_in_tex("TEX 4B Fork 2R Mov MATH500", p5a_off["r1_14b_to_4b_fork_2round_moving_a1.0"]["eval"]["math500"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*59\.1")
+        check_in_tex("TEX 4B Fork 2R Mov Hard", p5a_off["r1_14b_to_4b_fork_2round_moving_a1.0"]["eval"]["math500"]["hard_L4_5_avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*59\.1")
+        check_in_tex("TEX 4B Fork a1.0 AIME Pass@8", p5a_off["r1_14b_to_4b_fork_compiler_a1.0"]["eval"]["aime_25_26"]["pass_at_k"], "pct", context_pattern=r"Offline R1 Fork.*\\alpha=1\.0.*87\.5")
+        check_in_tex("TEX Code AllTok HE+ avg@8", p6["offline"]["r1_code_alltok_direct_opd_a1.0"]["eval"]["humaneval_plus"]["avg_at_k"], "pct", context_pattern=r"Offline R1 AllTok.*36\.8")
+        check_in_tex("TEX Code Fork 2R Mov HE+ avg@8", p6["offline"]["r1_code_fork_2round_moving_a1.0"]["eval"]["humaneval_plus"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Mov.*36\.7")
+        check_in_tex("TEX U2 Fork a1.0 HE+ Pass@8", u2["variants"]["r1_code_inst_fork_compiler_a1.0"]["eval"]["humaneval_plus"]["pass_at_k"], "pct", context_pattern=r"Offline R1 Code Fork.*63\.4")
+        check_in_tex("TEX U2 Fork 2R MBPP+ avg@8", u2["variants"]["r1_code_inst_fork_2round_moving_a1.0"]["eval"]["mbpp_plus"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Code Fork 2R Moving.*49\.4")
+        check_in_tex("TEX U3 0.6B Fork 2R M500 mean", u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"0\.6\\mathrm\{B\}\$ Math: Fork 2R Moving")
+        check_in_tex("TEX U1 Pooled 0.6B M500 vs Base", pooled["0.6B_pooled_s123_s456_fork2r_vs_base_math500_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled.*MATH-500: Fork 2R vs")
+        check_in_tex("TEX U1 Pooled 0.6B GSM vs RELEX", pooled["0.6B_pooled_s123_s456_fork2r_vs_relex_gsm8k_avg4"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled.*GSM8K: Fork 2R vs.*RELEX")
+
+        # Strict Double-Blind & Scientific Guardrail Leak Scanner on BOTH paper/main.tex AND pdftotext(paper/main.pdf)
+        leak_tokens = [
+            "qeinstein", "Fluxx", "Toheeb", "Ogunade", "NoxQuantum",
+            "LITERATURE_REVIEW", "results/evals", "scripts/",
+            "roll p", "rollout-level", "Theorem 2",
+            "capstone_probe_a", "Policy Algebra", "Cumul. RL", "0.902", "0.933",
+        ]
+        for tok in leak_tokens:
+            checked += 1
+            if tok.lower() in tex.lower():
+                errors.append(f"[LEAK IN TEX] Forbidden string '{tok}' found in paper/main.tex!")
+            if pdf_txt and tok.lower() in pdf_txt.lower():
+                errors.append(f"[LEAK IN PDF] Forbidden string '{tok}' found in pdftotext(paper/main.pdf)!")
+
+        # Check pdfinfo Author metadata is anonymized
+        if pdf_path.exists():
+            checked += 1
+            info = subprocess.check_output(["pdfinfo", str(pdf_path)]).decode()
+            if "Author:          Anonymous Authors" not in info:
+                errors.append(f"[PDFINFO LEAK] Expected anonymized Author in pdfinfo, got:\n{info}")
 
     if errors:
         print(f"FAIL: {len(errors)} mismatch(es) out of {checked} checks:")
@@ -271,7 +352,7 @@ def main():
             print(" ", e)
         sys.exit(1)
     else:
-        print(f"PASS: All {checked} numeric & guardrail checks in PAPER.md matched raw JSON artifacts (tolerance <= 0.1 pp) with ZERO mismatches.")
+        print(f"PASS: All {checked} numeric, guardrail & double-blind leak checks across PAPER.md, paper/main.tex, and paper/main.pdf passed with ZERO mismatches.")
 
 
 if __name__ == "__main__":

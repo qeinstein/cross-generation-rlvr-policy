@@ -292,25 +292,58 @@ def main():
                         u2_comp[f"{fk}_vs_alltok_he_pass64"] = compare_entry(u2["pass64"][fk], u2["pass64"]["r1_code_inst_alltok_direct_opd_a1.0"], "pass_at_k", 64)
             out["paired_comparisons"]["U2_Code_Instruct_1.7B"] = u2_comp
 
-    # --- 4b. Auto-include U3a & U3b exact problem-level paired tests (seed 123 / 456 per-problem arrays) ---
+    # --- 4b. Auto-include U3a & U3b exact problem-level paired tests (pooled s123+s456 & per-seed) ---
     u3a = load_opt("results/evals/upgrade3a_multiseed_06b_code.json")
     if u3a:
         u3_comp = {}
         m06_f = u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]
         m06_a = u3a["math_06b"]["r1_7b_to_06b_alltok_direct_opd_a1.0"]
-        if "s123" in m06_f and "s123" in m06_a:
-            u3_comp["0.6B_s123_fork2r_vs_alltok_math500_avg8"] = compare_entry(m06_f["s123"]["math500"], m06_a["s123"]["math500"], "avg")
-            u3_comp["0.6B_s123_fork2r_vs_alltok_gsm8k_avg4"] = compare_entry(m06_f["s123"]["gsm8k"], m06_a["s123"]["gsm8k"], "avg")
-            u3_comp["0.6B_s123_fork2r_vs_base_math500_avg8"] = compare_entry(m06_f["s123"]["math500"], j3_base["hub:Qwen/Qwen3-0.6B-Base"]["math500"], "avg")
-            u3_comp["0.6B_s123_fork2r_vs_online_direct_opd_math500_avg8"] = compare_entry(m06_f["s123"]["math500"], j3_base["ckpt:online_7b_to_06b_direct_opd_25_s42/final"]["math500"], "avg")
-            u3_comp["0.6B_s123_fork2r_vs_relex_gsm8k_avg4"] = compare_entry(m06_f["s123"]["gsm8k"], j3_base["ckpt:qwen3_06b_relex_25_s42/final"]["gsm8k"], "avg")
+
+        # Per-seed s123 and s456 on 0.6B Math
+        for sk in ["s123", "s456"]:
+            if sk in m06_f and sk in m06_a:
+                u3_comp[f"0.6B_{sk}_fork2r_vs_alltok_math500_avg8"] = compare_entry(m06_f[sk]["math500"], m06_a[sk]["math500"], "avg")
+                u3_comp[f"0.6B_{sk}_fork2r_vs_alltok_gsm8k_avg4"] = compare_entry(m06_f[sk]["gsm8k"], m06_a[sk]["gsm8k"], "avg")
+                u3_comp[f"0.6B_{sk}_fork2r_vs_base_math500_avg8"] = compare_entry(m06_f[sk]["math500"], j3_base["hub:Qwen/Qwen3-0.6B-Base"]["math500"], "avg")
+                u3_comp[f"0.6B_{sk}_fork2r_vs_online_direct_opd_math500_avg8"] = compare_entry(m06_f[sk]["math500"], j3_base["ckpt:online_7b_to_06b_direct_opd_25_s42/final"]["math500"], "avg")
+                u3_comp[f"0.6B_{sk}_fork2r_vs_relex_gsm8k_avg4"] = compare_entry(m06_f[sk]["gsm8k"], j3_base["ckpt:qwen3_06b_relex_25_s42/final"]["gsm8k"], "avg")
+
+        # Pooled s123 + s456 (averaging per-problem pass rates across seeds 123 & 456 for each problem i, exact 1-to-1 alignment!)
+        if "s123" in m06_f and "s456" in m06_f and "s123" in m06_a and "s456" in m06_a:
+            def pool_avg_vec(e1: dict, e2: dict) -> np.ndarray:
+                assert e1["n_problems"] == e2["n_problems"] and len(e1["per_problem_correct"]) == len(e2["per_problem_correct"])
+                v1 = np.array(e1["per_problem_correct"], dtype=np.float64) / float(e1["n_samples"])
+                v2 = np.array(e2["per_problem_correct"], dtype=np.float64) / float(e2["n_samples"])
+                return 0.5 * (v1 + v2)
+
+            f_m500 = pool_avg_vec(m06_f["s123"]["math500"], m06_f["s456"]["math500"])
+            a_m500 = pool_avg_vec(m06_a["s123"]["math500"], m06_a["s456"]["math500"])
+            b_m500 = np.array(j3_base["hub:Qwen/Qwen3-0.6B-Base"]["math500"]["per_problem_correct"], dtype=np.float64) / 8.0
+            o_m500 = np.array(j3_base["ckpt:online_7b_to_06b_direct_opd_25_s42/final"]["math500"]["per_problem_correct"], dtype=np.float64) / 8.0
+            r_m500 = np.array(j3_base["ckpt:qwen3_06b_relex_25_s42/final"]["math500"]["per_problem_correct"], dtype=np.float64) / 8.0
+
+            f_gsm = pool_avg_vec(m06_f["s123"]["gsm8k"], m06_f["s456"]["gsm8k"])
+            a_gsm = pool_avg_vec(m06_a["s123"]["gsm8k"], m06_a["s456"]["gsm8k"])
+            b_gsm = np.array(j3_base["hub:Qwen/Qwen3-0.6B-Base"]["gsm8k"]["per_problem_correct"], dtype=np.float64) / 4.0
+            o_gsm = np.array(j3_base["ckpt:online_7b_to_06b_direct_opd_25_s42/final"]["gsm8k"]["per_problem_correct"], dtype=np.float64) / 4.0
+            r_gsm = np.array(j3_base["ckpt:qwen3_06b_relex_25_s42/final"]["gsm8k"]["per_problem_correct"], dtype=np.float64) / 4.0
+
+            u3_comp["0.6B_pooled_s123_s456_fork2r_vs_base_math500_avg8"] = paired_test(f_m500, b_m500)
+            u3_comp["0.6B_pooled_s123_s456_fork2r_vs_online_direct_opd_math500_avg8"] = paired_test(f_m500, o_m500)
+            u3_comp["0.6B_pooled_s123_s456_fork2r_vs_relex_math500_avg8"] = paired_test(f_m500, r_m500)
+            u3_comp["0.6B_pooled_s123_s456_fork2r_vs_alltok_math500_avg8"] = paired_test(f_m500, a_m500)
+            u3_comp["0.6B_pooled_s123_s456_fork2r_vs_base_gsm8k_avg4"] = paired_test(f_gsm, b_gsm)
+            u3_comp["0.6B_pooled_s123_s456_fork2r_vs_online_direct_opd_gsm8k_avg4"] = paired_test(f_gsm, o_gsm)
+            u3_comp["0.6B_pooled_s123_s456_fork2r_vs_relex_gsm8k_avg4"] = paired_test(f_gsm, r_gsm)
+            u3_comp["0.6B_pooled_s123_s456_fork2r_vs_alltok_gsm8k_avg4"] = paired_test(f_gsm, a_gsm)
+
         c17_f = u3a["code_17b"]["r1_code_fork_2round_moving_a1.0"]
         c17_a = u3a["code_17b"]["r1_code_alltok_direct_opd_a1.0"]
         if "s123" in c17_f and "s123" in c17_a:
             u3_comp["Code_s123_alltok_vs_fork2r_he_avg8"] = compare_entry(c17_a["s123"]["humaneval_plus"], c17_f["s123"]["humaneval_plus"], "avg")
             u3_comp["Code_s123_fork2r_vs_alltok_mbpp_avg8"] = compare_entry(c17_f["s123"]["mbpp_plus"], c17_a["s123"]["mbpp_plus"], "avg")
         if u3_comp:
-            out["paired_comparisons"]["U3a_Multiseed_Paired_s123"] = u3_comp
+            out["paired_comparisons"]["U3a_Multiseed_Paired"] = u3_comp
 
     u3b = load_opt("results/evals/upgrade3b_multiseed_4b.json")
     if u3b:

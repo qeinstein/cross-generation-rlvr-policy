@@ -23,7 +23,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 FIG_DIR = ROOT / "figures"
+PAPER_FIG_DIR = ROOT / "paper" / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
+PAPER_FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def load_json(rel_path: str) -> dict:
@@ -31,16 +33,16 @@ def load_json(rel_path: str) -> dict:
         return json.load(f)
 
 
-# ICML-ready typography and clean palette (colorblind-friendly Okabe-Ito inspired)
+# ICML-ready typography (print-scale >= 7.5-8 pt when scaled to 6.75 in / 3.25 in)
 plt.rcParams.update({
     "font.family": "DejaVu Sans",
-    "font.size": 9.5,
-    "axes.titlesize": 10.5,
+    "font.size": 10.5,
+    "axes.titlesize": 11.0,
     "axes.titleweight": "bold",
-    "axes.labelsize": 9.5,
-    "xtick.labelsize": 8.5,
-    "ytick.labelsize": 8.5,
-    "legend.fontsize": 8.0,
+    "axes.labelsize": 10.2,
+    "xtick.labelsize": 9.2,
+    "ytick.labelsize": 9.2,
+    "legend.fontsize": 8.6,
     "axes.spines.top": False,
     "axes.spines.right": False,
     "axes.grid": True,
@@ -64,9 +66,10 @@ C_TEAL = "#56B4E9"
 
 def save_fig(fig, stem: str):
     fig.savefig(FIG_DIR / f"{stem}.pdf", bbox_inches="tight")
+    fig.savefig(PAPER_FIG_DIR / f"{stem}.pdf", bbox_inches="tight")
     fig.savefig(FIG_DIR / f"{stem}.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
-    print(f"Saved figures/{stem}.pdf and figures/{stem}.png")
+    print(f"Saved figures/{stem}.pdf, paper/figures/{stem}.pdf, and figures/{stem}.png")
 
 
 # =============================================================================
@@ -84,7 +87,7 @@ def make_fig1():
     math_h = [pb["olmo3_math"]["trajectory_from_s1_300k"][c]["mean_entropy"] for c in ckpts]
     code_h = [pb["olmo3_code"]["trajectory_from_s1_300k"][c]["mean_entropy"] for c in ckpts]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 3.8), gridspec_kw={"width_ratios": [1.3, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.8, 3.1), gridspec_kw={"width_ratios": [1.3, 1.0]})
 
     # Panel (a): Pure-RL Excess Fork Absorption + Entropy overlay
     ax1.axhline(0.0, color=C_GRAY, lw=1.0, ls=":", zorder=1)
@@ -173,13 +176,13 @@ def make_fig2():
             "7B→1.7B\nMATH-500",
             s0_7b["cold_start_hard_frac"] * 100,
             (j2b2["r1_7b_fork_2round_moving_a1.0"]["eval"]["math500"]["avg_at_k"] - ar["ckpt:qwen3_relex_25_s42/final"]["math500_avg8"]) * 100,
-            C_ORANGE, "o", (8, -16),
+            C_ORANGE, "o", (-10, -28),
         ),
         (
             "1.5B→1.7B\nMATH-500",
             s0_15b["cold_start_hard_frac"] * 100,
             (wb["r1_fork_compiler_a1.5"]["eval"]["math500"]["avg_at_k"] - ar["ckpt:qwen3_relex_25_s42/final"]["math500_avg8"]) * 100,
-            C_ORANGE, "o", (8, -6),
+            C_ORANGE, "o", (8, 4),
         ),
         (
             "14B→4B\nMATH-500",
@@ -207,7 +210,7 @@ def make_fig2():
         ),
     ]
 
-    fig, ax = plt.subplots(figsize=(6.8, 4.0))
+    fig, ax = plt.subplots(figsize=(5.6, 3.35))
     ax.axvspan(0, 9.8, color="#FDEDEC", alpha=0.45, label="Self-Extrapolation (RELEX) Regime ($\\gamma_{\\mathrm{CSH}} < 10\\%$)")
     ax.axvspan(9.8, 34, color="#E8F8F5", alpha=0.55, label="Migration-Required Regime ($\\gamma_{\\mathrm{CSH}} \\geq 10\\%$)")
     ax.axhline(0.0, color="black", lw=1.1, ls="--", zorder=2)
@@ -226,11 +229,11 @@ def make_fig2():
         )
 
     ax.set_xlim(2.5, 33.5)
-    ax.set_ylim(-5.5, 6.5)
-    ax.set_xlabel("Cold-Start-Hard Fraction $\\gamma_{\\mathrm{CSH}}$ (% of problems with $M_2^{\\mathrm{base}}$ 0/8 & Teacher $\\geq$ 1/8)")
-    ax.set_ylabel("Offline Rank-1 minus Standalone RELEX (pp)")
-    ax.set_title("Proposition 1 Empirical Phase Plane: Self-Extrapolation vs. Cross-Gen Migration")
-    ax.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.92, fontsize=7.8)
+    ax.set_ylim(-5.8, 6.5)
+    ax.set_xlabel("Cold-Start-Hard Fraction $\\gamma_{\\mathrm{CSH}}$ (%)")
+    ax.set_ylabel("Offline R1 minus RELEX (pp)")
+    ax.set_title("Proposition 1 Empirical Phase Plane")
+    ax.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.92, fontsize=7.6)
 
     fig.tight_layout()
     save_fig(fig, "fig2_relex_phase_boundary")
@@ -251,7 +254,7 @@ def make_fig3():
     ks = [1, 8, 16, 32, 64]
     k_keys = [f"pass@{k}" for k in ks]
 
-    fig, axes = plt.subplots(2, 3, figsize=(12.2, 6.6))
+    fig, axes = plt.subplots(2, 3, figsize=(11.2, 4.9))
     ax_a, ax_b, ax_c = axes[0]
     ax_d, ax_e, ax_f = axes[1]
     ax_f.axis("off")  # use for clean shared legend or summary box
@@ -304,7 +307,7 @@ def make_fig3():
     ax_d.set_xticks(ks); ax_d.set_xticklabels(ks)
     ax_d.set_xlabel("Sample Budget $k$")
     ax_d.set_ylabel("Pass@k (%)")
-    ax_d.set_title("(d) Qwen3-1.7B HumanEval+ ($\\gamma_{\\mathrm{CSH}}=30.0\\%$)")
+    ax_d.set_title("(d) 1.7B HumanEval+ ($\\gamma_{\\mathrm{CSH}}=30.0\\%$)")
     ax_d.legend(loc="lower right", fontsize=6.8, frameon=True, facecolor="white")
 
     # (e) 1.7B Trajectory Diversity Audit (AMC23 k=64)
@@ -323,14 +326,14 @@ def make_fig3():
     ax_e.bar(dx - w / 2, sb_vals, w, color=C_BLUE, edgecolor="black", lw=0.6, label="Correct Diversity ($1-$self-BLEU)")
     ax_e.set_xticks(dx)
     ax_e.set_xticklabels([l for _, l in div_keys], fontsize=7.6)
-    ax_e.set_ylabel("$1-$self-BLEU (higher = more diverse)", color=C_BLUE)
+    ax_e.set_ylabel("$1-$self-BLEU", color=C_BLUE)
     ax_e.set_ylim(0.55, 0.90)
-    ax_e.set_title("(e) 1.7B AMC23 Trajectory Diversity (k=64)")
+    ax_e.set_title("(e) 1.7B AMC23 Diversity ($k=64$)")
 
     ax_er = ax_e.twinx()
     ax_er.spines["top"].set_visible(False)
     ax_er.bar(dx + w / 2, fail_vals, w, color=C_GOLD, edgecolor="black", lw=0.6, alpha=0.85, label="Distinct Failed Hypotheses")
-    ax_er.set_ylabel("Distinct Failed Answers / Prob.", color="#9A6700")
+    ax_er.set_ylabel("Distinct Failed Answers", color="#9A6700")
     ax_er.set_ylim(0, 18.5)
     ax_er.grid(False)
 
@@ -356,7 +359,7 @@ def make_fig3():
         bbox=dict(boxstyle="round,pad=0.5", facecolor="#F8F9F9", edgecolor="#BDC3C7"),
     )
 
-    fig.tight_layout()
+    fig.tight_layout(w_pad=1.8, h_pad=1.0)
     save_fig(fig, "fig3_pass64_and_diversity")
 
 
@@ -370,7 +373,7 @@ def make_fig4():
     wb_ab = load_json("results/evals/step2_wild_bet1_ablations.json")["variants"]
     fg = load_json("results/evals/phase4_forgetting_audit.json")["results"]
 
-    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(12.6, 3.7))
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(9.6, 3.0))
 
     # (a) Gradient SVD Effective Rank & Top-1 Energy
     svd_order = [
@@ -403,7 +406,7 @@ def make_fig4():
     ev = ar["evals"]
     def wsec(k): return tr[k].get("total_wall_sec", tr[k].get("wall_sec"))
     pareto_pts = [
-        ("Offline R1 Fork (α=1.5)\n[0 verifiers]", (wb["r1_fork_compiler_a1.5"].get("fit") or wb["r1_fork_compiler_a1.5"].get("compile"))["fit_sec"] / 60.0, wb["r1_fork_compiler_a1.5"]["eval"]["math500"]["avg_at_k"] * 100 if "eval" in wb["r1_fork_compiler_a1.5"] else wb["r1_fork_compiler_a1.5"]["math500"]["avg_at_k"] * 100, C_BLUE, "s", (6, -12)),
+        ("Offline R1 Fork (α=1.5)\n[1.7m fit; 3.8m E2E]", (wb["r1_fork_compiler_a1.5"].get("fit") or wb["r1_fork_compiler_a1.5"].get("compile"))["fit_sec"] / 60.0, wb["r1_fork_compiler_a1.5"]["eval"]["math500"]["avg_at_k"] * 100 if "eval" in wb["r1_fork_compiler_a1.5"] else wb["r1_fork_compiler_a1.5"]["math500"]["avg_at_k"] * 100, C_BLUE, "s", (6, -12)),
         ("Offline R1 AllTok\n[0 verifiers]", (wb_ab["r1_alltok_direct_opd_a1.0"].get("fit") or wb_ab["r1_alltok_direct_opd_a1.0"].get("compile"))["fit_sec"] / 60.0, wb_ab["r1_alltok_direct_opd_a1.0"]["eval"]["math500"]["avg_at_k"] * 100 if "eval" in wb_ab["r1_alltok_direct_opd_a1.0"] else wb_ab["r1_alltok_direct_opd_a1.0"]["math500"]["avg_at_k"] * 100, C_TEAL, "D", (6, 4)),
         ("25% Scratch GRPO", (wsec("qwen3_scratch_grpo_s42") * 0.25) / 60.0, ev["ckpt:qwen3_scratch_grpo_s42/step_20"]["math500_avg8"] * 100, C_GOLD, "v", (5, -14)),
         ("Online Direct-OPD (25%)", wsec("qwen3_direct_opd_25_s42") / 60.0, ev["ckpt:qwen3_direct_opd_25_s42/final"]["math500_avg8"] * 100, C_ORANGE, "x", (5, -12)),
@@ -417,9 +420,9 @@ def make_fig4():
     ax2.set_xscale("log")
     ax2.set_xlim(1.0, 200)
     ax2.set_ylim(50, 64.5)
-    ax2.set_xlabel("GPU Training / Compile Wall-Clock (min, log)")
+    ax2.set_xlabel("Adapter Fit / Online Train Wall-Clock (min, log)")
     ax2.set_ylabel("MATH-500 avg@8 (%)")
-    ax2.set_title("(b) 1.7B Efficiency Pareto (~15–60× Faster)")
+    ax2.set_title("(b) 1.7B Efficiency Pareto (6–25× E2E; 15–60× Fit)")
 
     # (c) Non-Math Zero-Forgetting Audit (MMLU-500 & ARC-C-500)
     fg_order = [
@@ -461,7 +464,7 @@ def make_fig5():
     j1b = load_json("results/evals/job1b_r1_multiseed.json")["variants"]
     wb = load_json("results/evals/step2_wild_bets_gate.json")["variants"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 3.9), gridspec_kw={"width_ratios": [1.05, 1.25]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.0, 3.2), gridspec_kw={"width_ratios": [1.05, 1.25]})
 
     # Panel (a): Delta vs. Base (pp) on Instruct->Base vs Instruct->Instruct (enable_thinking=False)
     b_he_base = p6["baselines"]["qwen3_17b_base"]["humaneval_plus"]["avg_at_k"] * 100
@@ -495,7 +498,7 @@ def make_fig5():
     ax1.set_xticklabels(cats, fontsize=8.0)
     ax1.set_ylabel("$\\Delta$ vs. Student Base (pp)")
     ax1.set_ylim(-1.6, 5.2)
-    ax1.set_title("(a) Causal Code Format Control (U2)")
+    ax1.set_title("(a) Causal Code Format Control")
     ax1.legend(loc="upper right", frameon=True, facecolor="white", fontsize=7.5)
 
     # Panel (b): Multi-Seed Robustness (mean +/- std) across 0.6B (3s), 1.7B (3s), 4B (2s), Code (2s)
@@ -542,7 +545,7 @@ def make_fig5():
     ax2.set_xticklabels(labels_ms, fontsize=7.6)
     ax2.set_ylabel("Accuracy (%)")
     ax2.set_ylim(30, 70)
-    ax2.set_title("(b) Multi-Seed Stability Across Scales & Domains (U3)")
+    ax2.set_title("(b) Multi-Seed Stability Across Scales & Domains")
     ax2.legend(loc="upper right", frameon=True, facecolor="white", fontsize=7.4)
 
     fig.tight_layout()
