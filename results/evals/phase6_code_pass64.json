@@ -1,7 +1,7 @@
 {
   "eval_name": "phase6_code_pass64",
-  "total_wall_sec": 3823.0,
-  "estimated_a100_cost_usd": 2.655,
+  "total_wall_sec": 5042.9,
+  "estimated_a100_cost_usd": 3.502,
   "results": {
     "qwen3_17b_base": {
       "n_problems": 164,
@@ -38,6 +38,60 @@
       "sample_mean_entropy": 0.301,
       "entropy_valid_tokens": 32375,
       "eval_sec": 2127.1
+    },
+    "r1_code_fork_2round_moving_a1.0": {
+      "n_problems": 164,
+      "n_samples": 64,
+      "avg": 0.1131,
+      "curve": {
+        "pass@1": 0.1131,
+        "pass@2": 0.1971,
+        "pass@4": 0.3135,
+        "pass@8": 0.4479,
+        "pass@16": 0.5819,
+        "pass@32": 0.6962,
+        "pass@64": 0.7744
+      },
+      "zero_solve_count": 37,
+      "sample_mean_entropy": 0.3051,
+      "entropy_valid_tokens": 30362,
+      "eval_sec": 1698.8
+    },
+    "code_relex_25_s42": {
+      "n_problems": 164,
+      "n_samples": 64,
+      "avg": 0.1445,
+      "curve": {
+        "pass@1": 0.1445,
+        "pass@2": 0.2472,
+        "pass@4": 0.3808,
+        "pass@8": 0.5204,
+        "pass@16": 0.6406,
+        "pass@32": 0.7293,
+        "pass@64": 0.7927
+      },
+      "zero_solve_count": 34,
+      "sample_mean_entropy": 0.3708,
+      "entropy_valid_tokens": 32362,
+      "eval_sec": 1666.3
+    },
+    "online_code_direct_opd_25_s42": {
+      "n_problems": 164,
+      "n_samples": 64,
+      "avg": 0.126,
+      "curve": {
+        "pass@1": 0.126,
+        "pass@2": 0.2181,
+        "pass@4": 0.3415,
+        "pass@8": 0.4752,
+        "pass@16": 0.5966,
+        "pass@32": 0.6919,
+        "pass@64": 0.75
+      },
+      "zero_solve_count": 41,
+      "sample_mean_entropy": 0.3468,
+      "entropy_valid_tokens": 33641,
+      "eval_sec": 1634.1
     }
   }
 }
