@@ -245,7 +245,7 @@ def build_targets(anchor_lp, m1b_lp, m1r_lp, anchor_ent, mode: str):
     return targets
 
 
-def fit_rank1(model, adapters, seqs, rs, topk_idx, target_probs, pad_id, shared_vocab, steps, batch_size, lr, device, seed):
+def fit_rank1(model, adapters, seqs, rs, topk_idx, target_probs, pad_id, shared_vocab, steps, batch_size, lr, device, seed, micro_bs: int = 2):
     ts = time.time()
     torch.manual_seed(seed)
     rng = random.Random(seed)
@@ -256,6 +256,7 @@ def fit_rank1(model, adapters, seqs, rs, topk_idx, target_probs, pad_id, shared_
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.1)
     model.train()
+    model.config.use_cache = False
     n = len(seqs)
     order = list(range(n))
     f_kl, l_kl = None, None
@@ -263,30 +264,35 @@ def fit_rank1(model, adapters, seqs, rs, topk_idx, target_probs, pad_id, shared_
         if (step * batch_size) % n < batch_size:
             rng.shuffle(order)
         idxs = [order[(step * batch_size + j) % n] for j in range(batch_size)]
-        mb_s, mb_r = [seqs[i] for i in idxs], [rs[i] for i in idxs]
-        ml = max(len(x) for x in mb_s)
-        inp = torch.full((batch_size, ml), pad_id, dtype=torch.long, device=device)
-        msk = torch.zeros((batch_size, ml), dtype=torch.long, device=device)
-        for bi, x in enumerate(mb_s):
-            inp[bi, : len(x)] = torch.tensor(x, dtype=torch.long, device=device)
-            msk[bi, : len(x)] = 1
         opt.zero_grad(set_to_none=True)
-        lg = model(input_ids=inp, attention_mask=msk).logits[:, :-1, :shared_vocab]
-        loss_sum = torch.tensor(0.0, device=device)
-        for bi, (i, x, r0) in enumerate(zip(idxs, mb_s, mb_r)):
-            sl = lg[bi, r0 - 1 : len(x) - 1, :].float()
-            stu_lp = F.log_softmax(sl.gather(-1, topk_idx[i].to(device)), dim=-1)
-            tp = target_probs[i].to(device).float()
-            loss_sum = loss_sum + (tp * (torch.log(tp.clamp(min=1e-8)) - stu_lp)).sum(dim=-1).mean()
-        loss = loss_sum / batch_size
-        loss.backward()
+        step_val = 0.0
+        for mst in range(0, batch_size, micro_bs):
+            sub_idxs = idxs[mst : mst + micro_bs]
+            mb_s, mb_r = [seqs[i] for i in sub_idxs], [rs[i] for i in sub_idxs]
+            ml = max(len(x) for x in mb_s)
+            inp = torch.full((len(sub_idxs), ml), pad_id, dtype=torch.long, device=device)
+            msk = torch.zeros((len(sub_idxs), ml), dtype=torch.long, device=device)
+            for bi, x in enumerate(mb_s):
+                inp[bi, : len(x)] = torch.tensor(x, dtype=torch.long, device=device)
+                msk[bi, : len(x)] = 1
+            lg = model(input_ids=inp, attention_mask=msk).logits[:, :-1, :shared_vocab]
+            loss_sum = torch.tensor(0.0, device=device)
+            for bi, (i, x, r0) in enumerate(zip(sub_idxs, mb_s, mb_r)):
+                sl = lg[bi, r0 - 1 : len(x) - 1, :].float()
+                stu_lp = F.log_softmax(sl.gather(-1, topk_idx[i].to(device)), dim=-1)
+                tp = target_probs[i].to(device).float()
+                loss_sum = loss_sum + (tp * (torch.log(tp.clamp(min=1e-8)) - stu_lp)).sum(dim=-1).mean()
+            mb_loss = loss_sum / batch_size
+            mb_loss.backward()
+            step_val += float(mb_loss.item())
+            del lg, mb_loss
         torch.nn.utils.clip_grad_norm_(params, 1.0)
         opt.step(); sched.step()
-        v = float(loss.item())
         if f_kl is None:
-            f_kl = v
-        l_kl = v
+            f_kl = step_val
+        l_kl = step_val
     model.eval()
+    model.config.use_cache = True
     return {"n_seqs": n, "steps": steps, "fit_sec": round(time.time() - ts, 2), "first_kl": round(f_kl, 5), "last_kl": round(l_kl, 5)}
 
 
