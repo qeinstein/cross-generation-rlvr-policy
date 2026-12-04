@@ -211,6 +211,42 @@ def main():
         check_in_paper(f"{lbl} MBPP+ avg@8", ev["mbpp_plus"]["avg_at_k"], "pct", context_pattern=pat)
         check_in_paper(f"{lbl} HE+ Pass@64", p6_p64[p64_k]["curve"]["pass@64"], "pct", context_pattern=pat)
 
+    # 8. Stage U2: Causal Code Instruct -> Instruct Format Ablation (Table 7)
+    u2 = J("results/evals/upgrade2_code_instruct_ablation.json")
+    check_in_paper("U2 gamma_CSH", u2["step0"]["cold_start_audit"]["cold_start_hard_frac"], "pct", context_pattern=r"γ_CSH = 23\.3%")
+    for lbl, vk, pat in [
+        ("U2 Base", "qwen3_17b_instruct_base", r"`Qwen3-1\.7B` Instruct \(Base\)"),
+        ("U2 AllTok", "r1_code_inst_alltok_direct_opd_a1.0", r"Offline R1 Code AllTok.*52\.6%"),
+        ("U2 Fork a1.0", "r1_code_inst_fork_compiler_a1.0", r"Offline R1 Code Fork.*63\.4%"),
+        ("U2 Fork a1.5", "r1_code_inst_fork_compiler_a1.5", r"Offline R1 Code Fork.*50\.4%"),
+        ("U2 Fork 2R", "r1_code_inst_fork_2round_moving_a1.0", r"Offline R1 Code Fork 2R Moving.*49\.4%"),
+    ]:
+        ev = u2["variants"][vk]["eval"]
+        check_in_paper(f"{lbl} HE+ avg@8", ev["humaneval_plus"]["avg_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} HE+ Pass@8", ev["humaneval_plus"]["pass_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} MBPP+ avg@8", ev["mbpp_plus"]["avg_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} MBPP+ Pass@8", ev["mbpp_plus"]["pass_at_k"], "pct", context_pattern=pat)
+
+    # 9. Stage U3: Multi-Seed Robustness (Table 8)
+    u3a = J("results/evals/upgrade3a_multiseed_06b_code.json")["summary_3seed"]
+    u3b = J("results/evals/upgrade3b_multiseed_4b.json")["summary_3seed"]
+    check_in_paper("U3 0.6B AllTok M500 mean", u3a["math_06b"]["r1_7b_to_06b_alltok_direct_opd_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"0\.6B` Math:.*alltok")
+    check_in_paper("U3 0.6B Fork2R M500 mean", u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"0\.6B` Math:.*fork_2round")
+    check_in_paper("U3 0.6B Fork2R GSM mean", u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["gsm8k_avg4"]["mean"], "pct", context_pattern=r"0\.6B` Math:.*fork_2round")
+    check_in_paper("U3 4B AllTok M500 mean", u3b["r1_14b_to_4b_alltok_direct_opd_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"4B` Math:.*alltok")
+    check_in_paper("U3 4B Fork2R M500 mean", u3b["r1_14b_to_4b_fork_2round_moving_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"4B` Math:.*fork_2round")
+    check_in_paper("U3 4B Fork2R Hard mean", u3b["r1_14b_to_4b_fork_2round_moving_a1.0"]["hard_L4_5_avg8"]["mean"], "pct", context_pattern=r"4B` Math:.*fork_2round")
+    check_in_paper("U3 Code AllTok HE+ mean", u3a["code_17b"]["r1_code_alltok_direct_opd_a1.0"]["humaneval_plus_avg8"]["mean"], "pct", context_pattern=r"1\.7B` Code:.*alltok")
+    check_in_paper("U3 Code Fork2R MBPP+ mean", u3a["code_17b"]["r1_code_fork_2round_moving_a1.0"]["mbpp_plus_avg8"]["mean"], "pct", context_pattern=r"1\.7B` Code:.*fork_2round")
+
+    # 10. Stage U1: Statistical Significance CIs & p-values
+    u1 = J("results/evals/upgrade1_statistical_significance.json")
+    check_in_paper("U1 1.7B Fork vs Base diff", u1["paired_comparisons"]["1.7B_amc23_k64"]["r1_fork_a1.5_vs_base_avg64"]["diff_a_minus_b"], "pp", context_pattern=r"1\.7B` AMC23")
+    check_in_paper("U1 1.7B Fork vs Base p_perm", u1["paired_comparisons"]["1.7B_amc23_k64"]["r1_fork_a1.5_vs_base_avg64"]["paired_permutation_p_two_sided"], "float", tol=0.0005, context_pattern=r"1\.7B` AMC23")
+    check_in_paper("U1 0.6B Fork vs Base AMC diff", u1["paired_comparisons"]["0.6B_amc23_k64_and_hard32"]["r1_fork_2r_vs_base_amc23_avg64"]["diff_a_minus_b"], "pp", context_pattern=r"0\.6B` AMC23")
+    check_in_paper("U1 0.6B Fork vs Online Hard diff", u1["paired_comparisons"]["0.6B_amc23_k64_and_hard32"]["r1_fork_2r_vs_online_direct_opd_hard32_avg"]["diff_a_minus_b"], "pp", context_pattern=r"0\.6B` AMC23")
+    check_in_paper("U1 U2 Fork2R vs AllTok MBPP diff", u1["paired_comparisons"]["U2_Code_Instruct_1.7B"]["r1_code_inst_fork_2round_moving_a1.0_vs_alltok_mbpp_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Offline R1 Code Fork 2R Moving.*49\.4%")
+
     if errors:
         print(f"FAIL: {len(errors)} mismatch(es) out of {checked} checks:")
         for e in errors:

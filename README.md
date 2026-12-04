@@ -28,6 +28,9 @@ When a stronger next-generation base model $M_2^{\mathrm{base}}$ arrives, teams 
 ### Figure 4 — Gradient SVD Effective Rank Collapse, Wall-Clock Pareto & Zero Non-Math Forgetting
 ![Figure 4](figures/fig4_svd_efficiency_forgetting.png)
 
+### Figure 5 — Causal Code `Instruct → Instruct` Format Control (U2) & Multi-Seed Stability (U3)
+![Figure 5](figures/fig5_code_instruct_ablation_and_multiseed.png)
+
 ---
 
 ## Headline Results Across Scales & Domains

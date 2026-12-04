@@ -235,6 +235,104 @@
         ],
         "paired_permutation_p_two_sided": 0.0017
       }
+    },
+    "U2_Code_Instruct_1.7B": {
+      "r1_alltok_vs_base_he_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 164,
+        "mean_a": 0.52591,
+        "mean_b": 0.52058,
+        "diff_a_minus_b": 0.00534,
+        "bootstrap_95ci": [
+          -0.01143,
+          0.02287
+        ],
+        "paired_permutation_p_two_sided": 0.608939
+      },
+      "r1_alltok_vs_base_mbpp_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 120,
+        "mean_a": 0.47604,
+        "mean_b": 0.48229,
+        "diff_a_minus_b": -0.00625,
+        "bootstrap_95ci": [
+          -0.02917,
+          0.01667
+        ],
+        "paired_permutation_p_two_sided": 0.660434
+      },
+      "r1_code_inst_fork_2round_moving_a1.0_vs_alltok_he_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 164,
+        "mean_a": 0.51753,
+        "mean_b": 0.52591,
+        "diff_a_minus_b": -0.00838,
+        "bootstrap_95ci": [
+          -0.03125,
+          0.01296
+        ],
+        "paired_permutation_p_two_sided": 0.513949
+      },
+      "r1_code_inst_fork_2round_moving_a1.0_vs_alltok_mbpp_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 120,
+        "mean_a": 0.49375,
+        "mean_b": 0.47604,
+        "diff_a_minus_b": 0.01771,
+        "bootstrap_95ci": [
+          -0.00417,
+          0.04375
+        ],
+        "paired_permutation_p_two_sided": 0.183482
+      },
+      "r1_code_inst_fork_compiler_a1.5_vs_alltok_he_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 164,
+        "mean_a": 0.50381,
+        "mean_b": 0.52591,
+        "diff_a_minus_b": -0.0221,
+        "bootstrap_95ci": [
+          -0.0404,
+          -0.00457
+        ],
+        "paired_permutation_p_two_sided": 0.021598
+      },
+      "r1_code_inst_fork_compiler_a1.5_vs_alltok_mbpp_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 120,
+        "mean_a": 0.48646,
+        "mean_b": 0.47604,
+        "diff_a_minus_b": 0.01042,
+        "bootstrap_95ci": [
+          -0.01771,
+          0.03958
+        ],
+        "paired_permutation_p_two_sided": 0.525647
+      },
+      "r1_code_inst_fork_compiler_a1.0_vs_alltok_he_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 164,
+        "mean_a": 0.52134,
+        "mean_b": 0.52591,
+        "diff_a_minus_b": -0.00457,
+        "bootstrap_95ci": [
+          -0.0221,
+          0.01296
+        ],
+        "paired_permutation_p_two_sided": 0.675832
+      },
+      "r1_code_inst_fork_compiler_a1.0_vs_alltok_mbpp_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 120,
+        "mean_a": 0.48958,
+        "mean_b": 0.47604,
+        "diff_a_minus_b": 0.01354,
+        "bootstrap_95ci": [
+          -0.00521,
+          0.03438
+        ],
+        "paired_permutation_p_two_sided": 0.208079
+      }
     }
   },
   "scalar_comparisons": {

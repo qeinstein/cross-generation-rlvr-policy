@@ -450,9 +450,109 @@ def make_fig4():
     save_fig(fig, "fig4_svd_efficiency_forgetting")
 
 
+# =============================================================================
+# Figure 5: Causal Code Instruct->Instruct Format Ablation & Multi-Seed Stability
+# =============================================================================
+def make_fig5():
+    p6 = load_json("results/evals/phase6_code_migration.json")
+    u2 = load_json("results/evals/upgrade2_code_instruct_ablation.json")["variants"]
+    u3a = load_json("results/evals/upgrade3a_multiseed_06b_code.json")["summary_3seed"]
+    u3b = load_json("results/evals/upgrade3b_multiseed_4b.json")["summary_3seed"]
+    j1b = load_json("results/evals/job1b_r1_multiseed.json")["variants"]
+    wb = load_json("results/evals/step2_wild_bets_gate.json")["variants"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 3.9), gridspec_kw={"width_ratios": [1.05, 1.25]})
+
+    # Panel (a): Delta vs. Base (pp) on Instruct->Base vs Instruct->Instruct (enable_thinking=False)
+    b_he_base = p6["baselines"]["qwen3_17b_base"]["humaneval_plus"]["avg_at_k"] * 100
+    b_mb_base = p6["baselines"]["qwen3_17b_base"]["mbpp_plus"]["avg_at_k"] * 100
+    a_he_base = p6["offline"]["r1_code_alltok_direct_opd_a1.0"]["eval"]["humaneval_plus"]["avg_at_k"] * 100 - b_he_base
+    f_he_base = p6["offline"]["r1_code_fork_2round_moving_a1.0"]["eval"]["humaneval_plus"]["avg_at_k"] * 100 - b_he_base
+    a_mb_base = p6["offline"]["r1_code_alltok_direct_opd_a1.0"]["eval"]["mbpp_plus"]["avg_at_k"] * 100 - b_mb_base
+    f_mb_base = p6["offline"]["r1_code_fork_2round_moving_a1.0"]["eval"]["mbpp_plus"]["avg_at_k"] * 100 - b_mb_base
+
+    b_he_inst = u2["qwen3_17b_instruct_base"]["eval"]["humaneval_plus"]["avg_at_k"] * 100
+    b_mb_inst = u2["qwen3_17b_instruct_base"]["eval"]["mbpp_plus"]["avg_at_k"] * 100
+    a_he_inst = u2["r1_code_inst_alltok_direct_opd_a1.0"]["eval"]["humaneval_plus"]["avg_at_k"] * 100 - b_he_inst
+    f_he_inst = u2["r1_code_inst_fork_2round_moving_a1.0"]["eval"]["humaneval_plus"]["avg_at_k"] * 100 - b_he_inst
+    a_mb_inst = u2["r1_code_inst_alltok_direct_opd_a1.0"]["eval"]["mbpp_plus"]["avg_at_k"] * 100 - b_mb_inst
+    f_mb_inst = u2["r1_code_inst_fork_2round_moving_a1.0"]["eval"]["mbpp_plus"]["avg_at_k"] * 100 - b_mb_inst
+
+    cats = ["Inst→Base\nHE+ avg@8", "Inst→Base\nMBPP+ avg@8", "Inst→Inst\nHE+ avg@8", "Inst→Inst\nMBPP+ avg@8"]
+    alltok_d = [a_he_base, a_mb_base, a_he_inst, a_mb_inst]
+    fork_d = [f_he_base, f_mb_base, f_he_inst, f_mb_inst]
+
+    x1 = np.arange(len(cats))
+    w = 0.35
+    ax1.axhline(0.0, color="black", lw=0.9, ls="--")
+    ax1.bar(x1 - w / 2, alltok_d, w, color=C_ORANGE, edgecolor="black", lw=0.6, label="Offline R1 AllTok (α=1.0)")
+    ax1.bar(x1 + w / 2, fork_d, w, color=C_BLUE, edgecolor="black", lw=0.6, label="Offline R1 Fork 2R (α=1.0)")
+    for i, (av, fv) in enumerate(zip(alltok_d, fork_d)):
+        ax1.text(x1[i] - w / 2, av + (0.12 if av >= 0 else -0.35), f"{av:+.1f}", ha="center", va="bottom" if av >= 0 else "top", fontsize=7.6, color=C_ORANGE, fontweight="bold")
+        ax1.text(x1[i] + w / 2, fv + (0.12 if fv >= 0 else -0.35), f"{fv:+.1f}", ha="center", va="bottom" if fv >= 0 else "top", fontsize=7.6, color=C_BLUE, fontweight="bold")
+    ax1.axvline(1.5, color=C_GRAY, lw=1.0, ls=":")
+    ax1.set_xticks(x1)
+    ax1.set_xticklabels(cats, fontsize=8.0)
+    ax1.set_ylabel("$\\Delta$ vs. Student Base (pp)")
+    ax1.set_ylim(-1.6, 5.2)
+    ax1.set_title("(a) Causal Code Format Control (U2)")
+    ax1.legend(loc="upper right", frameon=True, facecolor="white", fontsize=7.5)
+
+    # Panel (b): Multi-Seed Robustness (mean +/- std) across 0.6B (3s), 1.7B (3s), 4B (2s), Code (2s)
+    s17_vals = [
+        wb["r1_fork_compiler_a1.5"]["eval"]["math500"]["avg_at_k"] * 100,
+        (j1b["r1_fork_compiler_s101_a1.5"].get("eval") or j1b["r1_fork_compiler_s101_a1.5"])["math500"]["avg_at_k"] * 100,
+        (j1b["r1_fork_compiler_s202_a1.5"].get("eval") or j1b["r1_fork_compiler_s202_a1.5"])["math500"]["avg_at_k"] * 100,
+    ]
+    labels_ms = [
+        "0.6B Math\nMATH-500 (3s)",
+        "0.6B Math\nGSM8K (3s)",
+        "1.7B Math\nMATH-500 (3s)",
+        "4B Math\nMATH-500 (2s)",
+        "1.7B Code\nMBPP+ (2s)",
+    ]
+    means_fk = [
+        u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["math500_avg8"]["mean"] * 100,
+        u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["gsm8k_avg4"]["mean"] * 100,
+        float(np.mean(s17_vals)),
+        u3b["r1_14b_to_4b_fork_2round_moving_a1.0"]["math500_avg8"]["mean"] * 100,
+        u3a["code_17b"]["r1_code_fork_2round_moving_a1.0"]["mbpp_plus_avg8"]["mean"] * 100,
+    ]
+    stds_fk = [
+        u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["math500_avg8"]["std_ddof1"] * 100,
+        u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["gsm8k_avg4"]["std_ddof1"] * 100,
+        float(np.std(s17_vals, ddof=1)),
+        u3b["r1_14b_to_4b_fork_2round_moving_a1.0"]["math500_avg8"]["std_ddof1"] * 100,
+        u3a["code_17b"]["r1_code_fork_2round_moving_a1.0"]["mbpp_plus_avg8"]["std_ddof1"] * 100,
+    ]
+    relex_refs = [
+        load_json("results/evals/job3_06b_baselines_eval.json")["results"]["ckpt:qwen3_06b_relex_25_s42/final"]["math500"]["avg_at_k"] * 100,
+        load_json("results/evals/job3_06b_baselines_eval.json")["results"]["ckpt:qwen3_06b_relex_25_s42/final"]["gsm8k"]["avg_at_k"] * 100,
+        load_json("results/all_results.json")["evals"]["ckpt:qwen3_relex_25_s42/final"]["math500_avg8"] * 100,
+        load_json("results/evals/phase5a_4b_baselines_eval.json")["results"]["qwen3_4b_relex_25_s42"]["math500"]["avg_at_k"] * 100,
+        p6["baselines"]["code_relex_25_s42"]["mbpp_plus"]["avg_at_k"] * 100,
+    ]
+
+    x2 = np.arange(len(labels_ms))
+    ax2.bar(x2 - w / 2, relex_refs, w, color=C_PURPLE, alpha=0.8, edgecolor="black", lw=0.6, label="Standalone RELEX (25% GRPO + CPU)")
+    ax2.bar(x2 + w / 2, means_fk, w, yerr=stds_fk, capsize=3.5, color=C_BLUE, edgecolor="black", lw=0.6, error_kw={"elinewidth": 1.2}, label="Offline R1 Fork (mean ± std)")
+    for i, (m, sd) in enumerate(zip(means_fk, stds_fk)):
+        ax2.text(x2[i] + w / 2, m + sd + 0.8, f"{m:.1f}±{sd:.1f}", ha="center", va="bottom", fontsize=7.1, color=C_BLUE, fontweight="bold")
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels(labels_ms, fontsize=7.6)
+    ax2.set_ylabel("Accuracy (%)")
+    ax2.set_ylim(30, 70)
+    ax2.set_title("(b) Multi-Seed Stability Across Scales & Domains (U3)")
+    ax2.legend(loc="upper right", frameon=True, facecolor="white", fontsize=7.4)
+
+    fig.tight_layout()
+    save_fig(fig, "fig5_code_instruct_ablation_and_multiseed")
+
+
 if __name__ == "__main__":
     make_fig1()
     make_fig2()
     make_fig3()
     make_fig4()
-    print("All 4 ICML figures generated successfully.")
+    make_fig5()
+    print("All 5 ICML figures generated successfully.")
