@@ -62,8 +62,22 @@ def check_in_paper(label: str, expected_val: float, fmt: str = "pct", tol: float
 
 
 def main():
-    # 0. Guardrail checks (Exclusion of Probe A & Cumul. RL)
-    for forbidden in ["capstone_probe_a", "policy_algebra", "Policy Algebra", "Cumul. RL", "0.902", "0.933", "82.1%", "84.3%"]:
+    # 0. Guardrail & Red-Team Polish checks (No Probe A, No Cumul. RL, No roll p, No broken Theorem 1 bound, No Theorem 2)
+    for forbidden in [
+        "capstone_probe_a",
+        "policy_algebra",
+        "Policy Algebra",
+        "Cumul. RL",
+        "0.902",
+        "0.933",
+        "82.1%",
+        "84.3%",
+        "roll p",
+        "rollout-level",
+        "Theorem 2",
+        r"-\rho\,\mathrm{Var}_{p_{\mathrm{res}}}",
+        r"-\rho \operatorname{Var}_{p_{\text{res}}}",
+    ]:
         if forbidden in PAPER:
             errors.append(f"[GUARDRAIL VIOLATION] Forbidden string '{forbidden}' found in PAPER.md!")
 
@@ -246,6 +260,10 @@ def main():
     check_in_paper("U1 0.6B Fork vs Base AMC diff", u1["paired_comparisons"]["0.6B_amc23_k64_and_hard32"]["r1_fork_2r_vs_base_amc23_avg64"]["diff_a_minus_b"], "pp", context_pattern=r"0\.6B` AMC23")
     check_in_paper("U1 0.6B Fork vs Online Hard diff", u1["paired_comparisons"]["0.6B_amc23_k64_and_hard32"]["r1_fork_2r_vs_online_direct_opd_hard32_avg"]["diff_a_minus_b"], "pp", context_pattern=r"0\.6B` AMC23")
     check_in_paper("U1 U2 Fork2R vs AllTok MBPP diff", u1["paired_comparisons"]["U2_Code_Instruct_1.7B"]["r1_code_inst_fork_2round_moving_a1.0_vs_alltok_mbpp_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Offline R1 Code Fork 2R Moving.*49\.4%")
+    check_in_paper("U1 U3a s123 0.6B Fork vs Base M500 diff", u1["paired_comparisons"]["U3a_Multiseed_Paired_s123"]["0.6B_s123_fork2r_vs_base_math500_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Multi-Seed Paired")
+    check_in_paper("U1 U3a s123 0.6B Fork vs Online M500 diff", u1["paired_comparisons"]["U3a_Multiseed_Paired_s123"]["0.6B_s123_fork2r_vs_online_direct_opd_math500_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Multi-Seed Paired")
+    check_in_paper("U1 U3a s123 0.6B Fork vs RELEX GSM diff", u1["paired_comparisons"]["U3a_Multiseed_Paired_s123"]["0.6B_s123_fork2r_vs_relex_gsm8k_avg4"]["diff_a_minus_b"], "pp", context_pattern=r"Multi-Seed Paired")
+    check_in_paper("U1 U3a s123 Code AllTok vs Fork HE diff", u1["paired_comparisons"]["U3a_Multiseed_Paired_s123"]["Code_s123_alltok_vs_fork2r_he_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Multi-Seed Paired")
 
     if errors:
         print(f"FAIL: {len(errors)} mismatch(es) out of {checked} checks:")

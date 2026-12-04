@@ -229,7 +229,7 @@ def make_fig2():
     ax.set_ylim(-5.5, 6.5)
     ax.set_xlabel("Cold-Start-Hard Fraction $\\gamma_{\\mathrm{CSH}}$ (% of problems with $M_2^{\\mathrm{base}}$ 0/8 & Teacher $\\geq$ 1/8)")
     ax.set_ylabel("Offline Rank-1 minus Standalone RELEX (pp)")
-    ax.set_title("Theorem 2 Empirical Phase Plane: Self-Extrapolation vs. Cross-Gen Migration")
+    ax.set_title("Proposition 1 Empirical Phase Plane: Self-Extrapolation vs. Cross-Gen Migration")
     ax.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.92, fontsize=7.8)
 
     fig.tight_layout()

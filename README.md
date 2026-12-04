@@ -1,4 +1,4 @@
-# Generational Pretraining Absorption, the RELEX Phase Boundary, and Offline Rank-1 Fork Compilation for Cross-Generation RLVR Policy Migration
+# The Irreducible Core of RLVR: Pretraining Absorption, Fork Localization, and Offline Rank-1 Policy Compilation
 
 [![Artifacts on HuggingFace](https://img.shields.io/badge/🤗%20HF%20Artifacts-Fluxx08%2Fres--opd--artifacts-blue)](https://huggingface.co/datasets/Fluxx08/res-opd-artifacts)
 [![Paper Manuscript](https://img.shields.io/badge/Paper-PAPER.md-green)](PAPER.md)
@@ -6,11 +6,11 @@
 
 ## TL;DR
 
-When a stronger next-generation base model $M_2^{\mathrm{base}}$ arrives, teams operating a legacy RLVR policy $M_1^{\mathrm{RL}}$ face three questions: **how much of $\Delta_{\mathrm{RL}}$ did newer pretraining already absorb**, **when does cross-generation migration beat single-model RELEX**, and **can migration be compiled offline without verifiers or `Pass@64` collapse?**
+Cross-generation RLVR migration is governed by a single unified structure: **newer pretraining absorbs routine RLVR scaffolding until domain entropy saturates, leaving a sparse, `4.0–5.6×` sharper irreducible core on high-entropy decision forks that can be compiled offline into a `2–8 MB` Rank-1 adapter in `28–107 s`—with zero verifiers, zero non-math forgetting, and no `Pass@64` collapse.**
 
 1. **Pretraining Absorption, Causal Saturation & Irreducible Forks:** Across five `Qwen2.5 → Qwen3` pairs (`0.6B`, `1.7B`, `4B`, Math & Code) and six ordered open-data `OLMo 3` checkpoints (`stage1-step300000` → `main`), newer pretraining genuinely absorbs **`+11.1` to `+30.3 pp`** of legacy RLVR fork shifts above an entropy-matched sharpening null (including four zero-sharpening proofs where $T^* = 1.00$ and null $= 0.0\%$). On `OLMo 3`, Stage-2 Dolmino midtraining halves Math entropy (`0.896 → 0.401`) and saturates pure post-midtraining RLVR excess absorption (`+20.4 → -5.9 pp`), whereas Code sustains `+17.2` to `+28.0 pp` through Stage 3. Across all three lineages, **irreducible/orthogonal forks carry `4.0–5.6×` larger $|\Delta_{\mathrm{RL}}|$** and higher entropy than absorbed forks.
-2. **Formal Theory (Theorems 1 & 2):** We prove exponential-family excess-KL distortion from additive double-counting (linked to verified gradient SVD rank collapse from `7.35` for endpoint KD to `4.42–5.05`, with `75.9%` of $\Delta_{\mathrm{AF}}$ norm on top-20% forks) and a cold-start zero-signal bound characterizing the sharp **$\gamma_{\mathrm{CSH}} \approx 10\%$ phase boundary** separating Standalone RELEX (`25% scratch GRPO + CPU RELEX`) from migration-required regimes.
-3. **Zero-Verifier Offline Rank-1 Fork Compilation (`28–106 s` on 1× A100):** Compiling $\Delta_{\mathrm{AF}}$ into a Rank-1 adapter (`2.2–4.5 MB`) over 256 static unlabeled student prefixes—with **zero verifiers, zero online rollouts, and zero non-math forgetting** (`MMLU-500` `63.2–63.6%`, `ARC-C` `77.8–78.8%` vs. `63.2% / 78.0%` Base)—beats Online Direct-OPD everywhere and beats Standalone RELEX wherever $\gamma_{\mathrm{CSH}} \ge 10\%$, while preserving `Pass@64` support on `Base → Base` migration (`87.5%` on `4B` AMC23 where all-token compilation drops `-5.0 pp`).
+2. **Formal Theory (Theorem 1 & Proposition 1):** **Theorem 1** proves strict excess-KL distortion $\frac{1}{2}\mathrm{Var}_{p(\tilde{\lambda})}(\Delta_{\mathrm{abs}}) > 0$, exact geodesic entropy contraction, and exact initialization gradient localization (connected to empirical gradient Roy–Vetterli effective-rank collapse from `7.35` for endpoint KD to `4.42–5.05`, with `75.9%` of $\Delta_{\mathrm{AF}}$ norm on top-20% forks). **Proposition 1** scopes when compilation beats Standalone RELEX (`25% scratch GRPO + CPU RELEX`) via the cold-start-hard threshold $\gamma_{\mathrm{CSH}}^* \approx 10\%$.
+3. **Zero-Verifier Offline Rank-1 Fork Compilation (`2–8 MB` across `0.6B–4B`, `28–107 s` on 1× A100):** Compiling $\Delta_{\mathrm{AF}}$ over 256 static unlabeled student prefixes beats 25%-budget Online Direct-OPD everywhere, preserves non-math accuracy (`MMLU-500` `63.2–63.6%`, `ARC-C` `77.8–78.8%` vs. `63.2% / 78.0%` Base), and beats Standalone RELEX wherever $\gamma_{\mathrm{CSH}} \ge 10\%$, while preserving `Pass@64` support on `Base → Base` migration (`87.5%` on `4B` AMC23 where all-token compilation drops `-5.0 pp`).
 
 ---
 
@@ -19,7 +19,7 @@ When a stronger next-generation base model $M_2^{\mathrm{base}}$ arrives, teams 
 ### Figure 1 — `OLMo 3` 6-Checkpoint Pure-RL Saturation Curve & `4.0–5.6×` Irreducible Fork Anatomy
 ![Figure 1](figures/fig1_absorption_saturation_and_anatomy.png)
 
-### Figure 2 — Theorem 2 Empirical Phase Plane ($\gamma_{\mathrm{CSH}}$ vs. Offline Rank-1 minus Standalone RELEX)
+### Figure 2 — Proposition 1 Empirical Phase Plane ($\gamma_{\mathrm{CSH}}$ vs. Offline Rank-1 minus Standalone RELEX)
 ![Figure 2](figures/fig2_relex_phase_boundary.png)
 
 ### Figure 3 — Large-$k$ `Pass@64` Support Preservation (`1.7B`, `0.6B`, `4B`, Code) & Trajectory Diversity
@@ -46,7 +46,7 @@ When a stronger next-generation base model $M_2^{\mathrm{base}}$ arrives, teams 
 
 ## Repository Structure & Reproduction
 
-- **[`PAPER.md`](PAPER.md)** — Complete ICML manuscript with Theorems 1 & 2, full proofs (Appendices A–B), and all verified tables.
+- **[`PAPER.md`](PAPER.md)** — Complete ICML manuscript with Theorem 1 & Proposition 1, full proofs (Appendices A–B), and all verified tables.
 - **[`LITERATURE_REVIEW.md`](LITERATURE_REVIEW.md)** — Synthesis of 44 foundational and late-2026 frontier papers.
 - **[`results/evals/`](results/evals/)** — All raw evaluation, Step-0, SVD, forgetting, diversity, `Pass@64`, and `OLMo 3` JSON artifacts.
 - **[`Fluxx08/res-opd-artifacts`](https://huggingface.co/datasets/Fluxx08/res-opd-artifacts)** — Public HuggingFace dataset hosting all compiled Rank-1 adapters (`adapters/r1_*_s42.pt`) and raw JSON logs.

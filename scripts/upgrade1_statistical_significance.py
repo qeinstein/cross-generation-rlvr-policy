@@ -124,14 +124,14 @@ def paired_test(vec_a: np.ndarray, vec_b: np.ndarray, n_boot: int = 10000, seed:
 
 
 def unpaired_scalar_test(p_a: float, p_b: float, n_problems: int, n_samples: int, is_binary_passk: bool) -> dict:
-    # Conservative problem-level N, plus rollout-level N*k for avg@k
+    # Strictly problem-level N (never correlated rollout-level N*k!)
     ci_a_prob = wilson_ci(p_a, n_problems)
     ci_b_prob = wilson_ci(p_b, n_problems)
     diff_ci_prob = newcombe_diff_ci(p_a, n_problems, p_b, n_problems)
     p_z_prob = two_sided_z_pval(p_a, n_problems, p_b, n_problems)
 
-    res = {
-        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+    return {
+        "test_type": "wilson_95ci_and_two_proportion_z_problem_level_only_no_per_problem_array",
         "n_problems": n_problems,
         "n_samples_per_problem": n_samples,
         "val_a": round(p_a, 5),
@@ -142,11 +142,6 @@ def unpaired_scalar_test(p_a: float, p_b: float, n_problems: int, n_samples: int
         "newcombe_diff_95ci_problem_n": list(diff_ci_prob),
         "two_prop_z_p_problem_n": round(p_z_prob, 6),
     }
-    if not is_binary_passk and n_samples > 1:
-        tot_n = n_problems * n_samples
-        res["newcombe_diff_95ci_rollout_nk"] = list(newcombe_diff_ci(p_a, tot_n, p_b, tot_n))
-        res["two_prop_z_p_rollout_nk"] = round(two_sided_z_pval(p_a, tot_n, p_b, tot_n), 6)
-    return res
 
 
 def compare_entry(entry_a: dict, entry_b: dict, metric: str = "avg", k_eval: int | None = None, seed: int = 42) -> dict:
@@ -296,6 +291,36 @@ def main():
                     if "pass64" in u2 and fk in u2["pass64"] and "r1_code_inst_alltok_direct_opd_a1.0" in u2["pass64"]:
                         u2_comp[f"{fk}_vs_alltok_he_pass64"] = compare_entry(u2["pass64"][fk], u2["pass64"]["r1_code_inst_alltok_direct_opd_a1.0"], "pass_at_k", 64)
             out["paired_comparisons"]["U2_Code_Instruct_1.7B"] = u2_comp
+
+    # --- 4b. Auto-include U3a & U3b exact problem-level paired tests (seed 123 / 456 per-problem arrays) ---
+    u3a = load_opt("results/evals/upgrade3a_multiseed_06b_code.json")
+    if u3a:
+        u3_comp = {}
+        m06_f = u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]
+        m06_a = u3a["math_06b"]["r1_7b_to_06b_alltok_direct_opd_a1.0"]
+        if "s123" in m06_f and "s123" in m06_a:
+            u3_comp["0.6B_s123_fork2r_vs_alltok_math500_avg8"] = compare_entry(m06_f["s123"]["math500"], m06_a["s123"]["math500"], "avg")
+            u3_comp["0.6B_s123_fork2r_vs_alltok_gsm8k_avg4"] = compare_entry(m06_f["s123"]["gsm8k"], m06_a["s123"]["gsm8k"], "avg")
+            u3_comp["0.6B_s123_fork2r_vs_base_math500_avg8"] = compare_entry(m06_f["s123"]["math500"], j3_base["hub:Qwen/Qwen3-0.6B-Base"]["math500"], "avg")
+            u3_comp["0.6B_s123_fork2r_vs_online_direct_opd_math500_avg8"] = compare_entry(m06_f["s123"]["math500"], j3_base["ckpt:online_7b_to_06b_direct_opd_25_s42/final"]["math500"], "avg")
+            u3_comp["0.6B_s123_fork2r_vs_relex_gsm8k_avg4"] = compare_entry(m06_f["s123"]["gsm8k"], j3_base["ckpt:qwen3_06b_relex_25_s42/final"]["gsm8k"], "avg")
+        c17_f = u3a["code_17b"]["r1_code_fork_2round_moving_a1.0"]
+        c17_a = u3a["code_17b"]["r1_code_alltok_direct_opd_a1.0"]
+        if "s123" in c17_f and "s123" in c17_a:
+            u3_comp["Code_s123_alltok_vs_fork2r_he_avg8"] = compare_entry(c17_a["s123"]["humaneval_plus"], c17_f["s123"]["humaneval_plus"], "avg")
+            u3_comp["Code_s123_fork2r_vs_alltok_mbpp_avg8"] = compare_entry(c17_f["s123"]["mbpp_plus"], c17_a["s123"]["mbpp_plus"], "avg")
+        if u3_comp:
+            out["paired_comparisons"]["U3a_Multiseed_Paired_s123"] = u3_comp
+
+    u3b = load_opt("results/evals/upgrade3b_multiseed_4b.json")
+    if u3b:
+        m4_f2 = u3b["math_4b"]["r1_14b_to_4b_fork_2round_moving_a1.0"]
+        m4_al = u3b["math_4b"]["r1_14b_to_4b_alltok_direct_opd_a1.0"]
+        if "s123" in m4_f2 and "s123" in m4_al:
+            out["paired_comparisons"]["U3b_4B_Paired_s123"] = {
+                "4B_s123_fork2r_vs_alltok_math500_avg8": compare_entry(m4_f2["s123"]["math500"], m4_al["s123"]["math500"], "avg"),
+                "4B_s123_fork2r_vs_alltok_amc23_avg16": compare_entry(m4_f2["s123"]["amc23"], m4_al["s123"]["amc23"], "avg"),
+            }
 
     u4a = load_opt("results/evals/upgrade4a_olmo3_offline.json")
     u4b = load_opt("results/evals/upgrade4b_olmo3_relex.json")
