@@ -1,61 +1,69 @@
-# Cross-Generation RLVR Policy Migration: Pretraining Absorption, `Res-OPD`, and Trajectory Extrapolation
+# Generational Pretraining Absorption, the RELEX Phase Boundary, and Offline Rank-1 Fork Compilation for Cross-Generation RLVR Policy Migration
 
-[![Artifacts on HF Hub](https://img.shields.io/badge/HF%20Artifacts-Fluxx08%2Fres--opd--artifacts-yellow)](https://huggingface.co/datasets/Fluxx08/res-opd-artifacts)
+[![Artifacts on HuggingFace](https://img.shields.io/badge/🤗%20HF%20Artifacts-Fluxx08%2Fres--opd--artifacts-blue)](https://huggingface.co/datasets/Fluxx08/res-opd-artifacts)
+[![Paper Manuscript](https://img.shields.io/badge/Paper-PAPER.md-green)](PAPER.md)
+[![Literature Review](https://img.shields.io/badge/Literature-44%20Papers-orange)](LITERATURE_REVIEW.md)
 
-**Full Paper:** [PAPER.md](PAPER.md) | **Proposal:** [PROPOSAL.md](PROPOSAL.md) | **Literature Review (38 Papers):** [LITERATURE_REVIEW.md](LITERATURE_REVIEW.md)
+## TL;DR
 
----
+When a stronger next-generation base model $M_2^{\mathrm{base}}$ arrives, teams operating a legacy RLVR policy $M_1^{\mathrm{RL}}$ face three questions: **how much of $\Delta_{\mathrm{RL}}$ did newer pretraining already absorb**, **when does cross-generation migration beat single-model RELEX**, and **can migration be compiled offline without verifiers or `Pass@64` collapse?**
 
-## Core Research Question
-
-When migrating an RLVR reasoning policy from an older base model $M_1^{\mathrm{base}}$ (`Qwen2.5-1.5B`) + pure-RLVR teacher $M_1^{\mathrm{RL}}$ (`Qwen-2.5-1.5B-SimpleRL-Zoo`) to a newer base model $M_2^{\mathrm{base}}$ (`Qwen3-1.7B-Base` cross-generation; `Qwen2.5-Math-1.5B` continual-math contrast), **does generational pretraining already absorb part of $M_1$'s RLVR shift ($\Delta_{\mathrm{Gen}} \parallel \Delta_{\mathrm{RL}}$)—causing full-shift distillation (`Direct-OPD`) to double-count pretraining gains—and does transferring only the unabsorbed residual (`Res-OPD`, zero extra forward passes/hyperparameters) outperform `Direct-OPD` and two confound controls (`Magnitude-Matched` & `Random-Gate`)?**
-
----
-
-## Headline Findings
-
-1. **Generational Pretraining Selectively Absorbs RLVR Reasoning Forks (Step 0):**
-   Against an entropy-matched temperature-sharpening null ($T^* = 0.92$), `Qwen3-1.7B-Base` absorbs **32.5%** of $|\Delta_{\mathrm{RL}}|$ vs. **12.8%** for the null (**+19.7 pp excess**), concentrated specifically on **top-20% high-entropy reasoning forks (+23.1 pp excess, `33.8%` vs. `10.7%`)** rather than routine tokens (`+3.8 pp`). By contrast, continual math pretraining (`Qwen2.5-Math-1.5B`, $T^* = 0.65$) falls **-33.7 pp below** the sharpening null on routine tokens and shows only `+1.5 pp` fork excess.
-2. **On-Policy Shift Migration Delivers 2–4× Compute Savings Over Scratch GRPO:**
-   On `Qwen3-1.7B-Base`, 25%-budget `Direct-OPD` (`MATH-500 avg@8 = 59.2 ± 0.3%` across 3 seeds) matches 100%-budget scratch GRPO (`59.3%`) at **4× lower compute** (`$1.14` vs. `$4.66`). At 50% compute (`$2.25`), `Direct-OPD` reaches **`62.9%` MATH-500 `avg@8`** and **`65.0%` Hard L4–5 `Pass@8`** (+3.6 pp / +11.7 pp over 100% scratch GRPO).
-3. **`Res-OPD` Preserves Entropy & Hard-Problem Exploration, With an Honest Exploitation Trade-Off:**
-   `Res-OPD` consistently preserves higher post-GRPO training entropy across all 3 seeds at 25% budget (`0.1722` vs. `0.1679` `Direct-OPD` vs. `0.1664` `Mag-Matched`) and at 50% budget (`0.143` vs. `0.130`), achieves the **highest Hard L4–5 `Pass@8`** among all 25%-budget migration methods (**`57.8 ± 1.9%`**, beating `Direct-OPD` by +3.9 pp and `Mag-Matched` on 3/3 seeds), and boosts 50%-budget `AMC23 Pass@16` by **+10.0 pp** (`70.0%` vs. `60.0%`). However, it ties `Direct-OPD` on 25%-budget `MATH-500 avg@8` (`58.9%` vs. `59.2%`) and trails at 50% budget (`59.0%` vs. `62.9%`). In the continual-math sharpening regime (`Qwen2.5-Math-1.5B`), `Mag-Matched` explains the AMC23 recovery (`70.0%` vs. `Direct-OPD` `57.5%`, `Res-OPD` `65.0%`).
-4. **Overlooked Non-Migration Baseline (`RELEX`) Dominates 25%-Budget Migration in the Strong-$M_2$ Regime:**
-   Running 45 seconds of CPU weight-space extrapolation (`RELEX`, rank-1 explained variance `0.9941`, `$0.00` GPU overhead) on 25%-budget scratch GRPO on `Qwen3-1.7B-Base` reaches **`62.3%` MATH-500 `avg@8`**, **`81.3%` `Pass@8`**, **`66.7%` Hard L4–5 `Pass@8`**, **`25.3%` AMC23 `avg@16`**, and **`79.0%` GSM8K**—beating every 25%-budget migration method and 100%-budget scratch GRPO without any $M_1$ teacher. Future cross-generation migration benchmarks must include `RELEX` and focus on the high-gap regime ($M_1^{\mathrm{RL}} \gg M_2^{\mathrm{base}}$).
+1. **Pretraining Absorption, Causal Saturation & Irreducible Forks:** Across five `Qwen2.5 → Qwen3` pairs (`0.6B`, `1.7B`, `4B`, Math & Code) and six ordered open-data `OLMo 3` checkpoints (`stage1-step300000` → `main`), newer pretraining genuinely absorbs **`+11.1` to `+30.3 pp`** of legacy RLVR fork shifts above an entropy-matched sharpening null (including four zero-sharpening proofs where $T^* = 1.00$ and null $= 0.0\%$). On `OLMo 3`, Stage-2 Dolmino midtraining halves Math entropy (`0.896 → 0.401`) and saturates pure post-midtraining RLVR excess absorption (`+20.4 → -5.9 pp`), whereas Code sustains `+17.2` to `+28.0 pp` through Stage 3. Across all three lineages, **irreducible/orthogonal forks carry `4.0–5.6×` larger $|\Delta_{\mathrm{RL}}|$** and higher entropy than absorbed forks.
+2. **Formal Theory (Theorems 1 & 2):** We prove exponential-family excess-KL distortion from additive double-counting (linked to verified gradient SVD rank collapse from `7.35` for endpoint KD to `4.42–5.05`, with `75.9%` of $\Delta_{\mathrm{AF}}$ norm on top-20% forks) and a cold-start zero-signal bound characterizing the sharp **$\gamma_{\mathrm{CSH}} \approx 10\%$ phase boundary** separating Standalone RELEX (`25% scratch GRPO + CPU RELEX`) from migration-required regimes.
+3. **Zero-Verifier Offline Rank-1 Fork Compilation (`28–106 s` on 1× A100):** Compiling $\Delta_{\mathrm{AF}}$ into a Rank-1 adapter (`2.2–4.5 MB`) over 256 static unlabeled student prefixes—with **zero verifiers, zero online rollouts, and zero non-math forgetting** (`MMLU-500` `63.2–63.6%`, `ARC-C` `77.8–78.8%` vs. `63.2% / 78.0%` Base)—beats Online Direct-OPD everywhere and beats Standalone RELEX wherever $\gamma_{\mathrm{CSH}} \ge 10\%$, while preserving `Pass@64` support on `Base → Base` migration (`87.5%` on `4B` AMC23 where all-token compilation drops `-5.0 pp`).
 
 ---
 
 ## Key Figures
 
-| Step 0: Pretraining Absorption vs. Sharpening Null | Training Entropy & Base-Drift Trajectories |
-| :---: | :---: |
-| ![Figure 1](figures/fig1_step0_absorption_vs_null.png) | ![Figure 2](figures/fig2_entropy_and_kl_trajectories.png) |
+### Figure 1 — `OLMo 3` 6-Checkpoint Pure-RL Saturation Curve & `4.0–5.6×` Irreducible Fork Anatomy
+![Figure 1](figures/fig1_absorption_saturation_and_anatomy.png)
 
-| Compute-Matched Pareto Curves (`Qwen3-1.7B-Base`) | 3-Seed Controls & Continual-Math Contrast |
-| :---: | :---: |
-| ![Figure 3](figures/fig3_compute_pareto_qwen3.png) | ![Figure 4](figures/fig4_controls_and_regime_contrast.png) |
+### Figure 2 — Theorem 2 Empirical Phase Plane ($\gamma_{\mathrm{CSH}}$ vs. Offline Rank-1 minus Standalone RELEX)
+![Figure 2](figures/fig2_relex_phase_boundary.png)
+
+### Figure 3 — Large-$k$ `Pass@64` Support Preservation (`1.7B`, `0.6B`, `4B`, Code) & Trajectory Diversity
+![Figure 3](figures/fig3_pass64_and_diversity.png)
+
+### Figure 4 — Gradient SVD Effective Rank Collapse, Wall-Clock Pareto & Zero Non-Math Forgetting
+![Figure 4](figures/fig4_svd_efficiency_forgetting.png)
 
 ---
 
-## Repository Structure
+## Headline Results Across Scales & Domains
 
-```text
-├── PAPER.md                               # Full Stage 1 empirical paper
-├── PROPOSAL.md                            # Pre-registered research proposal & design
-├── LITERATURE_REVIEW.md                   # Verified 38-paper literature review (2023–2026)
-├── scripts/
-│   ├── step0_overlap_gate.py              # Step 0 falsification gate (absorption vs. temp null)
-│   ├── generate_m1_rollouts.py            # Verified M1_RL rollout generation for Rollout-SFT
-│   ├── train_migration.py                 # Unified GRPO / SFT / Endpoint / Direct / Mag / Rand / Res-OPD trainer
-│   ├── run_relex.py                       # CPU rank-1 weight-space trajectory extrapolation (RELEX)
-│   ├── eval_suite.py                      # Deterministic MATH-500 / AMC23 / GSM8K evaluation suite
-│   ├── consolidate_results.py             # Consolidates all logs & evals into results/all_results.json
-│   ├── plot_step0_and_training.py         # Generates Figures 1 & 2
-│   └── plot_eval_results.py               # Generates Figures 3 & 4
-├── results/
-│   ├── step0_report.json                  # Exact Step 0 token-level overlap & cold-start metrics
-│   ├── all_results.json                   # Consolidated metrics across all 26 evaluated checkpoints
-│   ├── logs/                              # All 21 per-step training JSON logs
-│   └── evals/                             # Full per-problem evaluation JSONs
-└── figures/                               # 300-DPI publication-ready PNG figures
+| Regime ($M_1^{\mathrm{RL}} \to M_2^{\mathrm{base}}$) | $\gamma_{\mathrm{CSH}}$ | Base | Standalone RELEX (`25% GRPO + CPU`) | Online Direct-OPD (25%) | **Offline Rank-1 (Zero Verifiers)** | Fit Time | Key `Pass@64` Support Check |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`1.5B → 1.7B` Math** (`MATH-500`) | `8.3%` | `51.2%` | **`62.3%`** | `59.5%` | `58.5%` (`Fork α=1.5`) / `59.4%` (`AllTok`) | `~1.8 m` | AMC23: Fork `77.5%` (= Base) vs. Online Res-OPD `67.5%` (`-10 pp`) |
+| **`7B → 0.6B` Math** (`MATH-500` / `GSM8K`) | `14.2%` | `30.9% / 30.2%` | `39.9% / 49.5%` | `35.3% / 39.0%` | **`43.3% / 60.8%`** (`Fork 2R Mov`) | `105.8 s` | AMC23: Offline R1 `70.0–72.5%` vs. RELEX `65.0%` / Online `57.5%` |
+| **`14B → 4B` Math** (`MATH-500` / `Hard L4–5` / `AIME 25/26 Pass@8`) | `10.8%` (`18.8%` Hard) | `49.2% / 28.7% / 8.3%` | `53.3% / 27.1% / 6.7%` | — | **`56.6% / 31.7%`** (`Fork 2R`) / **`11.7%`** AIME (`Fork α=1.0`) | `45–59 s` | AMC23: Fork `87.5%` (= Base) vs. AllTok `82.5%` (`-5.0 pp`) |
+| **`AceCoder-7B → 1.7B` Code** (`HE+` / `MBPP+`) | `30.0%` | `11.7% / 41.9%` | `13.3% / 46.0%` | `12.1% / 38.9%` | **`14.0%`** HE+ (`AllTok`) / **`45.5%`** MBPP+ (`Fork 2R`) | `36.8 s` | HE+: Offline AllTok `78.7%` vs. Online `75.0%` (`-1.2 pp` < Base) |
+
+---
+
+## Repository Structure & Reproduction
+
+- **[`PAPER.md`](PAPER.md)** — Complete ICML manuscript with Theorems 1 & 2, full proofs (Appendices A–B), and all verified tables.
+- **[`LITERATURE_REVIEW.md`](LITERATURE_REVIEW.md)** — Synthesis of 44 foundational and late-2026 frontier papers.
+- **[`results/evals/`](results/evals/)** — All raw evaluation, Step-0, SVD, forgetting, diversity, `Pass@64`, and `OLMo 3` JSON artifacts.
+- **[`Fluxx08/res-opd-artifacts`](https://huggingface.co/datasets/Fluxx08/res-opd-artifacts)** — Public HuggingFace dataset hosting all compiled Rank-1 adapters (`adapters/r1_*_s42.pt`) and raw JSON logs.
+
+### Regenerate Figures & Verify Every Paper Number
+```bash
+# Regenerate all 4 vector PDF + 300-DPI PNG figures directly from results/evals/*.json
+uv run scripts/generate_paper_figures.py
+
+# Programmatically verify all 129 numeric & guardrail checks in PAPER.md (tolerance <= 0.1 pp)
+python3 scripts/verify_paper_numbers.py
+```
+
+### Key Experiment Scripts (1× A100 80GB via `hf jobs uv run`)
+```bash
+# OLMo 3 6-checkpoint causal trajectory + 3-lineage fork token anatomy
+hf jobs uv run --flavor a100-large --secrets HF_TOKEN scripts/capstone_probe_b_olmo3_trajectory_and_anatomy.py
+
+# Phase 3 (7B -> 0.6B), Phase 5A (14B -> 4B + AIME 25/26), Phase 6 (AceCoder-7B -> 1.7B Code)
+hf jobs uv run --flavor a100-large --secrets HF_TOKEN scripts/job3b_06b_offline_suite.py
+hf jobs uv run --flavor a100-large --secrets HF_TOKEN scripts/job5a1_4b_offline_suite.py
+hf jobs uv run --flavor a100-large --secrets HF_TOKEN scripts/job6b_code_offline_suite.py
 ```

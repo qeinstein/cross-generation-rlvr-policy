@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""
+Programmatic verification of every numeric table and key inline claim in PAPER.md
+against raw JSON artifacts in results/evals/*.json, results/step0_report.json, and results/all_results.json.
+
+Also enforces Paper 1 scientific guardrails:
+  - Zero mentions of Swing 1 / Probe A (policy algebra) in PAPER.md
+  - Zero mentions of tautological Cumul. RL (r=0.90-0.93) in PAPER.md
+  - Every checked percentage within <= 0.1 pp (0.001) of raw JSON ground truth
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PAPER = (ROOT / "PAPER.md").read_text()
+
+
+def J(rel: str) -> dict:
+    with open(ROOT / rel) as f:
+        return json.load(f)
+
+
+errors = []
+checked = 0
+
+
+def check_in_paper(label: str, expected_val: float, fmt: str = "pct", tol: float = 0.11, context_pattern: str | None = None):
+    """Verify that expected_val appears in PAPER.md (optionally on a line matching context_pattern) within tol."""
+    global checked
+    checked += 1
+    lines = PAPER.splitlines()
+    if context_pattern:
+        cand_lines = [ln for ln in lines if re.search(context_pattern, ln)]
+        if not cand_lines:
+            errors.append(f"[MISSING CONTEXT] {label}: pattern '{context_pattern}' not found in PAPER.md")
+            return
+        text_scope = "\n".join(cand_lines)
+    else:
+        text_scope = PAPER
+
+    if fmt == "pct":
+        target = expected_val * 100.0
+        nums = [float(m) for m in re.findall(r"([+-]?\d+\.\d+)\s*(?:%|pp)", text_scope)]
+    elif fmt == "pp":
+        target = expected_val * 100.0
+        nums = [float(m) for m in re.findall(r"([+-]?\d+\.\d+)\s*pp", text_scope)]
+    elif fmt == "float":
+        target = expected_val
+        nums = [float(m) for m in re.findall(r"(?<![A-Za-z0-9.])([+-]?\d+\.\d+)(?![A-Za-z0-9%])", text_scope)]
+    elif fmt == "int":
+        target = float(expected_val)
+        nums = [float(m.replace(",", "")) for m in re.findall(r"\b(\d[\d,]*)\b", text_scope)]
+    else:
+        raise ValueError(fmt)
+
+    if any(abs(n - target) <= tol for n in nums):
+        return
+    errors.append(f"[MISMATCH] {label}: expected {target:.3f} ({fmt}, tol={tol}) not matched in scope. Found: {nums[:12]}")
+
+
+def main():
+    # 0. Guardrail checks (Exclusion of Probe A & Cumul. RL)
+    for forbidden in ["capstone_probe_a", "policy_algebra", "Policy Algebra", "Cumul. RL", "0.902", "0.933", "82.1%", "84.3%"]:
+        if forbidden in PAPER:
+            errors.append(f"[GUARDRAIL VIOLATION] Forbidden string '{forbidden}' found in PAPER.md!")
+
+    # 1. Table 1: Five Step-0 Audits
+    s0_15b = J("results/step0_report.json")
+    check_in_paper("Step0 1.5B->1.7B gamma_CSH", s0_15b["cold_start_audit"]["m2_cross"]["cold_start_hard_frac"], "pct", context_pattern=r"Qwen2\.5-1\.5B-SimpleRL")
+    check_in_paper("Step0 1.5B->1.7B fork_exc", s0_15b["overlap_vs_sharpening_null"]["m2_cross_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"Qwen2\.5-1\.5B-SimpleRL")
+
+    s0_7b = J("results/evals/step0_highgap_7b_to_qwen3.json")
+    check_in_paper("Step0 7B->1.7B gamma_CSH", s0_7b["cold_start_audit"]["m2_cross"]["cold_start_hard_frac"], "pct", context_pattern=r"Qwen2\.5-7B-SimpleRL.*Qwen3-1\.7B")
+    check_in_paper("Step0 7B->1.7B fork_exc", s0_7b["overlap_vs_sharpening_null"]["m2_cross_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"Qwen2\.5-7B-SimpleRL.*Qwen3-1\.7B")
+
+    s0_06b = J("results/evals/step0_highgap_7b_to_qwen3_06b.json")
+    check_in_paper("Step0 7B->0.6B gamma_CSH", s0_06b["cold_start_audit"]["m2_cross"]["cold_start_hard_frac"], "pct", context_pattern=r"Qwen2\.5-7B-SimpleRL.*Qwen3-0\.6B")
+    check_in_paper("Step0 7B->0.6B fork_exc", s0_06b["overlap_vs_sharpening_null"]["m2_cross_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"Qwen2\.5-7B-SimpleRL.*Qwen3-0\.6B")
+
+    s0_4b = J("results/evals/phase5a_step0_14b_to_qwen3_4b.json")
+    check_in_paper("Step0 14B->4B gamma_CSH", s0_4b["cold_start_audit"]["math500_120"]["cold_start_hard_frac"], "pct", context_pattern=r"Qwen2\.5-14B-SimpleRL.*Qwen3-4B.*Hard")
+    check_in_paper("Step0 14B->4B fork_exc", s0_4b["overlap_vs_sharpening_null"]["m2_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"Qwen2\.5-14B-SimpleRL.*Qwen3-4B.*Hard")
+    check_in_paper("Step0 14B->4B m1_rollouts fork_exc", s0_4b["overlap_vs_sharpening_null"]["m2_on_m1_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"on \$M_1\$ rollouts")
+
+    s0_code = J("results/evals/phase6_step0_code_rlvr.json")
+    check_in_paper("Step0 Code gamma_CSH", s0_code["cold_start_audit"]["cold_start_hard_frac"], "pct", context_pattern=r"AceCoder-7B-Rule.*Code \(HumanEval\)")
+    check_in_paper("Step0 Code fork_exc", s0_code["overlap_vs_sharpening_null"]["m2_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"AceCoder-7B-Rule.*Code \(HumanEval\)")
+
+    # 2. Table 2 & Fork Anatomy: Probe B (Pure RL ONLY)
+    pb = J("results/evals/capstone_probe_b_olmo3_trajectory_and_anatomy.json")["results"]
+    ckpt_rows = [
+        ("stage1_750k", r"stage1-step750000"),
+        ("stage1_end", r"stage1-step1413814"),
+        ("stage2_mid", r"stage2-step24000"),
+        ("stage2_end", r"stage2-step47684"),
+        ("main_stage3", r"`main` \(`stage3-step11921`\)"),
+    ]
+    for ck, pat in ckpt_rows:
+        m_v = pb["olmo3_math"]["trajectory_from_s1_300k"][ck]
+        c_v = pb["olmo3_code"]["trajectory_from_s1_300k"][ck]
+        check_in_paper(f"OLMo3 Math {ck} H", m_v["mean_entropy"], "float", tol=0.002, context_pattern=pat)
+        check_in_paper(f"OLMo3 Math {ck} pure_rl fork_exc", m_v["vs_pure_rl"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=pat)
+        check_in_paper(f"OLMo3 Code {ck} H", c_v["mean_entropy"], "float", tol=0.002, context_pattern=pat)
+        check_in_paper(f"OLMo3 Code {ck} pure_rl fork_exc", c_v["vs_pure_rl"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=pat)
+
+    anat_specs = [
+        ("OLMo3 Math Absorbed", pb["olmo3_math"]["fork_anatomy_s1_to_s2_pure_rl"]["absorbed_forks"], r"\*\*OLMo 3 Math\*\*.*\| Absorbed"),
+        ("OLMo3 Math Irreducible", pb["olmo3_math"]["fork_anatomy_s1_to_s2_pure_rl"]["irreducible_orthogonal_forks"], r"\*\*OLMo 3 Math\*\*.*\| \*\*Irreducible\*\*"),
+        ("OLMo3 Code Absorbed", pb["olmo3_code"]["fork_anatomy_s1_to_s2_pure_rl"]["absorbed_forks"], r"\*\*OLMo 3 Code\*\*.*\| Absorbed"),
+        ("OLMo3 Code Irreducible", pb["olmo3_code"]["fork_anatomy_s1_to_s2_pure_rl"]["irreducible_orthogonal_forks"], r"\*\*OLMo 3 Code\*\*.*\| \*\*Irreducible\*\*"),
+        ("Qwen Math Absorbed", pb["qwen25_7b_to_qwen3_17b_math"]["fork_anatomy"]["absorbed_forks"], r"\*\*Qwen2\.5-7B → Qwen3-1\.7B\*\*.*\| Absorbed"),
+        ("Qwen Math Irreducible", pb["qwen25_7b_to_qwen3_17b_math"]["fork_anatomy"]["irreducible_orthogonal_forks"], r"\*\*Qwen2\.5-7B → Qwen3-1\.7B\*\*.*\| \*\*Irreducible\*\*"),
+    ]
+    for lbl, d, pat in anat_specs:
+        check_in_paper(f"{lbl} count", d["count"], "int", tol=0.1, context_pattern=pat)
+        check_in_paper(f"{lbl} mean_H", d["mean_entropy"], "float", tol=0.002, context_pattern=pat)
+        check_in_paper(f"{lbl} |dRL|", d["mean_abs_delta_rl"], "float", tol=0.002, context_pattern=pat)
+        check_in_paper(f"{lbl} discourse", d["category_breakdown"]["discourse_planning_backtracking"]["frac"], "pct", context_pattern=pat)
+
+    # 3. SVD, Forgetting, Diversity
+    svd = J("results/evals/phase4_effective_rank_svd.json")["summary"]
+    check_in_paper("SVD Endpoint KD eff_rank", svd["raw_endpoint_kd"]["mean_effective_rank"], "float", tol=0.02)
+    check_in_paper("SVD AllTok Direct eff_rank", svd["alltok_direct_opd"]["mean_effective_rank"], "float", tol=0.02)
+    check_in_paper("SVD Fork AF eff_rank", svd["fork_af_resopd_anchor"]["mean_effective_rank"], "float", tol=0.02)
+
+    fg = J("results/evals/phase4_forgetting_audit.json")["results"]
+    check_in_paper("Forgetting Base MMLU", fg["qwen3_base"]["mmlu_nonmath_500"], "pct")
+    check_in_paper("Forgetting Fork a1.5 MMLU", fg["r1_fork_compiler_a1.5"]["mmlu_nonmath_500"], "pct")
+    check_in_paper("Forgetting Base ARC", fg["qwen3_base"]["arc_challenge_500"], "pct")
+
+    dv = J("results/evals/phase4_diversity_audit.json")["results"]
+    check_in_paper("Diversity Fork 1-selfBLEU", dv["r1_fork_compiler_a1.0"]["amc23"]["mean_1_minus_selfbleu_correct"], "float", tol=0.002)
+    check_in_paper("Diversity AllTok 1-selfBLEU", dv["r1_alltok_direct_opd_a1.0"]["amc23"]["mean_1_minus_selfbleu_correct"], "float", tol=0.002)
+
+    # 4. Table 3: 1.7B
+    ar = J("results/all_results.json")["evals"]
+    wb = J("results/evals/step2_wild_bets_gate.json")["variants"]
+    wb_ab = J("results/evals/step2_wild_bet1_ablations.json")["variants"]
+    j2b2 = J("results/evals/job2b2_7b_offline_suite.json")["variants"]
+    j2b3a = J("results/evals/job2b3a_online_7b_direct_opd_eval.json")["results"]
+    j2b3b = J("results/evals/job2b3b_hybrid_grpo_relex.json")["variants"]
+    p64_a = J("results/evals/pass64_support_gate.json")["results"]
+    p64_b = J("results/evals/pass64_missing_gate.json")["results"]
+    p64_c = J("results/evals/job1a_pass64_controls.json")["results"]
+
+    check_in_paper("1.7B Base M500", ar["hub:Qwen/Qwen3-1.7B-Base"]["math500_avg8"], "pct", context_pattern=r"\| `Qwen3-1\.7B-Base` \| —")
+    check_in_paper("1.7B RELEX M500", ar["ckpt:qwen3_relex_25_s42/final"]["math500_avg8"], "pct", context_pattern=r"\*\*Standalone RELEX\*\*.*62\.3%")
+    check_in_paper("1.7B Online Res-OPD Pass@64", p64_b["ckpt:qwen3_res_opd_25_s42/final"]["amc23_k64"]["curve"]["pass@64"], "pct", context_pattern=r"Online Res-OPD")
+    check_in_paper("1.7B R1 Fork a1.5 Pass@64", p64_c["r1_fork_compiler_a1.5"]["amc23_k64"]["curve"]["pass@64"], "pct", context_pattern=r"\*\*Offline R1 Fork\*\* \(`α=1\.0 / 1\.5`\)")
+    check_in_paper("1.7B R1 7B Fork 2R Moving M500", j2b2["r1_7b_fork_2round_moving_a1.0"]["eval"]["math500"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*7B-RL")
+    check_in_paper("1.7B Online 7B Direct-OPD M500", j2b3a["ckpt:online_7b_direct_opd_25_s42/final"]["math500"]["avg_at_k"], "pct", context_pattern=r"Online Direct-OPD \(25% budget\) \| `7B-RL`")
+    h_17b = j2b3b["r1_7b_fork_plus_grpo_relex"]
+    h_17b = h_17b.get("eval", h_17b)
+    check_in_paper("1.7B Hybrid 7B Fork+GRPO+RELEX M500", h_17b["math500"]["avg_at_k"], "pct", context_pattern=r"Hybrid `R1 7B Fork")
+
+    # 5. Table 4: 0.6B
+    j3_base = J("results/evals/job3_06b_baselines_eval.json")["results"]
+    j3b = J("results/evals/job3b_06b_offline_suite.json")["variants"]
+    j3c = J("results/evals/job3c_06b_hybrid_grpo_relex.json")["variants"]
+    j3_p64 = J("results/evals/job3_06b_pass64_compare.json")["results"]
+
+    for lbl, ev, p64_k, pat in [
+        ("0.6B Base", j3_base["hub:Qwen/Qwen3-0.6B-Base"], "qwen3_06b_base", r"\| `Qwen3-0\.6B-Base` \|"),
+        ("0.6B RELEX", j3_base["ckpt:qwen3_06b_relex_25_s42/final"], "qwen3_06b_relex_25_s42", r"Standalone RELEX.*39\.9%"),
+        ("0.6B Online Direct-OPD", j3_base["ckpt:online_7b_to_06b_direct_opd_25_s42/final"], "online_7b_to_06b_direct_opd_25_s42", r"Online Direct-OPD.*35\.3%"),
+        ("0.6B R1 AllTok", j3b["r1_7b_to_06b_alltok_direct_opd_a1.0"]["eval"], "r1_7b_to_06b_alltok_direct_opd_a1.0", r"Offline R1 AllTok.*88\.8 s"),
+        ("0.6B R1 Fork 2R Moving", j3b["r1_7b_to_06b_fork_2round_moving_a1.0"]["eval"], "r1_7b_to_06b_fork_2round_moving_a1.0", r"Offline R1 Fork 2R Moving.*105\.8 s"),
+    ]:
+        check_in_paper(f"{lbl} M500", ev["math500"]["avg_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} GSM8K", ev["gsm8k"]["avg_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} Pass@64", j3_p64[p64_k]["amc23"]["curve"]["pass@64"], "pct", context_pattern=pat)
+    h_06b = j3c["r1_7b_to_06b_fork_plus_grpo_relex"]
+    h_06b = h_06b.get("eval", h_06b)
+    check_in_paper("0.6B Hybrid AMC23", h_06b["amc23"]["avg_at_k"], "pct", context_pattern=r"Hybrid `R1 Fork \+ 25% GRPO \+ RELEX`")
+
+    # 6. Table 5: 4B + AIME 25/26
+    p5a_base = J("results/evals/phase5a_4b_baselines_eval.json")["results"]
+    p5a_off = J("results/evals/phase5a_4b_offline_suite.json")["variants"]
+    p5a_p64 = J("results/evals/phase5a_4b_pass64.json")["results"]
+
+    for lbl, ev, p64_k, pat in [
+        ("4B Base", p5a_off["qwen3_4b_base"]["eval"], "qwen3_4b_base", r"\| `Qwen3-4B-Base` \|"),
+        ("4B RELEX", p5a_base["qwen3_4b_relex_25_s42"], "qwen3_4b_relex_25_s42", r"Standalone RELEX.*53\.3%"),
+        ("4B R1 AllTok", p5a_off["r1_14b_to_4b_alltok_direct_opd_a1.0"]["eval"], "r1_14b_to_4b_alltok_direct_opd_a1.0", r"Offline R1 AllTok.*45\.3 s"),
+        ("4B R1 Fork a1.0", p5a_off["r1_14b_to_4b_fork_compiler_a1.0"]["eval"], "r1_14b_to_4b_fork_compiler_a1.0", r"Offline R1 Fork\*\* \(`α=1\.0`\)"),
+        ("4B R1 Fork 2R Moving", p5a_off["r1_14b_to_4b_fork_2round_moving_a1.0"]["eval"], None, r"Offline R1 Fork 2R Moving.*59\.1 s"),
+    ]:
+        check_in_paper(f"{lbl} M500", ev["math500"]["avg_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} Hard", ev["math500"]["hard_L4_5_avg_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} AIME Pass@8", ev["aime_25_26"]["pass_at_k"], "pct", context_pattern=pat)
+        if p64_k:
+            check_in_paper(f"{lbl} AMC Pass@64", p5a_p64[p64_k]["amc23"]["curve"]["pass@64"], "pct", context_pattern=pat)
+            check_in_paper(f"{lbl} Hard Pass@32", p5a_p64[p64_k]["math500_hard_L4_5"]["curve"]["pass@32"], "pct", context_pattern=pat)
+
+    # 7. Table 6: Verifiable Code
+    p6 = J("results/evals/phase6_code_migration.json")
+    p6_p64 = J("results/evals/phase6_code_pass64.json")["results"]
+
+    for lbl, ev, p64_k, pat in [
+        ("Code Base", p6["baselines"]["qwen3_17b_base"], "qwen3_17b_base", r"\| `Qwen3-1\.7B-Base` \| No \| `0 s`"),
+        ("Code RELEX", p6["baselines"]["code_relex_25_s42"], "code_relex_25_s42", r"Standalone Code RELEX"),
+        ("Code Online Direct-OPD", p6["online"]["online_code_direct_opd_25_s42"], "online_code_direct_opd_25_s42", r"Online Code Direct-OPD"),
+        ("Code R1 AllTok", p6["offline"]["r1_code_alltok_direct_opd_a1.0"]["eval"], "r1_code_alltok_direct_opd_a1.0", r"Offline R1 Code AllTok"),
+        ("Code R1 Fork 2R Moving", p6["offline"]["r1_code_fork_2round_moving_a1.0"]["eval"], "r1_code_fork_2round_moving_a1.0", r"Offline R1 Code Fork 2R Moving"),
+    ]:
+        check_in_paper(f"{lbl} HE+ avg@8", ev["humaneval_plus"]["avg_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} HE+ Pass@8", ev["humaneval_plus"]["pass_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} MBPP+ avg@8", ev["mbpp_plus"]["avg_at_k"], "pct", context_pattern=pat)
+        check_in_paper(f"{lbl} HE+ Pass@64", p6_p64[p64_k]["curve"]["pass@64"], "pct", context_pattern=pat)
+
+    if errors:
+        print(f"FAIL: {len(errors)} mismatch(es) out of {checked} checks:")
+        for e in errors:
+            print(" ", e)
+        sys.exit(1)
+    else:
+        print(f"PASS: All {checked} numeric & guardrail checks in PAPER.md matched raw JSON artifacts (tolerance <= 0.1 pp) with ZERO mismatches.")
+
+
+if __name__ == "__main__":
+    main()
