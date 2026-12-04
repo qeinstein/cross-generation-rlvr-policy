@@ -1,5 +1,7 @@
 # Research Proposal: De-Duplicating Generational Pretraining in RLVR Policy Migration
 
+> **Status (historical pre-registration).** This is the original Stage 1 plan, kept unchanged below for the record. The results in `results/` did not support its central hypothesis: at `1.7B`, 25%-budget Online `Res-OPD` reached `57.6%` MATH-500 (below Online `Direct-OPD` at `59.5%`) and `67.5%` AMC23 `Pass@64` (`-10.0 pp` below Base and offline Fork compilation at `77.5%`). The project therefore pivoted to measuring pretraining absorption and compiling the residual decision-fork shift offline into Rank-1 adapters. See [`PAPER.md`](PAPER.md) and [`paper/main.tex`](paper/main.tex) for the results; every number there is checked against the JSONs by `scripts/verify_paper_numbers.py`.
+
 **Working Title:** *Don't Double-Count Pretraining: Residual Policy-Shift Distillation for Upgrading RLVR Models Across Generations*
 
 **Stage 1 Compute Budget:** **$50.00 hard cap** — **20.0 GPU-hours** on Hugging Face Jobs (`1× NVIDIA A100 80GB @ $2.50/hr`; never interactive HF Spaces or ZeroGPU)

@@ -6,7 +6,7 @@
   \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
 
 \bibitem[Adewuyi et~al.(2026)Adewuyi, Okibe, and Ivanov]{adewuyi2026multiple}
-Israel Adewuyi, Solomon Okibe, and Vladmir Ivanov.
+Adewuyi, I., Okibe, S., and Ivanov, V.
 \newblock {The Multiple Ticket Hypothesis: Random Sparse Subnetworks Suffice
   for RLVR}.
 \newblock \emph{arXiv preprint arXiv:2602.01599}, 2026.
@@ -14,15 +14,15 @@ Israel Adewuyi, Solomon Okibe, and Vladmir Ivanov.
 
 \bibitem[Agarwal et~al.(2024)Agarwal, Vieillard, Zhou, Stanczyk, Ramos, Geist,
   and Bachem]{agarwal2024gkd}
-Rishabh Agarwal, Nino Vieillard, Yongchao Zhou, Piotr Stanczyk, Sabela Ramos,
-  Matthieu Geist, and Olivier Bachem.
+Agarwal, R., Vieillard, N., Zhou, Y., Stanczyk, P., Ramos, S., Geist, M., and
+  Bachem, O.
 \newblock {On-Policy Distillation of Language Models: Learning from
   Self-Generated Mistakes}.
 \newblock \emph{arXiv preprint arXiv:2306.13649}, 2024.
 \newblock URL \url{https://arxiv.org/abs/2306.13649}.
 
 \bibitem[Cai et~al.(2026)Cai, Cao, Yin, Xu, Yang, et~al.]{cai2026steer}
-Yuchen Cai, Ding Cao, Qixiang Yin, Xin Xu, Kai Yang, et~al.
+Cai, Y., Cao, D., Yin, Q., Xu, X., Yang, K., et~al.
 \newblock {Learning to Steer, Steering to See: Unveiling the Geometry of RLVR
   in Large Language Models via Trainable Vectors}.
 \newblock \emph{arXiv preprint arXiv:2609.34344}, 2026.
@@ -30,8 +30,8 @@ Yuchen Cai, Ding Cao, Qixiang Yin, Xin Xu, Kai Yang, et~al.
 
 \bibitem[Clark et~al.(2018)Clark, Cowhey, Etzioni, Khot, Sabharwal, Schoenick,
   and Tafjord]{clark2018arc}
-Peter Clark, Isaac Cowhey, Oren Etzioni, Tushar Khot, Ashish Sabharwal, Carissa
-  Schoenick, and Oyvind Tafjord.
+Clark, P., Cowhey, I., Etzioni, O., Khot, T., Sabharwal, A., Schoenick, C., and
+  Tafjord, O.
 \newblock {Think you have Solved Question Answering? Try ARC, the AI2 Reasoning
   Challenge}.
 \newblock \emph{arXiv preprint arXiv:1803.05457}, 2018.
@@ -39,13 +39,13 @@ Peter Clark, Isaac Cowhey, Oren Etzioni, Tushar Khot, Ashish Sabharwal, Carissa
 
 \bibitem[Cobbe et~al.(2021)Cobbe, Kosaraju, Bavarian, Chen, Jun,
   et~al.]{cobbe2021gsm8k}
-Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, et~al.
+Cobbe, K., Kosaraju, V., Bavarian, M., Chen, M., Jun, H., et~al.
 \newblock {Training Verifiers to Solve Math Word Problems}.
 \newblock \emph{arXiv preprint arXiv:2110.14168}, 2021.
 \newblock URL \url{https://arxiv.org/abs/2110.14168}.
 
 \bibitem[Cui et~al.(2025)Cui, Zhang, Chen, Yuan, Wang, et~al.]{cui2025entropy}
-Ganqu Cui, Yuchen Zhang, Jiacheng Chen, Lifan Yuan, Zhi Wang, et~al.
+Cui, G., Zhang, Y., Chen, J., Yuan, L., Wang, Z., et~al.
 \newblock {The Entropy Mechanism of Reinforcement Learning for Reasoning
   Language Models}.
 \newblock \emph{arXiv preprint arXiv:2505.22617}, 2025.
@@ -53,7 +53,7 @@ Ganqu Cui, Yuchen Zhang, Jiacheng Chen, Lifan Yuan, Zhi Wang, et~al.
 
 \bibitem[DeepSeek-AI et~al.(2026)DeepSeek-AI, Guo, Yang, Zhang, Song,
   et~al.]{deepseek2025r1}
-DeepSeek-AI, Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, et~al.
+DeepSeek-AI, Guo, D., Yang, D., Zhang, H., Song, J., et~al.
 \newblock {DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via
   Reinforcement Learning}.
 \newblock \emph{arXiv preprint arXiv:2501.12948}, 2026.
@@ -62,16 +62,16 @@ DeepSeek-AI, Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, et~al.
 
 \bibitem[Feng et~al.(2026)Feng, ang Gao, Chi, Wu, Zhang, Jiang, He, Ma, Zhang,
   and Zhou]{feng2026directopd}
-Shiyuan Feng, Huan ang Gao, Haohan Chi, Hanlin Wu, Zhilong Zhang, Zheng Jiang,
-  Bingxiang He, Wei-Ying Ma, Ya-Qin Zhang, and Hao Zhou.
+Feng, S., ang Gao, H., Chi, H., Wu, H., Zhang, Z., Jiang, Z., He, B., Ma,
+  W.-Y., Zhang, Y.-Q., and Zhou, H.
 \newblock {Weak-to-Strong Generalization via Direct On-Policy Distillation}.
 \newblock \emph{arXiv preprint arXiv:2607.05394}, 2026.
 \newblock URL \url{https://arxiv.org/abs/2607.05394}.
 
 \bibitem[Fu et~al.(2026)Fu, Wu, Yang, Mei, Wen, Yang, Liu, Shi, Qiao, and
   Cai]{fu2026proxyopd}
-Daocheng Fu, Rong Wu, Yu~Yang, Jianbiao Mei, Licheng Wen, Xuemeng Yang, Yong
-  Liu, Botian Shi, Yu~Qiao, and Pinlong Cai.
+Fu, D., Wu, R., Yang, Y., Mei, J., Wen, L., Yang, X., Liu, Y., Shi, B., Qiao,
+  Y., and Cai, P.
 \newblock {Proxy OPD: On-Policy Distillation with Transferable Relative Proxy
   Update for Large Language Models}.
 \newblock \emph{arXiv preprint arXiv:2607.11505}, 2026.
@@ -79,51 +79,51 @@ Daocheng Fu, Rong Wu, Yu~Yang, Jianbiao Mei, Licheng Wen, Xuemeng Yang, Yong
 
 \bibitem[Hendrycks et~al.(2021{\natexlab{a}})Hendrycks, Burns, Basart, Zou,
   Mazeika, Song, and Steinhardt]{hendrycks2021mmlu}
-Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn
-  Song, and Jacob Steinhardt.
+Hendrycks, D., Burns, C., Basart, S., Zou, A., Mazeika, M., Song, D., and
+  Steinhardt, J.
 \newblock {Measuring Massive Multitask Language Understanding}.
 \newblock \emph{arXiv preprint arXiv:2009.03300}, 2021{\natexlab{a}}.
 \newblock URL \url{https://arxiv.org/abs/2009.03300}.
 
 \bibitem[Hendrycks et~al.(2021{\natexlab{b}})Hendrycks, Burns, Kadavath, Arora,
   Basart, Tang, Song, and Steinhardt]{hendrycks2021math}
-Dan Hendrycks, Collin Burns, Saurav Kadavath, Akul Arora, Steven Basart, Eric
-  Tang, Dawn Song, and Jacob Steinhardt.
+Hendrycks, D., Burns, C., Kadavath, S., Arora, A., Basart, S., Tang, E., Song,
+  D., and Steinhardt, J.
 \newblock {Measuring Mathematical Problem Solving With the MATH Dataset}.
 \newblock \emph{arXiv preprint arXiv:2103.03874}, 2021{\natexlab{b}}.
 \newblock URL \url{https://arxiv.org/abs/2103.03874}.
 
 \bibitem[Heo et~al.(2026)Heo, Hwang, Yun, and Han]{heo2026opddelta}
-Byeongho Heo, Jaehui Hwang, Sangdoo Yun, and Dongyoon Han.
+Heo, B., Hwang, J., Yun, S., and Han, D.
 \newblock {On-Policy Delta Distillation}.
 \newblock \emph{arXiv preprint arXiv:2607.15161}, 2026.
 \newblock URL \url{https://arxiv.org/abs/2607.15161}.
 
 \bibitem[Hu et~al.(2021)Hu, Shen, Wallis, Allen-Zhu, Li, Wang, Wang, and
   Chen]{hu2022lora}
-Edward~J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean
-  Wang, Lu~Wang, and Weizhu Chen.
+Hu, E.~J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L., and
+  Chen, W.
 \newblock {LoRA: Low-Rank Adaptation of Large Language Models}.
 \newblock \emph{arXiv preprint arXiv:2106.09685}, 2021.
 \newblock URL \url{https://arxiv.org/abs/2106.09685}.
 
 \bibitem[Ilharco et~al.(2023)Ilharco, Ribeiro, Wortsman, Gururangan, Schmidt,
   Hajishirzi, and Farhadi]{ilharco2023taskarithmetic}
-Gabriel Ilharco, Marco~Tulio Ribeiro, Mitchell Wortsman, Suchin Gururangan,
-  Ludwig Schmidt, Hannaneh Hajishirzi, and Ali Farhadi.
+Ilharco, G., Ribeiro, M.~T., Wortsman, M., Gururangan, S., Schmidt, L.,
+  Hajishirzi, H., and Farhadi, A.
 \newblock {Editing Models with Task Arithmetic}.
 \newblock \emph{arXiv preprint arXiv:2212.04089}, 2023.
 \newblock URL \url{https://arxiv.org/abs/2212.04089}.
 
 \bibitem[Liu et~al.(2023)Liu, Xia, Wang, and Zhang]{liu2023evalplus}
-Jiawei Liu, Chunqiu~Steven Xia, Yuyao Wang, and Lingming Zhang.
+Liu, J., Xia, C.~S., Wang, Y., and Zhang, L.
 \newblock {Is Your Code Generated by ChatGPT Really Correct? Rigorous
   Evaluation of Large Language Models for Code Generation}.
 \newblock \emph{arXiv preprint arXiv:2305.01210}, 2023.
 \newblock URL \url{https://arxiv.org/abs/2305.01210}.
 
 \bibitem[Liu(2026)]{liu2026nofreelunch}
-Yinuo Liu.
+Liu, Y.
 \newblock {There Is No Free Lunch in RLVR: Every pass@1 Gain Has a pass@k
   Price}.
 \newblock \emph{arXiv preprint arXiv:2610.39295}, 2026.
@@ -131,7 +131,7 @@ Yinuo Liu.
 
 \bibitem[Mukherjee et~al.(2025)Mukherjee, Yuan, Hakkani-Tur, and
   Peng]{mukherjee2025subnetworks}
-Sagnik Mukherjee, Lifan Yuan, Dilek Hakkani-Tur, and Hao Peng.
+Mukherjee, S., Yuan, L., Hakkani-Tur, D., and Peng, H.
 \newblock {Reinforcement Learning Finetunes Small Subnetworks in Large Language
   Models}.
 \newblock \emph{arXiv preprint arXiv:2505.11711}, 2025.
@@ -139,26 +139,26 @@ Sagnik Mukherjee, Lifan Yuan, Dilek Hakkani-Tur, and Hao Peng.
 
 \bibitem[Olmo et~al.(2026)Olmo, Ettinger, Bertsch, Kuehl, Graham,
   et~al.]{olmo2026olmo3}
-Team Olmo, Allyson Ettinger, Amanda Bertsch, Bailey Kuehl, David Graham, et~al.
+Olmo, T., Ettinger, A., Bertsch, A., Kuehl, B., Graham, D., et~al.
 \newblock {Olmo 3}.
 \newblock \emph{arXiv preprint arXiv:2512.13961}, 2026.
 \newblock URL \url{https://arxiv.org/abs/2512.13961}.
 
 \bibitem[Qwen et~al.(2025)Qwen, Yang, Yang, Zhang, Hui, et~al.]{qwen2024qwen25}
-Qwen, An~Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, et~al.
+Qwen, Yang, A., Yang, B., Zhang, B., Hui, B., et~al.
 \newblock {Qwen2.5 Technical Report}.
 \newblock \emph{arXiv preprint arXiv:2412.15115}, 2025.
 \newblock URL \url{https://arxiv.org/abs/2412.15115}.
 
-\bibitem[Roy and Vetterli(2007)]{roy2007effective}
-Olivier Roy and Martin Vetterli.
+\bibitem[Roy \& Vetterli(2007)Roy and Vetterli]{roy2007effective}
+Roy, O. and Vetterli, M.
 \newblock {The Effective Rank: A Measure of Effective Dimensionality}.
 \newblock In \emph{Proceedings of the 15th European Signal Processing
-  Conference (EUSIPCO)}, pages 606--610, 2007.
+  Conference (EUSIPCO)}, pp.\  606--610, 2007.
 
 \bibitem[Shao et~al.(2024)Shao, Wang, Zhu, Xu, Song,
   et~al.]{shao2024deepseekmath}
-Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, et~al.
+Shao, Z., Wang, P., Zhu, Q., Xu, R., Song, J., et~al.
 \newblock {DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open
   Language Models}.
 \newblock \emph{arXiv preprint arXiv:2402.03300}, 2024.
@@ -166,36 +166,35 @@ Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, et~al.
 
 \bibitem[Shen et~al.(2026)Shen, Li, Yin, Leong, Wang, Chen, Han, Lee, and
   Fung]{shen2026geometry}
-Zhennan Shen, Yanshu Li, Qingyu Yin, Chak~Tou Leong, Zhilin Wang, Yanxu Chen,
-  Rongduo Han, Sunbowen Lee, and Yi~R. Fung.
+Shen, Z., Li, Y., Yin, Q., Leong, C.~T., Wang, Z., Chen, Y., Han, R., Lee, S.,
+  and Fung, Y.~R.
 \newblock {On the Geometry of On-Policy Distillation}.
 \newblock \emph{arXiv preprint arXiv:2606.07082}, 2026.
 \newblock URL \url{https://arxiv.org/abs/2606.07082}.
 
 \bibitem[Shenfeld et~al.(2025)Shenfeld, Pari, and
   Agrawal]{shenfeld2025rlsrazor}
-Idan Shenfeld, Jyothish Pari, and Pulkit Agrawal.
+Shenfeld, I., Pari, J., and Agrawal, P.
 \newblock {RL's Razor: Why Online Reinforcement Learning Forgets Less}.
 \newblock \emph{arXiv preprint arXiv:2509.04259}, 2025.
 \newblock URL \url{https://arxiv.org/abs/2509.04259}.
 
 \bibitem[Sikora(2026)]{sikora2026separating}
-Tomas Sikora.
+Sikora, T.
 \newblock {Separating Base-Model and RL Contributions to Math Reasoning Gains}.
 \newblock \emph{arXiv preprint arXiv:2612.00364}, 2026.
 \newblock URL \url{https://arxiv.org/abs/2612.00364}.
 
 \bibitem[Wang et~al.(2025)Wang, Yu, Gao, Zheng, Liu,
   et~al.]{wang2025beyond8020}
-Shenzhi Wang, Le~Yu, Chang Gao, Chujie Zheng, Shixuan Liu, et~al.
+Wang, S., Yu, L., Gao, C., Zheng, C., Liu, S., et~al.
 \newblock {Beyond the 80/20 Rule: High-Entropy Minority Tokens Drive Effective
   Reinforcement Learning for LLM Reasoning}.
 \newblock \emph{arXiv preprint arXiv:2506.01939}, 2025.
 \newblock URL \url{https://arxiv.org/abs/2506.01939}.
 
 \bibitem[Wei et~al.(2026)Wei, Zhu, Chen, Huang, Huang, and Meng]{wei2026relex}
-Zhepei Wei, Xinyu Zhu, Wei-Lin Chen, Chengsong Huang, Jiaxin Huang, and
-  Yu~Meng.
+Wei, Z., Zhu, X., Chen, W.-L., Huang, C., Huang, J., and Meng, Y.
 \newblock {You Only Need Minimal RLVR Training: Extrapolating LLMs via Rank-1
   Trajectories}.
 \newblock \emph{arXiv preprint arXiv:2605.21468}, 2026.
@@ -203,7 +202,7 @@ Zhepei Wei, Xinyu Zhu, Wei-Lin Chen, Chengsong Huang, Jiaxin Huang, and
 
 \bibitem[Wu et~al.(2026{\natexlab{a}})Wu, Fu, Yang, Yang, Li,
   et~al.]{wu2026rethinking}
-Rong Wu, Daocheng Fu, Yu~Yang, Xuemeng Yang, Siqi Li, et~al.
+Wu, R., Fu, D., Yang, Y., Yang, X., Li, S., et~al.
 \newblock {Rethinking Relative Policy Differences Transfer of On-Policy
   Distillation}.
 \newblock \emph{arXiv preprint arXiv:2610.13205}, 2026{\natexlab{a}}.
@@ -211,22 +210,21 @@ Rong Wu, Daocheng Fu, Yu~Yang, Xuemeng Yang, Siqi Li, et~al.
 
 \bibitem[Wu et~al.(2026{\natexlab{b}})Wu, Yang, Cai, Xu, Wang,
   et~al.]{wu2026consolidating}
-Siye Wu, Kai Yang, Yuchen Cai, Xin Xu, Peng-Yuan Wang, et~al.
+Wu, S., Yang, K., Cai, Y., Xu, X., Wang, P.-Y., et~al.
 \newblock {Consolidating RLVR Capabilities Across Domains: A Deep Dive into
   Fusion Paradigms}.
 \newblock \emph{arXiv preprint arXiv:2608.27409}, 2026{\natexlab{b}}.
 \newblock URL \url{https://arxiv.org/abs/2608.27409}.
 
 \bibitem[Yang et~al.(2025)Yang, Li, Yang, Zhang, Hui, et~al.]{qwen2025qwen3}
-An~Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, et~al.
+Yang, A., Li, A., Yang, B., Zhang, B., Hui, B., et~al.
 \newblock {Qwen3 Technical Report}.
 \newblock \emph{arXiv preprint arXiv:2505.09388}, 2025.
 \newblock URL \url{https://arxiv.org/abs/2505.09388}.
 
 \bibitem[Yue et~al.(2025)Yue, Chen, Lu, Zhao, Wang, Yue, Song, and
   Huang]{yue2025doesrl}
-Yang Yue, Zhiqi Chen, Rui Lu, Andrew Zhao, Zhaokai Wang, Yang Yue, Shiji Song,
-  and Gao Huang.
+Yue, Y., Chen, Z., Lu, R., Zhao, A., Wang, Z., Yue, Y., Song, S., and Huang, G.
 \newblock {Does Reinforcement Learning Really Incentivize Reasoning Capacity in
   LLMs Beyond the Base Model?}
 \newblock \emph{arXiv preprint arXiv:2504.13837}, 2025.
@@ -234,15 +232,14 @@ Yang Yue, Zhiqi Chen, Rui Lu, Andrew Zhao, Zhaokai Wang, Yang Yue, Shiji Song,
 
 \bibitem[Zeng et~al.(2025{\natexlab{a}})Zeng, Jiang, Wang, Nie, Chen, and
   Chen]{zeng2025acecoder}
-Huaye Zeng, Dongfu Jiang, Haozhe Wang, Ping Nie, Xiaotong Chen, and Wenhu Chen.
+Zeng, H., Jiang, D., Wang, H., Nie, P., Chen, X., and Chen, W.
 \newblock {ACECODER: Acing Coder RL via Automated Test-Case Synthesis}.
 \newblock \emph{arXiv preprint arXiv:2502.01718}, 2025{\natexlab{a}}.
 \newblock URL \url{https://arxiv.org/abs/2502.01718}.
 
 \bibitem[Zeng et~al.(2025{\natexlab{b}})Zeng, Huang, Liu, Liu, He, Ma, and
   He]{zeng2025simplerl}
-Weihao Zeng, Yuzhen Huang, Qian Liu, Wei Liu, Keqing He, Zejun Ma, and Junxian
-  He.
+Zeng, W., Huang, Y., Liu, Q., Liu, W., He, K., Ma, Z., and He, J.
 \newblock {SimpleRL-Zoo: Investigating and Taming Zero Reinforcement Learning
   for Open Base Models in the Wild}.
 \newblock \emph{arXiv preprint arXiv:2503.18892}, 2025{\natexlab{b}}.

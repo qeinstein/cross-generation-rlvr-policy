@@ -101,9 +101,9 @@ Existing literature explores **three distinct transport spaces**—**Weight / Ac
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Measures Generational Absorption ($\Delta_{\mathrm{Gen}}$ vs. Null)?** | No | No | No | No | **Yes** (`Qwen2.5→3`, `OLMo 3` 6-ckpt) |
 | **Benchmarks Zero-Migration RELEX?** | No | No | No | No | **Yes** (`0.6B`, `1.7B`, `4B`, Math & Code) |
-| **Offline Rank-1 Compilation (~100s, Zero Verifier)?** | No (strictly online) | No | No (online steering) | Theory only | **Yes** (`r=1`, static prefixes, 0 verifiers) |
-| **Cross-Generation Multi-Domain Policy Algebra?** | No | Same-base $\theta_0$ only | Single-model only | No | **Yes** (Math + Code from distinct legacy teachers) |
-| **Eliminates Large-$k$ `Pass@64` Crossover?** | Unverified | Unverified | Unverified | Proves crossover for global tilts | **Yes** (fork-localized $\Delta_{\mathrm{AF}}$ + routine anchor) |
+| **Offline Rank-1 Compilation (28–135 s fit, Zero Verifier)?** | No (strictly online) | No | No (online steering) | Theory only | **Yes** (`r=1`, static prefixes, 0 verifiers) |
+| **Cross-Generation Multi-Domain Policy Algebra?** | No | Same-base $\theta_0$ only | Single-model only | No | **Partial** (Math + Code adapters from distinct legacy teachers composed on `Qwen3-1.7B-Base` in `capstone_probe_a_policy_algebra.json`; not part of the paper) |
+| **Eliminates Large-$k$ `Pass@64` Crossover?** | Unverified | Unverified | Unverified | Proves crossover for global tilts | **Not observed in tested fork runs** (fork `Pass@64` ≥ Base at `0.6B`, `1.7B`, `4B` and Code; all-token `4B` drops `-5.0 pp`) |
 
 ---
 
@@ -114,7 +114,9 @@ Every 2026 policy-shift method (`Direct-OPD`, `W2S-OPD`, `OPRD`, `Waypoint-OPD`)
 When upgrading **across base-model generations** (`Qwen2.5` $\to$ `Qwen2.5-Math` / `Qwen3`), generational pretraining shifts $\Delta_{\text{Gen}} = \log \pi_{M_2^{\text{base}}} - \log \pi_{M_1^{\text{base}}}$ overlap with $M_1$'s RLVR shift $\Delta_{\text{RL}} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$:
 * **Endpoint OPD** (`GKD`, `Sequential OPD`$\to$`RL`) erases pretraining progress wherever $\Delta_{\text{Gen}} > \Delta_{\text{RL}}$.
 * **Blind Policy-Shift OPD** (`Direct-OPD`, `W2S-OPD`) **double-counts** pretraining progress wherever $\mathrm{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}} > 0$, over-sharpening logits and accelerating entropy collapse.
-* **Residual Policy-Shift Migration (`Res-OPD`)** resolves both in a parameter-free, zero-extra-FLOP three-reference update by subtracting out the already-absorbed generational component.
+* **Residual Policy-Shift Migration (`Res-OPD`)** was proposed to resolve both in a parameter-free, zero-extra-FLOP three-reference update by subtracting out the already-absorbed generational component.
+
+*Outcome:* online `Res-OPD` did not beat `Direct-OPD` (`57.6%` vs `59.5%` MATH-500 at `1.7B`) and lost `10.0 pp` of AMC23 `Pass@64`. The paper instead localizes the residual shift to high-entropy decision forks and compiles it offline (see `PAPER.md`).
 
 ---
 

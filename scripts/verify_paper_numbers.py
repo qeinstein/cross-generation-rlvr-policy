@@ -1,24 +1,36 @@
 #!/usr/bin/env python3
 """
 Programmatic verification of every numeric table and key inline claim in PAPER.md
-against raw JSON artifacts in results/evals/*.json, results/step0_report.json, and results/all_results.json.
+and paper/main.tex against the raw JSON artifacts in results/ (the only ground truth).
 
-Also enforces Paper 1 scientific guardrails:
-  - Zero mentions of Swing 1 / Probe A (policy algebra) in PAPER.md
-  - Zero mentions of tautological Cumul. RL (r=0.90-0.93) in PAPER.md
-  - Every checked percentage within <= 0.1 pp (0.001) of raw JSON ground truth
+Rules:
+  - A reported number matches only if it equals the exact half-up rounding of the
+    JSON value at the number of decimals it is printed with (no tolerance window).
+  - Every data row of every table in paper/main.tex is compared cell by cell with
+    the row computed by scripts/paper_tables.py from the JSONs.
+  - Key prose values in paper/main.tex are checked as exact display strings.
+  - Guardrails: no Probe A / policy algebra, no Cumul. RL, no roll p, no Theorem 2,
+    no repository paths, backticks, raw Unicode, or the word "preprint" in the paper
+    text, and (default, double-blind build) no author-identifying strings.
+
+Usage:
+  python3 scripts/verify_paper_numbers.py              # anonymous ICML build
+  python3 scripts/verify_paper_numbers.py --preprint   # non-anonymous [preprint] build
 """
 
 import json
 import re
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# --arxiv: non-anonymous preprint build. Skips only the double-blind author-name
-# checks (author tokens + anonymized pdfinfo); every numeric and scientific
-# guardrail check still runs.
-ARXIV = "--arxiv" in sys.argv[1:]
+sys.path.insert(0, str(ROOT / "scripts"))
+import paper_tables as PT  # noqa: E402
+
+# --preprint: non-anonymous build. Skips only the double-blind author-name checks
+# (author tokens + anonymized pdfinfo); every numeric and guardrail check still runs.
+ARXIV = bool({"--preprint", "--arxiv"} & set(sys.argv[1:]))
 AUTHOR_TOKENS = {"Toheeb", "Ogunade", "NoxQuantum"}
 PAPER = (ROOT / "PAPER.md").read_text()
 
@@ -32,8 +44,18 @@ errors = []
 checked = 0
 
 
+def display_match(num: str, target) -> bool:
+    """True iff `num` (as printed) equals the half-up rounding of `target` at num's precision."""
+    nd = len(num.split(".")[1]) if "." in num else 0
+    t = Decimal(repr(target)) if isinstance(target, float) else Decimal(target)
+    q = t.quantize(Decimal(1).scaleb(-nd), rounding=ROUND_HALF_UP)
+    return Decimal(num) == q or (q == 0 and Decimal(num) == 0)
+
+
 def check_in_paper(label: str, expected_val: float, fmt: str = "pct", tol: float = 0.11, context_pattern: str | None = None):
-    """Verify that expected_val appears in PAPER.md (optionally on a line matching context_pattern) within tol."""
+    """Verify expected_val appears in PAPER.md (optionally on a line matching context_pattern),
+    printed with exact half-up rounding at its displayed precision (`tol` is kept only for
+    call-site compatibility; integers must match exactly)."""
     global checked
     checked += 1
     lines = PAPER.splitlines()
@@ -46,24 +68,25 @@ def check_in_paper(label: str, expected_val: float, fmt: str = "pct", tol: float
     else:
         text_scope = PAPER
 
+    text_scope = text_scope.replace("−", "-")
     if fmt == "pct":
-        target = expected_val * 100.0
-        nums = [float(m) for m in re.findall(r"([+-]?\d+\.\d+)\s*(?:%|pp)", text_scope)]
+        target = Decimal(repr(expected_val)) * 100
+        nums = re.findall(r"([+-]?\d+\.\d+)\s*(?:%|pp)", text_scope)
     elif fmt == "pp":
-        target = expected_val * 100.0
-        nums = [float(m) for m in re.findall(r"([+-]?\d+\.\d+)\s*pp", text_scope)]
+        target = Decimal(repr(expected_val)) * 100
+        nums = re.findall(r"([+-]?\d+\.\d+)\s*pp", text_scope)
     elif fmt == "float":
-        target = expected_val
-        nums = [float(m) for m in re.findall(r"(?<![A-Za-z0-9.])([+-]?\d+\.\d+)(?![A-Za-z0-9%])", text_scope)]
+        target = Decimal(repr(expected_val))
+        nums = re.findall(r"(?<![A-Za-z0-9.])([+-]?\d+\.\d+)(?![A-Za-z0-9%])", text_scope)
     elif fmt == "int":
-        target = float(expected_val)
-        nums = [float(m.replace(",", "")) for m in re.findall(r"\b(\d[\d,]*)\b", text_scope)]
+        target = Decimal(int(expected_val))
+        nums = [m.replace(",", "") for m in re.findall(r"\b(\d[\d,]*)\b", text_scope)]
     else:
         raise ValueError(fmt)
 
-    if any(abs(n - target) <= tol for n in nums):
+    if any(display_match(n.lstrip("+"), target) or display_match(n, target) for n in nums):
         return
-    errors.append(f"[MISMATCH] {label}: expected {target:.3f} ({fmt}, tol={tol}) not matched in scope. Found: {nums[:12]}")
+    errors.append(f"[MISMATCH] {label}: expected {target:.4f} ({fmt}) at displayed precision, not found in scope. Found: {nums[:12]}")
 
 
 def main():
@@ -250,14 +273,18 @@ def main():
     # 9. Stage U3: Multi-Seed Robustness (Table 8)
     u3a = J("results/evals/upgrade3a_multiseed_06b_code.json")["summary_3seed"]
     u3b = J("results/evals/upgrade3b_multiseed_4b.json")["summary_3seed"]
-    check_in_paper("U3 0.6B AllTok M500 mean", u3a["math_06b"]["r1_7b_to_06b_alltok_direct_opd_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"0\.6B` Math:.*alltok")
-    check_in_paper("U3 0.6B Fork2R M500 mean", u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"0\.6B` Math:.*fork_2round")
-    check_in_paper("U3 0.6B Fork2R GSM mean", u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["gsm8k_avg4"]["mean"], "pct", context_pattern=r"0\.6B` Math:.*fork_2round")
-    check_in_paper("U3 4B AllTok M500 mean", u3b["r1_14b_to_4b_alltok_direct_opd_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"4B` Math:.*alltok")
-    check_in_paper("U3 4B Fork2R M500 mean", u3b["r1_14b_to_4b_fork_2round_moving_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"4B` Math:.*fork_2round")
-    check_in_paper("U3 4B Fork2R Hard mean", u3b["r1_14b_to_4b_fork_2round_moving_a1.0"]["hard_L4_5_avg8"]["mean"], "pct", context_pattern=r"4B` Math:.*fork_2round")
-    check_in_paper("U3 Code AllTok HE+ mean", u3a["code_17b"]["r1_code_alltok_direct_opd_a1.0"]["humaneval_plus_avg8"]["mean"], "pct", context_pattern=r"1\.7B` Code:.*alltok")
-    check_in_paper("U3 Code Fork2R MBPP+ mean", u3a["code_17b"]["r1_code_fork_2round_moving_a1.0"]["mbpp_plus_avg8"]["mean"], "pct", context_pattern=r"1\.7B` Code:.*fork_2round")
+
+    def seed_mean(d):  # mean of the raw per-seed values (the JSON "mean" field is pre-rounded)
+        v = [x for x in d["seeds"].values() if x is not None]
+        return sum(v) / len(v)
+    check_in_paper("U3 0.6B AllTok M500 mean", seed_mean(u3a["math_06b"]["r1_7b_to_06b_alltok_direct_opd_a1.0"]["math500_avg8"]), "pct", context_pattern=r"0\.6B` Math:.*alltok")
+    check_in_paper("U3 0.6B Fork2R M500 mean", seed_mean(u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["math500_avg8"]), "pct", context_pattern=r"0\.6B` Math:.*fork_2round")
+    check_in_paper("U3 0.6B Fork2R GSM mean", seed_mean(u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["gsm8k_avg4"]), "pct", context_pattern=r"0\.6B` Math:.*fork_2round")
+    check_in_paper("U3 4B AllTok M500 mean", seed_mean(u3b["r1_14b_to_4b_alltok_direct_opd_a1.0"]["math500_avg8"]), "pct", context_pattern=r"4B` Math:.*alltok")
+    check_in_paper("U3 4B Fork2R M500 mean", seed_mean(u3b["r1_14b_to_4b_fork_2round_moving_a1.0"]["math500_avg8"]), "pct", context_pattern=r"4B` Math:.*fork_2round")
+    check_in_paper("U3 4B Fork2R Hard mean", seed_mean(u3b["r1_14b_to_4b_fork_2round_moving_a1.0"]["hard_L4_5_avg8"]), "pct", context_pattern=r"4B` Math:.*fork_2round")
+    check_in_paper("U3 Code AllTok HE+ mean", seed_mean(u3a["code_17b"]["r1_code_alltok_direct_opd_a1.0"]["humaneval_plus_avg8"]), "pct", context_pattern=r"1\.7B` Code:.*alltok")
+    check_in_paper("U3 Code Fork2R MBPP+ mean", seed_mean(u3a["code_17b"]["r1_code_fork_2round_moving_a1.0"]["mbpp_plus_avg8"]), "pct", context_pattern=r"1\.7B` Code:.*fork_2round")
 
     # 10. Stage U1: Statistical Significance CIs & p-values (including pooled s123+s456)
     u1 = J("results/evals/upgrade1_statistical_significance.json")
@@ -274,85 +301,138 @@ def main():
     check_in_paper("U1 Pooled 0.6B Fork vs RELEX GSM diff", pooled["0.6B_pooled_s123_s456_fork2r_vs_relex_gsm8k_avg4"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled Multi-Seed Paired")
     check_in_paper("U1 U3a s123 Code AllTok vs Fork HE diff", pooled["Code_s123_alltok_vs_fork2r_he_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled Multi-Seed Paired")
 
-    # 11. Verify paper/main.tex numbers + strict double-blind leak scanner on paper/main.tex & paper/main.pdf
+    # 11. paper/main.tex: every table row cell-by-cell, key prose values, guardrails, leaks
     tex_path = ROOT / "paper" / "main.tex"
     pdf_path = ROOT / "paper" / "main.pdf"
     if tex_path.exists():
         import subprocess
-        tex = tex_path.read_text()
+        raw_tex = tex_path.read_text()
+        # comments never reach the PDF; strip them for content checks
+        tex = "\n".join(re.sub(r"(?<!\\)%.*", "", ln) for ln in raw_tex.splitlines())
         pdf_txt = subprocess.check_output(["pdftotext", str(pdf_path), "-"]).decode() if pdf_path.exists() else ""
 
-        def check_in_tex(label: str, expected_val: float, fmt: str = "pct", tol: float = 0.11, context_pattern: str | None = None):
-            global checked
+        TOK = re.compile(r"---|[+-]?\d+(?:\.\d+)?")
+
+        def row_tokens(row: str) -> list[str]:
+            cells = row.split("&")[1:]  # drop the method-name column
+            body = "&".join(cells)
+            body = re.sub(r"\\(?:mathbf|textbf|emph|mathrm)\{", "{", body).replace("{,}", "").replace("\\,", " ")
+            return [t.replace(",", "") for t in TOK.findall(body.replace(",", ""))]
+
+        def data_rows(block: str) -> list[str]:
+            rows = []
+            for r in block.split("\\\\"):
+                r = r.strip()
+                r = re.sub(r"^\\(?:midrule|toprule|bottomrule)\s*", "", r)
+                if not r or "&" not in r or "\\multicolumn" in r or r.startswith("&"):
+                    continue
+                r = re.sub(r"^\\(?:midrule|toprule|bottomrule)\s*", "", r)
+                rows.append(r)
+            return rows
+
+        def tex_table_rows(label: str) -> list[str]:
+            i = tex.index(r"\label{%s}" % label)
+            b = tex.index(r"\midrule", i)
+            e = tex.index(r"\bottomrule", i)
+            return data_rows(tex[b + len(r"\midrule"):e])
+
+        table_map = {"tab:step0": "tabstep0", "tab:olmo3": "tabolmo", "tab:17b": "tab17b", "tab:06b": "tab06b",
+                     "tab:4b": "tab4b", "tab:code": "tabcode", "tab:anatomy": "tabanat", "tab:u2": "tabu2",
+                     "tab:u3": "tabu3", "tab:u1": "tabu1"}
+        for label, key in table_map.items():
+            exp_rows = data_rows(PT.out[key])
+            try:
+                got_rows = tex_table_rows(label)
+            except ValueError:
+                errors.append(f"[TEX MISSING TABLE] {label} not found in paper/main.tex")
+                continue
             checked += 1
-            lines = tex.splitlines()
-            if context_pattern:
-                cand = [ln for ln in lines if re.search(context_pattern, ln)]
-                if not cand:
-                    errors.append(f"[TEX MISSING CONTEXT] {label}: pattern '{context_pattern}' not found in paper/main.tex")
-                    return
-                scope = "\n".join(cand)
-            else:
-                scope = tex
-            # Normalize LaTeX numeric markup like \,pp, \%, \mathbf{...}
-            clean = scope.replace(r"\%", "%").replace(r"\,pp", " pp").replace(r"\mathbf{", "").replace("}", "")
-            if fmt == "pct":
-                target = expected_val * 100.0
-                nums = [float(m) for m in re.findall(r"([+-]?\d+\.\d+)\s*(?:%|pp|/|\$)", clean)]
-            elif fmt == "pp":
-                target = expected_val * 100.0
-                nums = [float(m) for m in re.findall(r"([+-]?\d+\.\d+)", clean)]
-            elif fmt == "float":
-                target = expected_val
-                nums = [float(m) for m in re.findall(r"(?<![A-Za-z0-9.])([+-]?\d+\.\d+)(?![A-Za-z0-9%])", clean)]
-            else:
-                raise ValueError(fmt)
-            if any(abs(n - target) <= tol for n in nums):
-                return
-            errors.append(f"[TEX MISMATCH] {label}: expected {target:.3f} ({fmt}, tol={tol}) not found. Found: {nums[:12]}")
+            if len(exp_rows) != len(got_rows):
+                errors.append(f"[TEX TABLE SHAPE] {label}: expected {len(exp_rows)} data rows, found {len(got_rows)}")
+                continue
+            for n, (er, gr) in enumerate(zip(exp_rows, got_rows), 1):
+                checked += 1
+                et, gt = row_tokens(er), row_tokens(gr)
+                if et != gt:
+                    errors.append(f"[TEX CELL MISMATCH] {label} row {n}: expected {et}, found {gt}\n      tex: {gr[:110]}")
 
-        # Key headline numbers in paper/main.tex across all tables & pooled U1
-        check_in_tex("TEX Step0 1.5B->1.7B fork_exc", s0_15b["overlap_vs_sharpening_null"]["m2_cross_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"Qwen2\.5-1\.5B.*Qwen3-1\.7B")
-        check_in_tex("TEX Step0 14B->4B fork_exc", s0_4b["overlap_vs_sharpening_null"]["m2_on_m2_rollouts"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"Qwen2\.5-14B.*Qwen3-4B")
-        check_in_tex("TEX OLMo3 S2-47.7k Math H", pb["olmo3_math"]["trajectory_from_s1_300k"]["stage2_end"]["mean_entropy"], "float", tol=0.002, context_pattern=r"S2-step47\.7k")
-        check_in_tex("TEX OLMo3 S2-47.7k Math exc", pb["olmo3_math"]["trajectory_from_s1_300k"]["stage2_end"]["vs_pure_rl"]["forks_top20pct"]["excess_absorption_over_null"], "pp", context_pattern=r"S2-step47\.7k")
-        check_in_tex("TEX 1.7B Fork a1.5 MATH500", wb["r1_fork_compiler_a1.5"]["eval"]["math500"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork.*\\alpha=1\.5.*102\.4")
-        check_in_tex("TEX 0.6B Fork 2R Mov MATH500", j3b["r1_7b_to_06b_fork_2round_moving_a1.0"]["eval"]["math500"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*105\.8")
-        check_in_tex("TEX 0.6B Fork 2R Mov GSM8K", j3b["r1_7b_to_06b_fork_2round_moving_a1.0"]["eval"]["gsm8k"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*105\.8")
-        check_in_tex("TEX 4B Fork 2R Mov MATH500", p5a_off["r1_14b_to_4b_fork_2round_moving_a1.0"]["eval"]["math500"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*59\.1")
-        check_in_tex("TEX 4B Fork 2R Mov Hard", p5a_off["r1_14b_to_4b_fork_2round_moving_a1.0"]["eval"]["math500"]["hard_L4_5_avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Moving.*59\.1")
-        check_in_tex("TEX 4B Fork a1.0 AIME Pass@8", p5a_off["r1_14b_to_4b_fork_compiler_a1.0"]["eval"]["aime_25_26"]["pass_at_k"], "pct", context_pattern=r"Offline R1 Fork.*\\alpha=1\.0.*87\.5")
-        check_in_tex("TEX Code AllTok HE+ avg@8", p6["offline"]["r1_code_alltok_direct_opd_a1.0"]["eval"]["humaneval_plus"]["avg_at_k"], "pct", context_pattern=r"Offline R1 AllTok.*36\.8")
-        check_in_tex("TEX Code Fork 2R Mov HE+ avg@8", p6["offline"]["r1_code_fork_2round_moving_a1.0"]["eval"]["humaneval_plus"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Fork 2R Mov.*36\.7")
-        check_in_tex("TEX U2 Fork a1.0 HE+ Pass@8", u2["variants"]["r1_code_inst_fork_compiler_a1.0"]["eval"]["humaneval_plus"]["pass_at_k"], "pct", context_pattern=r"Offline R1 Code Fork.*63\.4")
-        check_in_tex("TEX U2 Fork 2R MBPP+ avg@8", u2["variants"]["r1_code_inst_fork_2round_moving_a1.0"]["eval"]["mbpp_plus"]["avg_at_k"], "pct", context_pattern=r"Offline R1 Code Fork 2R Moving.*49\.4")
-        check_in_tex("TEX U3 0.6B Fork 2R M500 mean", u3a["math_06b"]["r1_7b_to_06b_fork_2round_moving_a1.0"]["math500_avg8"]["mean"], "pct", context_pattern=r"0\.6\\mathrm\{B\}\$ Math: Fork 2R Moving")
-        check_in_tex("TEX U1 Pooled 0.6B M500 vs Base", pooled["0.6B_pooled_s123_s456_fork2r_vs_base_math500_avg8"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled.*MATH-500: Fork 2R vs")
-        check_in_tex("TEX U1 Pooled 0.6B GSM vs RELEX", pooled["0.6B_pooled_s123_s456_fork2r_vs_relex_gsm8k_avg4"]["diff_a_minus_b"], "pp", context_pattern=r"Pooled.*GSM8K: Fork 2R vs.*RELEX")
+        # In-context row check: Table 3, 25% Scratch GRPO (step_20) MATH-500 avg@8 / Pass@8
+        checked += 1
+        e17 = PT.E["ckpt:qwen3_scratch_grpo_s42/step_20"]
+        want = f"${PT.P(e17['math500_avg8'])} / {PT.P(e17['math500_pass8'])}$"
+        row = [r for r in tex_table_rows("tab:17b") if r.startswith(r"25\% Scratch GRPO")]
+        if len(row) != 1 or want not in row[0]:
+            errors.append(f"[TEX MISMATCH] Table 3 25% GRPO step_20 row must contain {want}; found {row}")
 
-        # Strict Double-Blind & Scientific Guardrail Leak Scanner on BOTH paper/main.tex AND pdftotext(paper/main.pdf)
+        # Key prose values (exact display strings computed from the JSONs)
+        F = PT.FACTS
+        prose = [
+            ("end-to-end", f"${F['e2e_total']}$\\,s"), ("e2e gen", f"${F['e2e_gen']}$\\,s"), ("e2e cache", f"${F['e2e_cache']}$\\,s"),
+            ("e2e fit", f"${F['e2e_fit']}$\\,s fit"), ("e2e minutes", f"${F['e2e_min']}$\\,min"),
+            ("speedup e2e", f"${F['speedup_e2e']}\\times$ faster end-to-end"), ("speedup fit", f"${F['speedup_fit']}\\times$ faster by fit"),
+            ("fit range", f"${F['fit_range']}$\\,s"), ("eff rank KD", f"${F['erank_kd']}$ ("), ("eff rank range", f"${F['erank_range']}$"),
+            ("top1 KD", f"${F['top1_kd']}\\%$ top-1"), ("top1 range", f"${F['top1_range']}\\%$ top-1"), ("top4 range", f"${F['top4_range']}\\%$ top-4"),
+            ("fork norm share", f"${F['fork_norm_share']}\\%$ of the"), ("fork norm ratio", f"${F['fork_norm_ratio']}$"),
+            ("rand20 share", f"${F['rand20_share']}\\%$ (${F['rand20_ratio']}$, effective rank ${F['rand20_erank']}$)"),
+            ("diversity", f"$1-$self-BLEU ${F['div_fork']}$, ${F['div_fork_fail']}$ distinct failed answers) than AllTok (${F['div_alltok']}$, ${F['div_alltok_fail']}$) and Online Direct-OPD (${F['div_opd']}$, ${F['div_opd_fail']}$)"),
+            ("forgetting MMLU", f"MMLU non-math (${F['mmlu_range']}\\%$ vs.\\ ${F['mmlu_base']}\\%$ Base)"),
+            ("forgetting ARC", f"ARC-Challenge (${F['arc_range']}\\%$ vs.\\ ${F['arc_base']}\\%$)"),
+            ("teacher |dRL|", f"(${F['drl_7b']}$ vs.\\ ${F['drl_15b']}$)"),
+            ("gamma 1.5B", f"$\\gamma_{{\\mathrm{{CSH}}}}={F['gamma_15b']}\\%$"), ("gamma 7B", f"$\\gamma_{{\\mathrm{{CSH}}}}={F['gamma_7b']}\\%$"),
+            ("gamma 0.6B", f"$\\gamma_{{\\mathrm{{CSH}}}}={F['gamma_06b']}\\%$"), ("gamma 4B", f"$\\gamma_{{\\mathrm{{CSH}}}} = {F['gamma_4b']}\\%$"),
+            ("gamma 4B Hard", f"Hard L4--5 ${F['gamma_4b_hard']}\\%$"), ("gamma code", f"$\\gamma_{{\\mathrm{{CSH}}}}={F['gamma_code']}\\%$"),
+            ("4B Pass@32", f"$\\mathrm{{Pass@32}}$ (${F['p32_fork_4b']}\\%$ vs.\\ ${F['p32_relex_4b']}\\%$)"),
+            ("U3 std range", f"${F['u3_std_range']}$\\,pp"), ("U2 p range", f"$p_{{\\mathrm{{perm}}}}={F['u2_p_range']}$"),
+            ("vocab", f"${F['vocab']}$ shared"),
+        ]
+        for lbl, needle in prose:
+            checked += 1
+            if needle not in tex:
+                errors.append(f"[TEX PROSE MISMATCH] {lbl}: expected exact string {needle!r} in paper/main.tex")
+
+        # Guardrails + double-blind leak scanner on main.tex (comments stripped) and pdftotext(main.pdf)
+        # BibTeX renders arXiv venues as "arXiv preprint arXiv:..."; that is citation metadata, not paper text
+        paper_pdf = re.sub(r"arXiv\s+preprint", "arXiv", pdf_txt)
         leak_tokens = [
             "qeinstein", "Fluxx", "Toheeb", "Ogunade", "NoxQuantum",
-            "LITERATURE_REVIEW", "results/evals", "scripts/",
-            "roll p", "rollout-level", "Theorem 2",
+            "LITERATURE_REVIEW", "PAPER.md", "README", "results/", "scripts/", ".json", ".py", "github",
+            "roll p", "rollout-level", "Theorem 2", "Probe A",
             "capstone_probe_a", "Policy Algebra", "Cumul. RL", "0.902", "0.933",
         ]
         for tok in leak_tokens:
             if ARXIV and tok in AUTHOR_TOKENS:
                 continue
             checked += 1
-            if tok.lower() in tex.lower():
+            # ICML: author macros belong in the source; the style file hides them in the blind PDF
+            if tok not in AUTHOR_TOKENS and tok.lower() in tex.lower():
                 errors.append(f"[LEAK IN TEX] Forbidden string '{tok}' found in paper/main.tex!")
-            if pdf_txt and tok.lower() in pdf_txt.lower():
+            if pdf_txt and tok.lower() in paper_pdf.lower():
                 errors.append(f"[LEAK IN PDF] Forbidden string '{tok}' found in pdftotext(paper/main.pdf)!")
+        # "preprint" may only appear in BibTeX "arXiv preprint" venue strings
+        checked += 1
+        tex_body = re.sub(r"\\usepackage\[[^\]]*\]\{icml2027\}", "", tex)  # the package option is not paper text
+        if "preprint" in tex_body.lower() or (not ARXIV and "preprint" in paper_pdf.lower()):
+            errors.append("[GUARDRAIL] The word 'preprint' appears in the paper text (outside the bibliography)")
+        checked += 1
+        if "`" in tex:
+            errors.append("[GUARDRAIL] Backtick found in paper/main.tex")
+        checked += 1
+        bad = sorted({c for c in raw_tex if ord(c) > 127})
+        if bad:
+            errors.append(f"[GUARDRAIL] Raw non-ASCII characters in paper/main.tex: {bad}")
+        checked += 1
+        if "??" in pdf_txt:
+            errors.append("[GUARDRAIL] Unresolved reference '??' in paper/main.pdf")
 
-        # Check pdfinfo Author metadata is anonymized
         if pdf_path.exists():
+            checked += 1
+            if pdf_path.stat().st_size > 10 * 1024 * 1024:
+                errors.append(f"[PDF SIZE] paper/main.pdf is {pdf_path.stat().st_size} bytes (> 10 MB)")
             checked += 1
             info = subprocess.check_output(["pdfinfo", str(pdf_path)]).decode()
             if ARXIV:
-                if "Author:          Toheeb Ogunade" not in info:
-                    errors.append(f"[PDFINFO] Expected arXiv Author 'Toheeb Ogunade' in pdfinfo, got:\n{info}")
+                if "Toheeb Ogunade" not in info:
+                    errors.append(f"[PDFINFO] Expected Author 'Toheeb Ogunade' in pdfinfo for the [preprint] build, got:\n{info}")
             elif "Author:          Anonymous Authors" not in info:
                 errors.append(f"[PDFINFO LEAK] Expected anonymized Author in pdfinfo, got:\n{info}")
 
