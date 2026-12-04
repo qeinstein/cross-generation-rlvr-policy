@@ -267,7 +267,7 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
 
     trainable = [p for m in adapters.values() for p in (m.lora_A, m.lora_B)]
     opt = torch.optim.AdamW(trainable, lr=5e-5, weight_decay=0.0)
-    prompts_per_step, group_size, micro_bs = 16, 8, 2
+    prompts_per_step, group_size, micro_bs = 16, 8, 4
     pad_id = tok.pad_token_id
     idx = 0
 
@@ -278,7 +278,7 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
         flat_p = [x["prompt"] for x in batch for _ in range(group_size)]
         golds = [x["gold"] for x in batch for _ in range(group_size)]
 
-        # Fast merged bf16 rollout generation
+        # Fast merged bf16 rollout generation (batch=128 in single pass)
         cur_state = extract_lora_state(adapters)
         merge_lora_inplace(adapters, base_cpu, cur_state, 1.0, device)
         model.gradient_checkpointing_disable()
@@ -287,10 +287,10 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
         tok.padding_side = "left"
         p_ids_l, r_ids_l, r_txts = [], [], []
         with torch.no_grad():
-            for st in range(0, len(flat_p), 64):
-                enc = tok(flat_p[st : st + 64], return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
+            for st in range(0, len(flat_p), 128):
+                enc = tok(flat_p[st : st + 128], return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
                 in_len = enc["input_ids"].shape[1]
-                out = model.generate(**enc, max_new_tokens=640, do_sample=True, temperature=0.8, top_p=0.95, pad_token_id=pad_id, eos_token_id=tok.eos_token_id)
+                out = model.generate(**enc, max_new_tokens=512, do_sample=True, temperature=0.8, top_p=0.95, pad_token_id=pad_id, eos_token_id=tok.eos_token_id)
                 for bi in range(out.shape[0]):
                     p_ids = enc["input_ids"][bi][enc["attention_mask"][bi] == 1].tolist()
                     r_ids = out[bi, in_len:].tolist()
@@ -317,13 +317,14 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
             if grp.std() > 0:
                 nz += 1
 
-        if nz > 0:
+        active_idx = [i for i, a in enumerate(adv) if abs(a) > 1e-8]
+        if active_idx:
             opt.zero_grad(set_to_none=True)
-            n_seq = len(p_ids_l)
-            num_micros = math.ceil(n_seq / micro_bs)
-            for mb_st in range(0, n_seq, micro_bs):
-                mb_p, mb_r = p_ids_l[mb_st : mb_st + micro_bs], r_ids_l[mb_st : mb_st + micro_bs]
-                mb_adv = torch.tensor(adv[mb_st : mb_st + micro_bs], dtype=torch.float32, device=device)
+            n_total = len(p_ids_l)
+            for mb_st in range(0, len(active_idx), micro_bs):
+                sub = active_idx[mb_st : mb_st + micro_bs]
+                mb_p, mb_r = [p_ids_l[i] for i in sub], [r_ids_l[i] for i in sub]
+                mb_adv = torch.tensor([adv[i] for i in sub], dtype=torch.float32, device=device)
                 seqs = [p + r for p, r in zip(mb_p, mb_r)]
                 rs = [len(p) for p in mb_p]
                 ml = max(len(s) for s in seqs)
@@ -339,7 +340,6 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
                 tg = inp[:, 1:][rmsk]
                 if tg.numel() == 0:
                     continue
-                # Reference forward with scale=0.0 (zero extra VRAM!)
                 model.eval()
                 for m in adapters.values():
                     m.scale = 0.0
@@ -353,7 +353,7 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
                 lr_ref = (ref_lp - tok_lp).clamp(-10.0, 10.0)
                 kl_loss = (torch.exp(lr_ref) - lr_ref - 1.0).mean()
                 pg_loss = -(amap[rmsk] * tok_lp).mean()
-                ((pg_loss + 0.01 * kl_loss) / num_micros).backward()
+                ((pg_loss + 0.01 * kl_loss) * (len(sub) / n_total)).backward()
                 del lg_flat, tok_lp
             torch.nn.utils.clip_grad_norm_(trainable, 1.0)
             opt.step()

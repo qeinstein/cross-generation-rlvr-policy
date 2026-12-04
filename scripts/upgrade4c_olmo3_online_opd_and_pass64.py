@@ -362,13 +362,14 @@ def train_online_direct_opd(tok, train_items, s1_lora_state, opd_steps, grpo_ste
             if grp.std() > 0:
                 nz += 1
 
-        if nz > 0:
+        active_idx = [i for i, a in enumerate(adv) if abs(a) > 1e-8]
+        if active_idx:
             opt.zero_grad(set_to_none=True)
-            n_seq = len(p_ids_l)
-            num_micros = math.ceil(n_seq / micro_bs)
-            for mb_st in range(0, n_seq, micro_bs):
-                mb_p, mb_r = p_ids_l[mb_st : mb_st + micro_bs], r_ids_l[mb_st : mb_st + micro_bs]
-                mb_adv = torch.tensor(adv[mb_st : mb_st + micro_bs], dtype=torch.float32, device=device)
+            n_total = len(p_ids_l)
+            for mb_st in range(0, len(active_idx), 4):
+                sub = active_idx[mb_st : mb_st + 4]
+                mb_p, mb_r = [p_ids_l[i] for i in sub], [r_ids_l[i] for i in sub]
+                mb_adv = torch.tensor([adv[i] for i in sub], dtype=torch.float32, device=device)
                 seqs = [p + r for p, r in zip(mb_p, mb_r)]
                 rs = [len(p) for p in mb_p]
                 ml = max(len(s) for s in seqs)
@@ -397,7 +398,7 @@ def train_online_direct_opd(tok, train_items, s1_lora_state, opd_steps, grpo_ste
                 lr_ref = (ref_lp - tok_lp).clamp(-10.0, 10.0)
                 kl_loss = (torch.exp(lr_ref) - lr_ref - 1.0).mean()
                 pg_loss = -(amap[rmsk] * tok_lp).mean()
-                ((pg_loss + 0.01 * kl_loss) / num_micros).backward()
+                ((pg_loss + 0.01 * kl_loss) * (len(sub) / n_total)).backward()
                 del lg_flat, tok_lp
             torch.nn.utils.clip_grad_norm_(trainable, 1.0)
             opt.step()
