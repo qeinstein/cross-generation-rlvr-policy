@@ -24,6 +24,8 @@ Saves to Fluxx08/res-opd-artifacts/evals/upgrade4b_olmo3_relex.json.
 """
 
 import argparse
+import os
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 import gc
 import json
 import math
@@ -204,7 +206,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--hf-repo", default="Fluxx08/res-opd-artifacts")
     parser.add_argument("--grpo-steps", type=int, default=20)
-    parser.add_argument("--eval-batch-size", type=int, default=160)
+    parser.add_argument("--eval-batch-size", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -248,7 +250,7 @@ def main():
 
     trainable = [p for m in adapters.values() for p in (m.lora_A, m.lora_B)]
     opt = torch.optim.AdamW(trainable, lr=5e-5, weight_decay=0.0)
-    prompts_per_step, group_size, micro_bs = 16, 8, 4
+    prompts_per_step, group_size, micro_bs = 16, 8, 2
     st_15, st_20 = None, None
     idx = 0
 
@@ -268,8 +270,8 @@ def main():
         tok.padding_side = "left"
         p_ids_l, r_ids_l, r_txts = [], [], []
         with torch.no_grad():
-            for st in range(0, len(flat_p), 128):
-                enc = tok(flat_p[st : st + 128], return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
+            for st in range(0, len(flat_p), 64):
+                enc = tok(flat_p[st : st + 64], return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
                 in_len = enc["input_ids"].shape[1]
                 out = model.generate(**enc, max_new_tokens=512, do_sample=True, temperature=0.8, top_p=0.95, pad_token_id=pad_id, eos_token_id=tok.eos_token_id)
                 for bi in range(out.shape[0]):

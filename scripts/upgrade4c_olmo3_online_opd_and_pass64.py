@@ -26,6 +26,8 @@ Incremental upload + auto-resume to Fluxx08/res-opd-artifacts/evals/upgrade4c_ol
 """
 
 import argparse
+import os
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 import gc
 import json
 import math
@@ -366,8 +368,8 @@ def train_online_direct_opd(tok, train_items, s1_lora_state, opd_steps, grpo_ste
         if active_idx:
             opt.zero_grad(set_to_none=True)
             n_total = len(p_ids_l)
-            for mb_st in range(0, len(active_idx), 4):
-                sub = active_idx[mb_st : mb_st + 4]
+            for mb_st in range(0, len(active_idx), 2):
+                sub = active_idx[mb_st : mb_st + 2]
                 mb_p, mb_r = [p_ids_l[i] for i in sub], [r_ids_l[i] for i in sub]
                 mb_adv = torch.tensor([adv[i] for i in sub], dtype=torch.float32, device=device)
                 seqs = [p + r for p, r in zip(mb_p, mb_r)]
@@ -415,7 +417,7 @@ def train_online_direct_opd(tok, train_items, s1_lora_state, opd_steps, grpo_ste
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--hf-repo", default="Fluxx08/res-opd-artifacts")
-    parser.add_argument("--eval-batch-size", type=int, default=160)
+    parser.add_argument("--eval-batch-size", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 

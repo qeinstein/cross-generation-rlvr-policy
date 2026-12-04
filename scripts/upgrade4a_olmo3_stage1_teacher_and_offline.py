@@ -35,6 +35,8 @@ Saves to Fluxx08/res-opd-artifacts/evals/upgrade4a_olmo3_offline.json.
 """
 
 import argparse
+import os
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 import datetime
 import gc
 import json
@@ -267,7 +269,7 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
 
     trainable = [p for m in adapters.values() for p in (m.lora_A, m.lora_B)]
     opt = torch.optim.AdamW(trainable, lr=5e-5, weight_decay=0.0)
-    prompts_per_step, group_size, micro_bs = 16, 8, 4
+    prompts_per_step, group_size, micro_bs = 16, 8, 2
     pad_id = tok.pad_token_id
     idx = 0
 
@@ -278,7 +280,7 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
         flat_p = [x["prompt"] for x in batch for _ in range(group_size)]
         golds = [x["gold"] for x in batch for _ in range(group_size)]
 
-        # Fast merged bf16 rollout generation (batch=128 in single pass)
+        # Fast merged bf16 rollout generation (batch=64 for OLMo3 MHA KV cache)
         cur_state = extract_lora_state(adapters)
         merge_lora_inplace(adapters, base_cpu, cur_state, 1.0, device)
         model.gradient_checkpointing_disable()
@@ -287,8 +289,8 @@ def train_s1_rl_teacher(tok, grpo_items, steps: int, hf_repo: str, seed: int, de
         tok.padding_side = "left"
         p_ids_l, r_ids_l, r_txts = [], [], []
         with torch.no_grad():
-            for st in range(0, len(flat_p), 128):
-                enc = tok(flat_p[st : st + 128], return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
+            for st in range(0, len(flat_p), 64):
+                enc = tok(flat_p[st : st + 64], return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
                 in_len = enc["input_ids"].shape[1]
                 out = model.generate(**enc, max_new_tokens=512, do_sample=True, temperature=0.8, top_p=0.95, pad_token_id=pad_id, eos_token_id=tok.eos_token_id)
                 for bi in range(out.shape[0]):
@@ -520,7 +522,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--hf-repo", default="Fluxx08/res-opd-artifacts")
     parser.add_argument("--teacher-steps", type=int, default=40)
-    parser.add_argument("--eval-batch-size", type=int, default=160)
+    parser.add_argument("--eval-batch-size", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -594,7 +596,7 @@ def main():
         m_s2 = AutoModelForCausalLM.from_pretrained(BASE_REPO, revision=S2_REV, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True).to(device).eval()
         torch.manual_seed(args.seed); np.random.seed(args.seed)
         s2_cs = eval_math(m_s2, tok, p120, g120, None, 8, 640, args.eval_batch_size, device, False)
-        seqs0, rs0 = generate_prefixes(m_s2, tok, [p for p in p120 for _ in range(2)], 512, 96, device)
+        seqs0, rs0 = generate_prefixes(m_s2, tok, [p for p in p120 for _ in range(2)], 512, 64, device)
 
         def score_full(mod, temp_grid=None):
             lps, ents = [], []
@@ -716,7 +718,7 @@ def main():
         print("[3/4] Compiling Offline Rank-1 variants onto OLMo 3 Stage-2 (one 7B model in VRAM at a time)...", flush=True)
         restore_pristine_base(ad_r1, base_s2_cpu, device, 0.0)
         torch.manual_seed(args.seed); np.random.seed(args.seed)
-        seqs1, rs1 = generate_prefixes(m_s2, tok, cal_prompts[:256], 512, 96, device)
+        seqs1, rs1 = generate_prefixes(m_s2, tok, cal_prompts[:256], 512, 64, device)
         idx1, lp_m2_1, ent1 = cache_topk_and_gather(m_s2, seqs1, rs1, tok.pad_token_id, 32, 8, device)
         m_s2.to("cpu"); torch.cuda.empty_cache()
 
@@ -764,7 +766,7 @@ def main():
         if "r1_olmo3_fork_2round_moving_a1.0" not in report["variants"]:
             merge_lora_inplace(ad_r1, base_s2_cpu, st_fk, 1.0, device)
             torch.manual_seed(args.seed + 1000); np.random.seed(args.seed + 1000)
-            seqs2, rs2 = generate_prefixes(m_s2, tok, cal_prompts[256:512], 512, 96, device)
+            seqs2, rs2 = generate_prefixes(m_s2, tok, cal_prompts[256:512], 512, 64, device)
             s_all, r_all = seqs1 + seqs2, rs1 + rs2
             idx_all, lp_pi1_all, ent_pi1_all = cache_topk_and_gather(m_s2, s_all, r_all, tok.pad_token_id, 32, 8, device)
             restore_pristine_base(ad_r1, base_s2_cpu, device, 0.0)
