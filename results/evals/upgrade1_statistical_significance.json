@@ -1,0 +1,654 @@
+{
+  "eval_name": "upgrade1_statistical_significance",
+  "methodology": {
+    "paired_when_per_problem_present": "10,000-resample paired bootstrap 95% CI + 10,000-flip two-sided paired sign-permutation p-value + McNemar exact two-sided binomial p-value on binary Pass@k",
+    "unpaired_when_scalar_only": "Exact Wilson 95% CI + Newcombe-Wilson difference 95% CI + two-proportion two-sided z-test (zero synthetic per-problem arrays)"
+  },
+  "paired_comparisons": {
+    "1.7B_amc23_k64": {
+      "r1_fork_a1.5_vs_base_avg64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.21758,
+        "mean_b": 0.16133,
+        "diff_a_minus_b": 0.05625,
+        "bootstrap_95ci": [
+          0.02461,
+          0.09219
+        ],
+        "paired_permutation_p_two_sided": 0.0007
+      },
+      "r1_fork_a1.5_vs_base_pass64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.775,
+        "mean_b": 0.775,
+        "diff_a_minus_b": 0.0,
+        "bootstrap_95ci": [
+          -0.125,
+          0.125
+        ],
+        "paired_permutation_p_two_sided": 1.0,
+        "discordant_a1_b0": 3,
+        "discordant_a0_b1": 3,
+        "mcnemar_exact_p_two_sided": 1.0
+      },
+      "r1_fork_a1.5_vs_online_res_opd_pass64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.775,
+        "mean_b": 0.675,
+        "diff_a_minus_b": 0.1,
+        "bootstrap_95ci": [
+          0.0,
+          0.225
+        ],
+        "paired_permutation_p_two_sided": 0.214679,
+        "discordant_a1_b0": 5,
+        "discordant_a0_b1": 1,
+        "mcnemar_exact_p_two_sided": 0.21875
+      },
+      "r1_fork_a1.5_vs_online_direct_opd_avg64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.21758,
+        "mean_b": 0.21211,
+        "diff_a_minus_b": 0.00547,
+        "bootstrap_95ci": [
+          -0.01328,
+          0.025
+        ],
+        "paired_permutation_p_two_sided": 0.612739
+      },
+      "r1_fork_a1.5_vs_relex_avg64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.21758,
+        "mean_b": 0.24219,
+        "diff_a_minus_b": -0.02461,
+        "bootstrap_95ci": [
+          -0.04883,
+          -0.00195
+        ],
+        "paired_permutation_p_two_sided": 0.049895
+      },
+      "r1_7b_fork_2r_vs_r1_7b_alltok_hard_L4_5_pass32": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 60,
+        "mean_a": 0.68333,
+        "mean_b": 0.61667,
+        "diff_a_minus_b": 0.06667,
+        "bootstrap_95ci": [
+          -0.01667,
+          0.16667
+        ],
+        "paired_permutation_p_two_sided": 0.29657,
+        "discordant_a1_b0": 6,
+        "discordant_a0_b1": 2,
+        "mcnemar_exact_p_two_sided": 0.289062
+      }
+    },
+    "0.6B_amc23_k64_and_hard32": {
+      "r1_fork_2r_vs_base_amc23_avg64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.10469,
+        "mean_b": 0.06953,
+        "diff_a_minus_b": 0.03516,
+        "bootstrap_95ci": [
+          0.00859,
+          0.0668
+        ],
+        "paired_permutation_p_two_sided": 0.015598
+      },
+      "r1_fork_2r_vs_base_amc23_pass64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.7,
+        "mean_b": 0.625,
+        "diff_a_minus_b": 0.075,
+        "bootstrap_95ci": [
+          -0.025,
+          0.175
+        ],
+        "paired_permutation_p_two_sided": 0.377762,
+        "discordant_a1_b0": 4,
+        "discordant_a0_b1": 1,
+        "mcnemar_exact_p_two_sided": 0.375
+      },
+      "r1_fork_2r_vs_online_direct_opd_amc23_avg64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.10469,
+        "mean_b": 0.08359,
+        "diff_a_minus_b": 0.02109,
+        "bootstrap_95ci": [
+          0.00508,
+          0.03984
+        ],
+        "paired_permutation_p_two_sided": 0.024398
+      },
+      "r1_fork_2r_vs_online_direct_opd_amc23_pass64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.7,
+        "mean_b": 0.575,
+        "diff_a_minus_b": 0.125,
+        "bootstrap_95ci": [
+          -0.025,
+          0.275
+        ],
+        "paired_permutation_p_two_sided": 0.182282,
+        "discordant_a1_b0": 7,
+        "discordant_a0_b1": 2,
+        "mcnemar_exact_p_two_sided": 0.179687
+      },
+      "r1_fork_2r_vs_relex_amc23_pass64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.7,
+        "mean_b": 0.65,
+        "diff_a_minus_b": 0.05,
+        "bootstrap_95ci": [
+          0.0,
+          0.125
+        ],
+        "paired_permutation_p_two_sided": 0.49935,
+        "discordant_a1_b0": 2,
+        "discordant_a0_b1": 0,
+        "mcnemar_exact_p_two_sided": 0.5
+      },
+      "r1_alltok_vs_online_direct_opd_amc23_pass64": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 40,
+        "mean_a": 0.725,
+        "mean_b": 0.575,
+        "diff_a_minus_b": 0.15,
+        "bootstrap_95ci": [
+          0.0,
+          0.325
+        ],
+        "paired_permutation_p_two_sided": 0.149085,
+        "discordant_a1_b0": 9,
+        "discordant_a0_b1": 3,
+        "mcnemar_exact_p_two_sided": 0.145996
+      },
+      "r1_fork_2r_vs_base_hard32_avg": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 60,
+        "mean_a": 0.17344,
+        "mean_b": 0.13281,
+        "diff_a_minus_b": 0.04063,
+        "bootstrap_95ci": [
+          0.01979,
+          0.0625
+        ],
+        "paired_permutation_p_two_sided": 0.0006
+      },
+      "r1_fork_2r_vs_online_direct_opd_hard32_avg": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 60,
+        "mean_a": 0.17344,
+        "mean_b": 0.14479,
+        "diff_a_minus_b": 0.02865,
+        "bootstrap_95ci": [
+          0.00937,
+          0.04896
+        ],
+        "paired_permutation_p_two_sided": 0.008099
+      }
+    },
+    "0.6B_baselines_math500_gsm8k": {
+      "relex_vs_base_math500_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 150,
+        "mean_a": 0.39917,
+        "mean_b": 0.30917,
+        "diff_a_minus_b": 0.09,
+        "bootstrap_95ci": [
+          0.05667,
+          0.12333
+        ],
+        "paired_permutation_p_two_sided": 0.0001
+      },
+      "relex_vs_online_direct_opd_math500_avg8": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 150,
+        "mean_a": 0.39917,
+        "mean_b": 0.35333,
+        "diff_a_minus_b": 0.04583,
+        "bootstrap_95ci": [
+          0.02,
+          0.07167
+        ],
+        "paired_permutation_p_two_sided": 0.0009
+      },
+      "relex_vs_online_direct_opd_gsm8k_avg4": {
+        "test_type": "paired_bootstrap_10k_and_sign_permutation",
+        "n_problems": 100,
+        "mean_a": 0.495,
+        "mean_b": 0.39,
+        "diff_a_minus_b": 0.105,
+        "bootstrap_95ci": [
+          0.04494,
+          0.1675
+        ],
+        "paired_permutation_p_two_sided": 0.0017
+      }
+    }
+  },
+  "scalar_comparisons": {
+    "0.6B_offline_math500_gsm8k": {
+      "r1_fork_2r_vs_base_math500_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 150,
+        "n_samples_per_problem": 8,
+        "val_a": 0.4333,
+        "val_b": 0.3092,
+        "diff_a_minus_b": 0.1241,
+        "wilson_95ci_a_problem_n": [
+          0.35664,
+          0.51329
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.24078,
+          0.38715
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          0.01477,
+          0.22936
+        ],
+        "two_prop_z_p_problem_n": 0.026116,
+        "newcombe_diff_95ci_rollout_nk": [
+          0.08556,
+          0.16213
+        ],
+        "two_prop_z_p_rollout_nk": 0.0
+      },
+      "r1_fork_2r_vs_online_direct_opd_math500_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 150,
+        "n_samples_per_problem": 8,
+        "val_a": 0.4333,
+        "val_b": 0.3533,
+        "diff_a_minus_b": 0.08,
+        "wilson_95ci_a_problem_n": [
+          0.35664,
+          0.51329
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.28134,
+          0.43258
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.03028,
+          0.18759
+        ],
+        "two_prop_z_p_problem_n": 0.1561,
+        "newcombe_diff_95ci_rollout_nk": [
+          0.04093,
+          0.11873
+        ],
+        "two_prop_z_p_rollout_nk": 6e-05
+      },
+      "r1_fork_2r_vs_relex_math500_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 150,
+        "n_samples_per_problem": 8,
+        "val_a": 0.4333,
+        "val_b": 0.3992,
+        "diff_a_minus_b": 0.0341,
+        "wilson_95ci_a_problem_n": [
+          0.35664,
+          0.51329
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.32429,
+          0.47915
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.07666,
+          0.14369
+        ],
+        "two_prop_z_p_problem_n": 0.549111,
+        "newcombe_diff_95ci_rollout_nk": [
+          -0.00534,
+          0.07338
+        ],
+        "two_prop_z_p_rollout_nk": 0.090172
+      },
+      "r1_fork_2r_vs_relex_gsm8k_avg4": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 100,
+        "n_samples_per_problem": 4,
+        "val_a": 0.6075,
+        "val_b": 0.495,
+        "diff_a_minus_b": 0.1125,
+        "wilson_95ci_a_problem_n": [
+          0.50952,
+          0.69753
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.39902,
+          0.59135
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.02492,
+          0.2441
+        ],
+        "two_prop_z_p_problem_n": 0.109729,
+        "newcombe_diff_95ci_rollout_nk": [
+          0.04358,
+          0.17992
+        ],
+        "two_prop_z_p_rollout_nk": 0.00138
+      },
+      "r1_fork_2r_vs_online_direct_opd_gsm8k_avg4": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 100,
+        "n_samples_per_problem": 4,
+        "val_a": 0.6075,
+        "val_b": 0.39,
+        "diff_a_minus_b": 0.2175,
+        "wilson_95ci_a_problem_n": [
+          0.50952,
+          0.69753
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.30017,
+          0.48797
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          0.07894,
+          0.34468
+        ],
+        "two_prop_z_p_problem_n": 0.002099,
+        "newcombe_diff_95ci_rollout_nk": [
+          0.14871,
+          0.28337
+        ],
+        "two_prop_z_p_rollout_nk": 0.0
+      }
+    },
+    "4B_math500_aime_pass64": {
+      "r1_fork_2r_vs_base_math500_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 150,
+        "n_samples_per_problem": 8,
+        "val_a": 0.5658,
+        "val_b": 0.4917,
+        "diff_a_minus_b": 0.0741,
+        "wilson_95ci_a_problem_n": [
+          0.48582,
+          0.6425
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.41291,
+          0.57091
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.03847,
+          0.18406
+        ],
+        "two_prop_z_p_problem_n": 0.198591,
+        "newcombe_diff_95ci_rollout_nk": [
+          0.03416,
+          0.1137
+        ],
+        "two_prop_z_p_rollout_nk": 0.000277
+      },
+      "r1_fork_2r_vs_relex_math500_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 150,
+        "n_samples_per_problem": 8,
+        "val_a": 0.5658,
+        "val_b": 0.5333,
+        "diff_a_minus_b": 0.0325,
+        "wilson_95ci_a_problem_n": [
+          0.48582,
+          0.6425
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.45363,
+          0.61131
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.07922,
+          0.14309
+        ],
+        "two_prop_z_p_problem_n": 0.571597,
+        "newcombe_diff_95ci_rollout_nk": [
+          -0.0073,
+          0.07216
+        ],
+        "two_prop_z_p_rollout_nk": 0.109589
+      },
+      "r1_fork_2r_vs_relex_hard_L4_5_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 60,
+        "n_samples_per_problem": 8,
+        "val_a": 0.3167,
+        "val_b": 0.2708,
+        "diff_a_minus_b": 0.0459,
+        "wilson_95ci_a_problem_n": [
+          0.21309,
+          0.44237
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.17472,
+          0.39446
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.11543,
+          0.20409
+        ],
+        "two_prop_z_p_problem_n": 0.580978,
+        "newcombe_diff_95ci_rollout_nk": [
+          -0.01172,
+          0.10311
+        ],
+        "two_prop_z_p_rollout_nk": 0.118484
+      },
+      "r1_fork_a1.0_vs_relex_aime25_26_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 60,
+        "n_samples_per_problem": 8,
+        "val_a": 0.0208,
+        "val_b": 0.0083,
+        "diff_a_minus_b": 0.0125,
+        "wilson_95ci_a_problem_n": [
+          0.00428,
+          0.09499
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.00086,
+          0.07491
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.05613,
+          0.08706
+        ],
+        "two_prop_z_p_problem_n": 0.567477,
+        "newcombe_diff_95ci_rollout_nk": [
+          -0.00349,
+          0.03032
+        ],
+        "two_prop_z_p_rollout_nk": 0.105833
+      },
+      "r1_fork_a1.0_vs_alltok_amc23_pass64": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 40,
+        "n_samples_per_problem": 64,
+        "val_a": 0.875,
+        "val_b": 0.825,
+        "diff_a_minus_b": 0.05,
+        "wilson_95ci_a_problem_n": [
+          0.73888,
+          0.9454
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.6805,
+          0.91255
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.11184,
+          0.21074
+        ],
+        "two_prop_z_p_problem_n": 0.531168
+      }
+    },
+    "Code_1.7B_Base_humaneval_mbpp": {
+      "r1_alltok_vs_base_he_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 164,
+        "n_samples_per_problem": 8,
+        "val_a": 0.1402,
+        "val_b": 0.1174,
+        "diff_a_minus_b": 0.0228,
+        "wilson_95ci_a_problem_n": [
+          0.09527,
+          0.2016
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.07668,
+          0.17564
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.05076,
+          0.09648
+        ],
+        "two_prop_z_p_problem_n": 0.537666,
+        "newcombe_diff_95ci_rollout_nk": [
+          -0.00287,
+          0.04848
+        ],
+        "two_prop_z_p_rollout_nk": 0.081283
+      },
+      "r1_alltok_vs_online_direct_opd_he_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 164,
+        "n_samples_per_problem": 8,
+        "val_a": 0.1402,
+        "val_b": 0.1212,
+        "diff_a_minus_b": 0.019,
+        "wilson_95ci_a_problem_n": [
+          0.09527,
+          0.2016
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.07974,
+          0.18
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.055,
+          0.09309
+        ],
+        "two_prop_z_p_problem_n": 0.609749,
+        "newcombe_diff_95ci_rollout_nk": [
+          -0.00683,
+          0.04484
+        ],
+        "two_prop_z_p_rollout_nk": 0.148818
+      },
+      "r1_alltok_vs_relex_he_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 164,
+        "n_samples_per_problem": 8,
+        "val_a": 0.1402,
+        "val_b": 0.1326,
+        "diff_a_minus_b": 0.0076,
+        "wilson_95ci_a_problem_n": [
+          0.09527,
+          0.2016
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.08902,
+          0.193
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.06768,
+          0.08289
+        ],
+        "two_prop_z_p_problem_n": 0.841074,
+        "newcombe_diff_95ci_rollout_nk": [
+          -0.01871,
+          0.03391
+        ],
+        "two_prop_z_p_rollout_nk": 0.570609
+      },
+      "r1_alltok_vs_online_direct_opd_mbpp_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 120,
+        "n_samples_per_problem": 8,
+        "val_a": 0.449,
+        "val_b": 0.3885,
+        "diff_a_minus_b": 0.0605,
+        "wilson_95ci_a_problem_n": [
+          0.36297,
+          0.5382
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.30605,
+          0.47787
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.06355,
+          0.18197
+        ],
+        "two_prop_z_p_problem_n": 0.342169,
+        "newcombe_diff_95ci_rollout_nk": [
+          0.01636,
+          0.1043
+        ],
+        "two_prop_z_p_rollout_nk": 0.007216
+      },
+      "r1_fork_2r_vs_online_direct_opd_mbpp_avg8": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 120,
+        "n_samples_per_problem": 8,
+        "val_a": 0.4552,
+        "val_b": 0.3885,
+        "diff_a_minus_b": 0.0667,
+        "wilson_95ci_a_problem_n": [
+          0.36887,
+          0.54431
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.30605,
+          0.47787
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.05756,
+          0.1881
+        ],
+        "two_prop_z_p_problem_n": 0.295483,
+        "newcombe_diff_95ci_rollout_nk": [
+          0.02252,
+          0.11051
+        ],
+        "two_prop_z_p_rollout_nk": 0.003086
+      },
+      "r1_alltok_vs_online_direct_opd_he_pass64": {
+        "test_type": "wilson_95ci_and_two_proportion_z_no_per_problem_array",
+        "n_problems": 164,
+        "n_samples_per_problem": 64,
+        "val_a": 0.7866,
+        "val_b": 0.75,
+        "diff_a_minus_b": 0.0366,
+        "wilson_95ci_a_problem_n": [
+          0.71771,
+          0.84237
+        ],
+        "wilson_95ci_b_problem_n": [
+          0.67852,
+          0.81004
+        ],
+        "newcombe_diff_95ci_problem_n": [
+          -0.05478,
+          0.12726
+        ],
+        "two_prop_z_p_problem_n": 0.432146
+      }
+    }
+  }
+}
