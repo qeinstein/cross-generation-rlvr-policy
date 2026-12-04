@@ -15,6 +15,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# --arxiv: non-anonymous preprint build. Skips only the double-blind author-name
+# checks (author tokens + anonymized pdfinfo); every numeric and scientific
+# guardrail check still runs.
+ARXIV = "--arxiv" in sys.argv[1:]
+AUTHOR_TOKENS = {"Toheeb", "Ogunade", "NoxQuantum"}
 PAPER = (ROOT / "PAPER.md").read_text()
 
 
@@ -333,6 +338,8 @@ def main():
             "capstone_probe_a", "Policy Algebra", "Cumul. RL", "0.902", "0.933",
         ]
         for tok in leak_tokens:
+            if ARXIV and tok in AUTHOR_TOKENS:
+                continue
             checked += 1
             if tok.lower() in tex.lower():
                 errors.append(f"[LEAK IN TEX] Forbidden string '{tok}' found in paper/main.tex!")
@@ -343,7 +350,10 @@ def main():
         if pdf_path.exists():
             checked += 1
             info = subprocess.check_output(["pdfinfo", str(pdf_path)]).decode()
-            if "Author:          Anonymous Authors" not in info:
+            if ARXIV:
+                if "Author:          Toheeb Ogunade" not in info:
+                    errors.append(f"[PDFINFO] Expected arXiv Author 'Toheeb Ogunade' in pdfinfo, got:\n{info}")
+            elif "Author:          Anonymous Authors" not in info:
                 errors.append(f"[PDFINFO LEAK] Expected anonymized Author in pdfinfo, got:\n{info}")
 
     if errors:

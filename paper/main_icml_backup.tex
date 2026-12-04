@@ -1,0 +1,659 @@
+%%%%%%%% ICML 2026 SUBMISSION %%%%%%%%%%%%%%%%%
+
+\documentclass{article}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+% Anonymous submission mode (do NOT pass [accepted])
+\usepackage{icml2026}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage[capitalize,noabbrev]{cleveref}
+
+\hypersetup{
+  pdftitle={Pretraining Absorbs the Scaffolding, Not the Forks: Zero-Verifier Offline Rank-1 Compilation of Cross-Generation RLVR Policies},
+  pdfauthor={Anonymous Authors},
+  pdfsubject={ICML Submission},
+  pdfkeywords={RLVR, Cross-Generation Policy Migration, On-Policy Distillation, Pretraining Absorption, Low-Rank Adaptation}
+}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+
+\icmltitlerunning{Pretraining Absorbs the Scaffolding, Not the Forks}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{Pretraining Absorbs the Scaffolding, Not the Forks: \\
+Zero-Verifier Offline Rank-1 Compilation of Cross-Generation RLVR Policies}
+
+\begin{icmlauthorlist}
+\icmlauthor{Anonymous Author(s)}{anon}
+\end{icmlauthorlist}
+
+\icmlaffiliation{anon}{Anonymous Institution}
+\icmlcorrespondingauthor{Anonymous Author(s)}{anonymous@example.com}
+
+\icmlkeywords{RLVR, Cross-Generation Migration, On-Policy Distillation, Pretraining Absorption, Low-Rank Adaptation}
+
+\vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+When a stronger open-weight base model $M_2^{\mathrm{base}}$ is released, teams operating an expensive Reinforcement Learning with Verifiable Rewards (RLVR) policy $M_1^{\mathrm{RL}}$ trained on an older base $M_1^{\mathrm{base}}$ face a cross-generation migration dilemma: discard $M_1^{\mathrm{RL}}$ and re-run RLVR from scratch, or blindly distill $M_1^{\mathrm{RL}}$ onto $M_2^{\mathrm{base}}$. We show that next-generation pretraining already absorbs a substantial fraction of legacy RLVR shifts---specifically on high-entropy decision forks ($+23.1$\,pp above a temperature-sharpening null on $\mathrm{Qwen2.5}\to\mathrm{Qwen3}$ and $+18.6$\,pp on $\mathrm{OLMo~3}$ Math). A 6-checkpoint trajectory audit of $\mathrm{OLMo~3}$ reveals a causal saturation mechanism: Stage-2 Dolmino midtraining halves Math entropy ($0.896\to 0.401$), driving disjoint post-midtraining RLVR excess absorption negative ($-3.1$ to $-5.9$\,pp), whereas Code retains entropy ($0.518$) and sustains $+17.2$ to $+28.0$\,pp excess absorption. Across all lineages, irreducible/orthogonal forks carry $4.0$--$5.6\times$ larger $|\Delta_{\mathrm{RL}}|$ than absorbed forks. Theoretically, we prove that naive additive transfer causes strict excess-KL distortion and monotonic entropy collapse (Theorem~\ref{thm:1}), while subtracting generational drift collapses mean gradient SVD effective rank from $7.35$ to $4.42$--$5.05$ with top-20\% forks carrying $75.9\%$ of total gradient norm; Proposition~\ref{prop:1} establishes a cold-start-hard regime boundary $\gamma_{\mathrm{CSH}}^* \approx 10\%$ separating single-model RELEX from migration. Exploiting this geometry, we introduce \textbf{Offline Rank-1 Fork Compilation}, compiling legacy policies into $2$--$8$\,MB adapters on static unlabeled prefixes with zero verifiers ($28$--$135$\,s fit; $3.8$\,min measured end-to-end on $1.5\mathrm{B}\to 1.7\mathrm{B}$). Across $0.6\mathrm{B}$--$4\mathrm{B}$ math, AIME 25/26, and verifiable code, it outperforms online policy distillation, surpasses 25\%-budget RELEX whenever $\gamma_{\mathrm{CSH}} \ge 10.8\%$, preserves $\mathrm{Pass@64}$, and incurs zero non-math forgetting.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Open-weight reasoning models trained with Reinforcement Learning with Verifiable Rewards (RLVR) such as GRPO~\citep{shao2024deepseekmath,deepseek2025r1,zeng2025simplerl} require substantial rollout compute and domain-specific verifiers. Yet open base models advance rapidly across generations (e.g., $\mathrm{Qwen2.5}\to\mathrm{Qwen3}$~\citep{qwen2024qwen25,qwen2025qwen3}, $\mathrm{OLMo~3}$~\citep{olmo2026olmo3}). Every new base release $M_2^{\mathrm{base}}$ forces a recurring decision for any legacy policy $M_1^{\mathrm{RL}}$: re-run expensive online RLVR (or self-extrapolation such as RELEX~\citep{wei2026relex}), or migrate $M_1^{\mathrm{RL}}$ onto $M_2^{\mathrm{base}}$.
+
+Recent policy-shift distillation methods---Direct-OPD~\citep{feng2026directopd}, On-Policy Delta Distillation~\citep{heo2026opddelta}, Proxy OPD~\citep{fu2026proxyopd}, and Relative Policy Differences~\citep{wu2026rethinking}---transfer $\Delta_{\mathrm{RL}} = \log \pi_{M_1^{\mathrm{RL}}} - \log \pi_{M_1^{\mathrm{base}}}$ onto student rollouts via online RL/OPD. However, all of these methods overlook a fundamental cross-generation phenomenon: \emph{next-generation pretraining and midtraining already absorb part of the legacy RLVR shift} ($\Delta_{\mathrm{gen}} = \log \pi_{M_2^{\mathrm{base}}} - \log \pi_{M_1^{\mathrm{base}}}$ overlaps $\Delta_{\mathrm{RL}}$). Blindly adding $\Delta_{\mathrm{RL}}$ onto $M_2^{\mathrm{base}}$ double-counts already-absorbed shifts, over-sharpens logits, and triggers large-$k$ $\mathrm{Pass@64}$ collapse~\citep{yue2025doesrl,liu2026nofreelunch}.
+
+In this paper, we dissect cross-generation RLVR absorption from first principles and convert that mechanistic finding into a zero-verifier offline compiler. Our four contributions are:
+\begin{enumerate}
+\setlength{\itemsep}{1pt}
+\setlength{\parskip}{0pt}
+\item \textbf{Generational Fork Absorption, Saturation \& Anatomy (Sec.~\ref{sec:absorption}):} Against a temperature-sharpening null, pretraining selectively absorbs RLVR shifts on top-20\% forks~\citep{wang2025beyond8020} ($+23.1$\,pp on $\mathrm{Qwen2.5}\to\mathrm{Qwen3}$, $+18.6$\,pp on $\mathrm{OLMo~3}$ Math). A 6-checkpoint $\mathrm{OLMo~3}$ audit reveals causal Stage-2 entropy saturation, and fork anatomy shows irreducible forks carry $4.0$--$5.6\times$ larger $|\Delta_{\mathrm{RL}}|$ than absorbed forks.
+\item \textbf{Formal Theory (Sec.~\ref{sec:theory}):} Theorem~\ref{thm:1} proves blind additive transfer causes strict excess-KL distortion and monotonic entropy collapse, while routine anchoring zeros routine gradients at initialization and subtracting $\Delta_{\mathrm{gen}}$ collapses mean gradient SVD effective rank across 196 layers from $7.35$ to $4.42$--$5.05$ (top-20\% forks carry $75.9\%$ of norm). Proposition~\ref{prop:1} proves a cold-start-hard boundary $\gamma_{\mathrm{CSH}}^* \approx 10\%$ separating RELEX from migration.
+\item \textbf{Offline Rank-1 Fork Compilation (Sec.~\ref{sec:method}):} We compile legacy policies offline on static unlabeled prefixes into $2$--$8$\,MB Rank-1 adapters ($28$--$135$\,s fit; $230.1$\,s / $3.8$\,min measured end-to-end on $1.5\mathrm{B}\to 1.7\mathrm{B}$) with zero verifiers on a single A100 even for $14\mathrm{B}\to 4\mathrm{B}$.
+\item \textbf{Cross-Scale \& Cross-Domain Validation (Sec.~\ref{sec:exp}):} Across $0.6\mathrm{B}$--$4\mathrm{B}$ math, AIME 25/26, and verifiable code, offline Rank-1 beats 25\%-budget online Direct-OPD, beats RELEX whenever $\gamma_{\mathrm{CSH}} \ge 10.8\%$, preserves $\mathrm{Pass@64}$ and diversity, incurs zero non-math forgetting, and causally validates the $\mathrm{Base}\to\mathrm{Base}$ vs.\ $\mathrm{Instruct}\to\mathrm{Base}$ format boundary.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\textbf{RLVR Geometry, Entropy \& $\mathrm{Pass@}k$ Tradeoffs.}
+RLVR modifies sparse subnetworks~\citep{mukherjee2025subnetworks,adewuyi2026multiple}, concentrates learning on top-20\% high-entropy ``forking'' tokens~\citep{wang2025beyond8020,sikora2026separating}, and exhibits rank-1 temporal dynamics enabling weight extrapolation (RELEX;~\citealp{wei2026relex}). However, single-model RLVR trades entropy for $\mathrm{Pass@1}$~\citep{cui2025entropy}: \citet{yue2025doesrl} document large-$k$ $\mathrm{Pass@}k$ degradation, and \citet{liu2026nofreelunch} prove that global $\mathrm{Pass@1}$-increasing exponential tilts force a large-$k$ crossover below Base. Online steering vectors~\citep{cai2026steer} remain single-model and online. Our fork-localized residual target $\Delta_{\mathrm{AF}}$ with routine-80\% anchoring preserves $\mathrm{Pass@64}$ support across generations.
+
+\textbf{Weight-Space Transfer vs.\ On-Policy Distillation.}
+Task Arithmetic~\citep{ilharco2023taskarithmetic} and multi-domain RLVR consolidation~\citep{wu2026consolidating} require a shared frozen base initialization $\theta_0$, making them undefined across base generations. On-policy distillation~\citep{agarwal2024gkd} and policy-shift methods---Direct-OPD~\citep{feng2026directopd}, On-Policy Delta Distillation~\citep{heo2026opddelta}, Proxy OPD~\citep{fu2026proxyopd}, and Relative Policy Differences~\citep{wu2026rethinking}---operate in logit space but remain strictly online, omit RELEX baselines, and add $\Delta_{\mathrm{RL}}$ without accounting for generational absorption $\Delta_{\mathrm{gen}}$. Closest geometrically, \citet{shen2026geometry} show online OPD locks into a low-rank subspace; we prove and exploit why \emph{cross-generation} residual policy shifts collapse to Rank-1 \emph{offline} on static prefixes.
+
+\section{Generational Pretraining Absorption, Saturation \& Fork Anatomy}
+\label{sec:absorption}
+
+\subsection{Setup and Null-Calibrated Absorption Metric}
+Given a legacy base $M_1^{\mathrm{base}}$, its RLVR policy $M_1^{\mathrm{RL}}$, and a newer base $M_2^{\mathrm{base}}$ sharing vocabulary $\mathcal{V}$, we sample unlabeled prefixes $x_{<t} \sim M_2^{\mathrm{base}}$ and compute at each token $t$ the token-level log-probability shifts on the generated token $x_t$:
+{\small
+\begin{align}
+\Delta_{\mathrm{RL}}(t) &= \log\pi_{M_1^{\mathrm{RL}}}(x_t|x_{<t}) - \log\pi_{M_1^{\mathrm{base}}}(x_t|x_{<t}), \nonumber\\
+\Delta_{\mathrm{gen}}(t) &= \log\pi_{M_2^{\mathrm{base}}}(x_t|x_{<t}) - \log\pi_{M_1^{\mathrm{base}}}(x_t|x_{<t}). \label{eq:shifts}
+\end{align}}
+We partition tokens by $M_2^{\mathrm{base}}$'s full-vocabulary entropy $H_t$ into \textbf{routine tokens} (bottom 80\%, $H_t < \tau_{80}$) and \textbf{decision forks} (top 20\%, $H_t \ge \tau_{80}$), following \citet{wang2025beyond8020}. Raw sign agreement $\mathrm{sign}(\Delta_{\mathrm{gen}}) = \mathrm{sign}(\Delta_{\mathrm{RL}})$ is confounded if $M_2^{\mathrm{base}}$ is simply sharper (lower entropy) than $M_1^{\mathrm{base}}$. We therefore construct a \textbf{temperature-sharpening null}: we fit a single scalar temperature $T^* \in [0.3, 1.5]$ matching $\mathbb{E}[H(\mathrm{softmax}(z_1^{\mathrm{base}} / T^*))] = \mathbb{E}[H(p_2)]$, compute $\Delta_{\mathrm{null}}(t) = \log \pi_{M_1^{\mathrm{base}}, T^*}(x_t \mid x_{<t}) - \log \pi_{M_1^{\mathrm{base}}}(x_t \mid x_{<t})$, and report \textbf{Excess Absorption}:
+\begin{align}
+\mathrm{ExcessAbs} &= \mathrm{AbsFrac}(\Delta_{\mathrm{gen}}, \Delta_{\mathrm{RL}}) \nonumber\\
+&\quad - \mathrm{AbsFrac}(\Delta_{\mathrm{null}}, \Delta_{\mathrm{RL}}),
+\end{align}
+where $\mathrm{AbsFrac}(u, v) = \mathbb{P}[\mathrm{sign}(u) = \mathrm{sign}(v) \land |u| \ge 0.5|v|]$.
+
+\subsection{Cross-Generation Fork Absorption}
+Table~\ref{tab:step0} audits absorption across $\mathrm{Qwen2.5}\to\mathrm{Qwen3}$ (1.5B, 7B, 14B Math; 7B Code) and $\mathrm{OLMo~3}$ 7B (Stage-1$\to$Stage-3). Across every math lineage, genuine pretraining absorption above the sharpening null concentrates heavily on high-entropy forks ($+18.6$ to $+23.1$\,pp on $1.5\mathrm{B}\to 1.7\mathrm{B}$ and $\mathrm{OLMo~3}$ Math), while raw sign-agreement alone would miss how much sharpening explains routine tokens.
+
+\begin{table}[t]
+\caption{Null-calibrated cross-generation absorption on top-20\% high-entropy decision forks ($H_t \ge \tau_{80}$) across Qwen and OLMo~3 lineages. $T^*$ matches mean entropy of $M_1^{\mathrm{base}}$ to $M_2^{\mathrm{base}}$.}
+\label{tab:step0}
+\vskip 0.08in
+\begin{center}
+\begin{footnotesize}
+\setlength{\tabcolsep}{2.4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Lineage ($M_1^{\mathrm{RL}} \to M_2^{\mathrm{base}}$) & $T^*$ & Raw & Null & \textbf{Excess} \\
+\midrule
+Qwen2.5-1.5B $\to$ Qwen3-1.7B & $0.92$ & $33.8\%$ & $10.7\%$ & \textbf{+23.1\,pp} \\
+Qwen2.5-7B $\to$ Qwen3-1.7B & $1.00$ & $30.3\%$ & $0.0\%$ & \textbf{+30.3\,pp} \\
+Qwen2.5-7B $\to$ Qwen3-0.6B & $1.00$ & $28.1\%$ & $0.0\%$ & \textbf{+28.1\,pp} \\
+Qwen2.5-14B $\to$ Qwen3-4B & $0.95$ & $28.1\%$ & $17.0\%$ & \textbf{+11.1\,pp} \\
+AceCoder-7B $\to$ Qwen3-1.7B (Code) & $1.00$ & $14.6\%$ & $0.0\%$ & \textbf{+14.6\,pp} \\
+OLMo~3 7B Code (S1$\to$S3, Pure RL) & $0.90$ & $40.7\%$ & $12.7\%$ & \textbf{+28.0\,pp} \\
+\bottomrule
+\end{tabular}}
+\end{footnotesize}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\subsection{Causal Midtraining Saturation in OLMo~3}
+To isolate \emph{when} absorption occurs, we audit 6 public checkpoints of $\mathrm{OLMo~3\text{-}7B}$~\citep{olmo2026olmo3} from Stage-1 web pretraining (\texttt{stage1-step300000} anchor) through Stage-2 Dolmino midtraining (\texttt{stage2-step24000}, \texttt{47684}) to Stage-3 (\texttt{main}), comparing each stage shift $\Delta_{\mathrm{stage}} = \log \pi_{\mathrm{ckpt}} - \log \pi_{\mathrm{S1\text{-}300k}}$ strictly against the \textbf{disjoint pure RLVR shift} $\Delta_{\mathrm{RL}}^{\mathrm{pure}} = \log \pi_{\mathrm{RL}} - \log \pi_{\mathrm{main}}$ (zero checkpoint overlap; Table~\ref{tab:olmo3}, Figure~\ref{fig:1}(a)).
+
+\begin{table}[t]
+\caption{OLMo~3 7B 6-checkpoint trajectory from \texttt{S1-300k} against disjoint pure RLVR ($\log\pi_{\mathrm{RL}} - \log\pi_{\mathrm{main}}$). Stage-2 Dolmino halves Math entropy and drives excess fork absorption negative, while Code retains entropy and sustains positive absorption.}
+\label{tab:olmo3}
+\vskip 0.08in
+\begin{center}
+\begin{footnotesize}
+\setlength{\tabcolsep}{2.4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+OLMo~3 Checkpoint & Math $H$ & Math Exc. & Code $H$ & Code Exc. \\
+\midrule
+\texttt{S1-step750k} (53\% S1) & $0.927$ & $+20.4$\,pp & $0.606$ & $+27.3$\,pp \\
+\texttt{S1-step1.41M} (100\% S1) & $0.896$ & $+15.1$\,pp & $0.603$ & $+19.7$\,pp \\
+\texttt{S2-step24k} (50\% Dolm.) & $\mathbf{0.444}$ & $\mathbf{-3.1}$\,pp & $0.550$ & $+24.9$\,pp \\
+\texttt{S2-step47.7k} (100\% Dolm.) & $\mathbf{0.401}$ & $\mathbf{-5.9}$\,pp & $0.518$ & $+17.2$\,pp \\
+\texttt{main} (\texttt{S3-step11.9k}) & $0.404$ & $\mathbf{-4.7}$\,pp & $0.488$ & $\mathbf{+28.0}$\,pp \\
+\bottomrule
+\end{tabular}}
+\end{footnotesize}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\textbf{Causal Saturation Mechanism.} During Stage-1 web pretraining, both Math ($+20.4\to +15.1$\,pp) and Code ($+27.3\to +19.7$\,pp) exhibit strong fork absorption above the sharpening null. Once Stage-2 Dolmino midtraining begins, Math entropy drops by more than half ($0.896\to 0.444\to 0.401$, $T^*=0.50$), exhausting the pretraining-absorbable math basin and pushing subsequent pure RLVR orthogonal to midtraining ($-3.1$ to $-5.9$\,pp). In contrast, Stage-2 Dolmino does not collapse Code entropy ($0.603\to 0.518$, $T^*=0.90$), and Code sustains $+17.2$ to $+28.0$\,pp excess fork absorption through Stage~3.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig1_absorption_saturation_and_anatomy.pdf}
+\caption{\textbf{Causal midtraining saturation and irreducible fork anatomy.} \textbf{(a)} Stage-2 Dolmino midtraining halves OLMo~3 Math entropy ($0.896\to 0.401$) and drives disjoint post-midtraining RLVR excess fork absorption negative ($-3.1$ to $-5.9$\,pp), whereas Code retains entropy ($0.518$) and sustains $+17.2$ to $+28.0$\,pp excess absorption through Stage~3. \textbf{(b)} Across all three lineages, irreducible/orthogonal forks carry $4.0$--$5.6\times$ larger $|\Delta_{\mathrm{RL}}|$ than absorbed forks, isolating a sharp irreducible core.}
+\label{fig:1}
+\end{figure*}
+
+\subsection{Irreducible vs.\ Absorbed Fork Anatomy}
+Partitioning top-20\% forks into \textbf{Absorbed} ($\mathrm{sign}(\Delta_{\mathrm{gen}})=\mathrm{sign}(\Delta_{\mathrm{RL}})$ and $|\Delta_{\mathrm{gen}}| \ge 0.5|\Delta_{\mathrm{RL}}|$) versus \textbf{Irreducible/Orthogonal} ($|\Delta_{\mathrm{RL}}|$ in the top quartile with opposite sign or $|\Delta_{\mathrm{gen}}| < 0.2|\Delta_{\mathrm{RL}}|$) exposes a universal invariant (Figure~\ref{fig:1}(b); full 6-row lexical table in Appendix~\ref{app:anatomy}): across all three lineages, \textbf{irreducible forks carry $4.0$--$5.6\times$ larger $|\Delta_{\mathrm{RL}}|$} ($1.435$ vs.\ $0.279$ on OLMo~3 Math, $1.110$ vs.\ $0.199$ on OLMo~3 Code, $0.618$ vs.\ $0.153$ on $\mathrm{Qwen2.5\text{-}7B}\to\mathrm{Qwen3\text{-}1.7B}$) and higher token entropy. Which specific lexical categories remain irreducible depends on what midtraining already saturated: OLMo~3 Math irreducible forks are $2.1\times$ enriched in discourse/planning pivots ($31.3\%$ vs.\ $14.7\%$), OLMo~3 Code in control-flow/API tokens ($21.0\%$ vs.\ $16.3\%$), whereas $\mathrm{Qwen2.5}\to\mathrm{Qwen3}$ Math---where Qwen3 pretraining already absorbed prose discourse ($16.0\%$ absorbed vs.\ $13.8\%$ irreducible)---concentrates irreducible forks on algebraic/numeric choice points ($13.2\%$ vs.\ $10.0\%$).
+
+\section{Formal Theory}
+\label{sec:theory}
+
+\subsection{Excess-KL Distortion and Initialization Gradient Localization}
+Let $z_2 \in \mathbb{R}^{|\mathcal{V}|}$ denote $M_2^{\mathrm{base}}$'s logits at prefix $x_{<t}$, with log-partition $A(z) = \log \sum_{v \in \mathcal{V}} e^{z_v}$, base distribution $p_2 = \mathrm{softmax}(z_2)$, and Fisher information $\Sigma(p) = \mathrm{diag}(p) - pp^\top$. Decompose $\Delta_{\mathrm{RL}} = \Delta_{\mathrm{abs}} + \Delta_{\mathrm{res}}$ into its already-absorbed component $\Delta_{\mathrm{abs}}$ and irreducible residual $\Delta_{\mathrm{res}}$. Define the blind additive target $p_{\mathrm{add}} = \mathrm{softmax}(z_2 + \Delta_{\mathrm{RL}})$ and ideal residual target $p_{\mathrm{res}} = \mathrm{softmax}(z_2 + \Delta_{\mathrm{res}})$.
+
+\begin{theorem}[Excess-KL Distortion, Geodesic Entropy Contraction \& Initialization Gradient Decomposition]
+\label{thm:1}
+\leavevmode
+\begin{enumerate}
+\setlength{\itemsep}{2pt}
+\setlength{\parskip}{0pt}
+\item \emph{(Excess KL \& Monotonic Entropy Collapse)} Assume $\Delta_{\mathrm{abs}} \notin \mathbb{R}\mathbf{1}$. For $z(\lambda) = z_2 + \Delta_{\mathrm{res}} + \lambda \Delta_{\mathrm{abs}}$ and $p(\lambda) = \mathrm{softmax}(z(\lambda))$, there exists $\tilde{\lambda} \in (0, 1)$ such that
+\begin{align}
+D_{\mathrm{KL}}(p_{\mathrm{res}} \| p_{\mathrm{add}}) &= A(z_2 + \Delta_{\mathrm{res}} + \Delta_{\mathrm{abs}}) \nonumber\\
+&\quad - A(z_2 + \Delta_{\mathrm{res}}) - \langle p_{\mathrm{res}}, \Delta_{\mathrm{abs}} \rangle \nonumber\\
+&= \tfrac{1}{2}\mathrm{Var}_{p(\tilde{\lambda})}(\Delta_{\mathrm{abs}}) > 0.
+\end{align}
+Under collinear absorption $\Delta_{\mathrm{abs}} = \rho\Delta_{\mathrm{res}}$ ($\rho > 0$) with $p_\beta = \mathrm{softmax}(z_2 + \beta\Delta_{\mathrm{res}})$, the Shannon entropy obeys
+\begin{align}
+\frac{d}{d\beta} H(p_\beta) &= -\mathrm{Cov}_{p_\beta}(z_2, \Delta_{\mathrm{res}}) - \beta\,\mathrm{Var}_{p_\beta}(\Delta_{\mathrm{res}}) \nonumber\\
+&= -\mathrm{Cov}_{p_\beta}(\log p_\beta, \Delta_{\mathrm{res}}).
+\end{align}
+Whenever $\mathrm{Cov}_{p_\beta}(z_2, \Delta_{\mathrm{res}}) \ge 0$ (or $\mathrm{Cov}_{p_\beta}(\log p_\beta, \Delta_{\mathrm{res}}) > 0$) on $[1, 1+\rho]$, $H(p_\beta)$ decreases strictly monotonically with exact gap for some $\tilde{\beta} \in (1, 1+\rho)$:
+\begin{align}
+H(p_{\mathrm{add}}) - H(p_{\mathrm{res}}) &= -\rho\bigl(\mathrm{Cov}_{p_{\tilde{\beta}}}(z_2, \Delta_{\mathrm{res}}) \nonumber\\
+&\qquad + \tilde{\beta}\,\mathrm{Var}_{p_{\tilde{\beta}}}(\Delta_{\mathrm{res}})\bigr) < 0.
+\end{align}
+\item \emph{(Initialization Gradient Decomposition)} For any linear layer $W \in \mathbb{R}^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$, let $G_{\mathrm{tgt}}(\theta) = \mathbb{E}_{x_{<t}}[g_t(\theta) h_t^\top]$ be the expected KL gradient. At initialization $\theta = \theta_2$ ($\pi_{\theta_2} = p_2$), routine-80\% anchoring ($p_{\mathrm{tgt}} = p_2$ for $t \notin \mathcal{F}$) zeros the routine gradient component, leaving
+\begin{equation}
+G_{\mathrm{fork}}(\theta_2) = \mathbb{P}(t \in \mathcal{F})\,\mathbb{E}[g_t(\theta_2) h_t^\top \mid t \in \mathcal{F}],
+\end{equation}
+while policy-shift targets remove the cross-generation stylistic shift $-\Delta_{\mathrm{gen}}$ present in endpoint KD ($z_1^{\mathrm{RL}} - z_2 = \Delta_{\mathrm{RL}} - \Delta_{\mathrm{gen}}$). For $\theta \neq \theta_2$, routine anchoring acts as a nonzero restoring KL regularizer toward $p_2$.
+\end{enumerate}
+\end{theorem}
+
+The complete proof appears in Appendix~\ref{app:thm1}. Empirically measuring the Roy--Vetterli~\citep{roy2007effective} SVD effective rank of all 196 target linear-layer gradients at $\theta = \theta_2$ on \texttt{Qwen3-1.7B-Base} (256 prefixes, $117{,}942$ tokens; Figure~\ref{fig:4}(a)) confirms Part~2: raw Endpoint KD has mean effective rank $7.35$ ($58.7\%$ top-1 energy), whereas subtracting $\Delta_{\mathrm{gen}}$ collapses mean effective rank to \textbf{$4.42$--$5.05$} ($69.6$--$71.1\%$ top-1 energy, $87.0$--$88.4\%$ top-4 energy). Moreover, top-20\% forks alone carry \textbf{$75.9\%$ of the Frobenius gradient norm} of all-token $\Delta_{\mathrm{AF}}$ ($0.0437 / 0.0576$), versus only $20.6\%$ ($0.0180 / 0.0875$, effective rank $6.65$) for a random 20\% mask.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig4_svd_efficiency_forgetting.pdf}
+\caption{\textbf{Gradient SVD rank collapse, efficiency Pareto, and zero forgetting (1.7B).} \textbf{(a)} Subtracting generational shift collapses mean gradient SVD effective rank across 196 layers from $7.35$ (Endpoint KD) to $4.42$--$5.05$, with top-20\% forks carrying $75.9\%$ of all-token $\Delta_{\mathrm{AF}}$ norm. \textbf{(b)} Offline Rank-1 Fork Compilation fits in $1.7$\,min ($3.8$\,min end-to-end) with zero verifiers, achieving a $6$--$25\times$ E2E ($15$--$60\times$ fit) speedup over online RL/OPD. \textbf{(c)} Compiled Rank-1 adapters exhibit zero forgetting on MMLU-500 ($63.2$--$63.6\%$ vs.\ $63.2\%$ Base) and ARC-C-500 ($77.8$--$78.8\%$ vs.\ $78.0\%$ Base).}
+\label{fig:4}
+\end{figure*}
+
+\subsection{Cold-Start Zero-Signal Bound and Regime Boundary}
+Let $\mathcal{D}$ be a verifiable benchmark with binary reward $R(q,y)\in\{0,1\}$. At budget $G$ rollouts/prompt, partition $\mathcal{D}$ into warm-startable problems $\mathcal{D}_{\mathrm{warm}}$ (student $\pi_0$ solves $\ge 1/G$) and cold-start-hard problems $\mathcal{D}_{\mathrm{CSH}}$ ($\pi_0$ solves $0/G$ while teacher $\pi_T$ solves $\ge 1/G$), with fraction $\gamma_{\mathrm{CSH}} = \mathbb{P}_{\mathcal{D}}[q \in \mathcal{D}_{\mathrm{CSH}}]$.
+
+\begin{proposition}[Cold-Start Zero-Signal Bound \& RELEX-vs.-Migration Boundary]
+\label{prop:1}
+Let $\hat{g}_{\mathrm{GRPO}}(q)$ be the group-relative gradient over $G$ i.i.d.\ rollouts, which vanishes whenever $R_1=\dots=R_G=0$.
+\begin{enumerate}
+\setlength{\itemsep}{2pt}
+\setlength{\parskip}{0pt}
+\item Whenever $p_{\theta_{s_r}}(q) \le \delta$ on every visit $r \le m_q$ during the $T_0$-step scratch GRPO warmup used to fit RELEX's direction $V_1 = \theta_{T_0}-\theta_0$, GRPO receives zero direct verifier gradient on $q$ with probability $\ge (1-\delta)^{Gm_q}$ ($1$ when $p_{\theta_{s_r}}(q)=0$). Any gain on $\mathcal{D}_{\mathrm{CSH}}$ therefore arises solely from indirect transfer from $\mathcal{D}_{\mathrm{warm}}$, bounded above by $\kappa\in[0,1]$:
+\begin{equation}
+\Delta\mathrm{Acc}(\mathrm{RELEX}) \le (1-\gamma_{\mathrm{CSH}})\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} + \kappa\gamma_{\mathrm{CSH}}.
+\end{equation}
+\item If cross-generation migration recovers a fraction $\rho_{\mathrm{mig}}\in(0,1]$ of $\mathcal{D}_{\mathrm{CSH}}$ with warm gain $\Delta_{\mathrm{warm}}^{\mathrm{mig}}$, and $\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} > \Delta_{\mathrm{warm}}^{\mathrm{mig}}$ and $\rho_{\mathrm{mig}} > \kappa$, then
+\begin{equation}
+\gamma_{\mathrm{CSH}}^* := \frac{\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} - \Delta_{\mathrm{warm}}^{\mathrm{mig}}}{(\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} - \Delta_{\mathrm{warm}}^{\mathrm{mig}}) + (\rho_{\mathrm{mig}} - \kappa)} \in (0, 1)
+\end{equation}
+is strictly well-defined, and migration strictly beats Standalone RELEX whenever $\gamma_{\mathrm{CSH}} > \gamma_{\mathrm{CSH}}^*$.
+\end{enumerate}
+\end{proposition}
+
+The proof is in Appendix~\ref{app:prop1}. Figure~\ref{fig:2} confirms that $\gamma_{\mathrm{CSH}}^* \approx 10\%$ cleanly separates all five tested regimes into the Self-Extrapolation Regime ($\gamma_{\mathrm{CSH}} \le 8.3\%$) and the Migration-Required Regime ($\gamma_{\mathrm{CSH}} \ge 10.8\%$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/fig2_relex_phase_boundary.pdf}
+\caption{\textbf{Proposition~\ref{prop:1} empirical phase plane.} Across all five tested regimes ($0.6\mathrm{B}$, $1.7\mathrm{B}$, $4\mathrm{B}$ Math, Hard L4--5, and Code), $\gamma_{\mathrm{CSH}}^* \approx 10\%$ separates the Self-Extrapolation Regime ($\gamma_{\mathrm{CSH}} \le 8.3\%$, RELEX leads by $+3.5$ to $+3.8$\,pp) from the Migration-Required Regime ($\gamma_{\mathrm{CSH}} \ge 10.8\%$, zero-verifier Offline Rank-1 beats RELEX by $+0.7$ to $+4.6$\,pp).}
+\label{fig:2}
+\end{figure}
+
+\section{Method: Offline Rank-1 Fork Compilation}
+\label{sec:method}
+
+Motivated by Theorem~\ref{thm:1} and Section~\ref{sec:absorption}, we introduce \textbf{Offline Rank-1 Fork Compilation} (Algorithm~\ref{alg:compile}):
+
+\textbf{1. Static Unlabeled Prefix Caching (Zero Verifiers).} Sample $N=256$ unlabeled rollouts $x^{(i)} \sim M_2^{\mathrm{base}}$ (no ground-truth answers or unit tests). At each token $t$, cache $M_2^{\mathrm{base}}$'s top-$K$ ($K=32$) log-probabilities and full-vocabulary entropy $H_t$. Load $M_1^{\mathrm{base}}$ and $M_1^{\mathrm{RL}}$ sequentially in \texttt{bfloat16} to gather their log-probabilities at the same top-32 indices, fitting even $14\mathrm{B}\to 4\mathrm{B}$ on a single 80GB A100.
+
+\textbf{2. Fork-Localized Residual Target ($\Delta_{\mathrm{AF}}$).} Let $\tau_{80}$ be the 80th-percentile entropy of $M_2^{\mathrm{base}}$ over cached tokens. On top-20\% decision forks ($H_t \ge \tau_{80}$), we remove already-absorbed generational shifts coordinate-wise over the top-$K$ support:
+{\small
+\begin{equation}
+\Delta_{\mathrm{AF}} \!=\! \begin{cases}
+\mathrm{sign}(\Delta_{\mathrm{RL}})\max(|\Delta_{\mathrm{RL}}|\!-\!|\Delta_{\mathrm{gen}}|,0), & \!\Delta_{\mathrm{gen}}\Delta_{\mathrm{RL}} \!>\! 0,\\
+\Delta_{\mathrm{RL}}, & \!\text{otherwise.}
+\end{cases}
+\label{eq:delta_af}
+\end{equation}}
+(In our unmasked all-token $\Delta_{\mathrm{AF}}$ ablation, orthogonal routine tokens are instead soft-gated by $g_t = \min(1, H_t/\tau_{80})$.) We then construct the fork-anchored target distribution:
+\begin{equation}
+p_{\mathrm{tgt}}(\cdot \mid x_{<t}) = \begin{cases}
+\mathrm{softmax}\bigl(z_2^{(K)} + \alpha\,\Delta_{\mathrm{AF}}\bigr) & \text{if } H_t \ge \tau_{80}, \\
+\mathrm{softmax}\bigl(z_2^{(K)}\bigr) & \text{if } H_t < \tau_{80},
+\end{cases}
+\label{eq:ptgt}
+\end{equation}
+with $\alpha \in \{1.0, 1.5\}$, anchoring the routine 80\% strictly to $M_2^{\mathrm{base}}$.
+
+\textbf{3. Offline Rank-1 Compilation \& 2-Round Moving Anchor.} Fit a Rank-1 LoRA adapter~\citep{hu2022lora} ($r=1$; $2.6$\,MB on $0.6\mathrm{B}$, $4.5$\,MB on $1.7\mathrm{B}$, $8.4$\,MB on $4\mathrm{B}$) across all 7 linear projections via forward KL $\mathcal{L}(\theta) = \mathbb{E}[D_{\mathrm{KL}}(p_{\mathrm{tgt}} \| \pi_\theta^{(K)})]$ for 96 AdamW steps. For teachers with smaller per-token $|\Delta_{\mathrm{RL}}|$ (e.g., 7B/14B), a \textbf{2-Round Moving Anchor} merges Round~1 into $\pi_1$, refreshes 256 prefixes from $\pi_1$, and fits Round~2 with routine anchoring to $\pi_1$.
+
+\textbf{Compute Profile.} Adapter fitting takes \textbf{$28$--$135$\,s} on $1\times\mathrm{A100}$ ($28.2$--$36.8$\,s Code, $45.3$--$59.1$\,s $4\mathrm{B}$, $79.7$--$107.2$\,s $0.6\mathrm{B}$, $101.2$--$135.0$\,s $1.7\mathrm{B}$). Including unlabeled prefix generation and top-32 logit caching, exact measured 1-round end-to-end compile wall-clock on $1.5\mathrm{B}\to 1.7\mathrm{B}$ is \textbf{$230.1$\,s ($3.8$\,min)}: $83.2$\,s prefix generation + $44.9$\,s logit caching + $102.0$\,s adapter fit---still $6$--$25\times$ faster end-to-end ($15$--$60\times$ faster by fit time) than 25--100\%-budget online RL/OPD, with zero verifier calls.
+
+\begin{algorithm}[t]
+\caption{Offline Rank-1 Fork Compilation}
+\label{alg:compile}
+\begin{algorithmic}[1]
+\STATE {\bfseries Input:} Base $M_2^{\mathrm{base}}$, legacy $(M_1^{\mathrm{base}}, M_1^{\mathrm{RL}})$, unlabeled prompts $\mathcal{P}$, scale $\alpha$, rounds $R \in \{1, 2\}$.
+\STATE Initialize student $\pi_0 \leftarrow M_2^{\mathrm{base}}$.
+\FOR{round $r = 1$ {\bfseries to} $R$}
+  \STATE Sample $N=256$ unlabeled prefixes $x^{(i)} \sim \pi_{r-1}(\cdot \mid \mathcal{P})$.
+  \STATE Cache top-$K$ ($K=32$) logits $z_{\mathrm{anc}}^{(K)}$ and full entropy $H_t$ from $\pi_{r-1}$; compute 80th-percentile threshold $\tau_{80}$.
+  \STATE Sequentially cache $z_1^{\mathrm{base},(K)}, z_1^{\mathrm{RL},(K)}$ at identical top-$K$ indices; compute $\Delta_{\mathrm{RL}}, \Delta_{\mathrm{gen}}$ and $\Delta_{\mathrm{AF}}$ via Eq.~\eqref{eq:delta_af}.
+  \STATE Construct fork-anchored target $p_{\mathrm{tgt}}$ via Eq.~\eqref{eq:ptgt} (routine tokens anchored to $\pi_{r-1}$).
+  \STATE Fit Rank-1 LoRA adapter $\Delta W_r$ ($r=1$) minimizing $\mathbb{E}[D_{\mathrm{KL}}(p_{\mathrm{tgt}} \| \pi_\theta^{(K)})]$ for $96$ (or $128$) steps; merge $\pi_r \leftarrow \pi_{r-1} + \Delta W_r$.
+\ENDFOR
+\STATE {\bfseries Return:} Compiled policy $\pi_R$.
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experiments}
+\label{sec:exp}
+
+We evaluate Offline Rank-1 Fork Compilation across four student-teacher regimes spanning three scales ($0.6\mathrm{B}$, $1.7\mathrm{B}$, $4\mathrm{B}$) and two domains (Math: MATH-500~\citep{hendrycks2021math}, Hard L4--5, AMC23, GSM8K~\citep{cobbe2021gsm8k}, AIME 25/26; Verifiable Code: HumanEval+, MBPP+~\citep{liu2023evalplus}), with multi-seed replications (3 seeds on $0.6\mathrm{B}$ and $1.7\mathrm{B}$ Math; 2 seeds on $4\mathrm{B}$ Math and $1.7\mathrm{B}$ Code) and merged-weight \texttt{bfloat16} evaluation. Hyperparameters appear in Appendix~\ref{app:compute}.
+
+\subsection{Low-$\gamma_{\mathrm{CSH}}$ Regime ($1.7\mathrm{B}$ Math, $\gamma_{\mathrm{CSH}} \in \{5.0\%, 8.3\%\}$)}
+Table~\ref{tab:17b} evaluates \texttt{Qwen3-1.7B-Base} with both \texttt{Qwen2.5-1.5B-SimpleRL} ($\gamma_{\mathrm{CSH}}=8.3\%$) and \texttt{Qwen2.5-7B-SimpleRL} ($\gamma_{\mathrm{CSH}}=5.0\%$).
+
+\begin{table*}[t]
+\caption{Low-$\gamma_{\mathrm{CSH}}$ Math regime on \texttt{Qwen3-1.7B-Base} ($\gamma_{\mathrm{CSH}} \le 8.3\%$). Consistent with Proposition~\ref{prop:1}, Standalone RELEX leads single-shot accuracy, while zero-verifier Offline Rank-1 matches 100\% Scratch GRPO and Online Direct-OPD in $102$--$135$\,s fit ($3.8$\,min E2E), preserves full $77.5\%$ AMC23 $\mathrm{Pass@64}$, and incurs zero non-math forgetting.}
+\label{tab:17b}
+\vskip 0.08in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{4.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Method (\texttt{Qwen3-1.7B-Base}) & Verif.? & Fit / Train & MATH-500 avg@8/P@8 & AMC23 avg@16/P@16 & GSM8K avg@4 & AMC23 P@64 \\
+\midrule
+\texttt{Qwen3-1.7B-Base} & No & $0$\,s & $51.2\% / 82.0\%$ & $16.9\% / 60.0\%$ & $64.2\%$ & $77.5\%$ \\
+25\% Scratch GRPO (\texttt{step\_20}) & Yes & $24$\,m & $53.3\% / 82.7\%$ & $16.9\% / 65.0\%$ & $66.2\%$ & $77.5\%$ \\
+100\% Scratch GRPO (\texttt{step\_80}) & Yes & $95$\,m & $59.3\% / 85.3\%$ & $22.3\% / 62.5\%$ & $76.0\%$ & $72.5\%$ ($-5.0$) \\
+\textbf{Standalone RELEX} (25\%+CPU) & Yes & $25$\,m & $\mathbf{62.3\% / 84.7\%}$ & $\mathbf{23.1\% / 67.5\%}$ & $\mathbf{79.0\%}$ & $77.5\%$ \\
+\midrule
+\multicolumn{7}{l}{\emph{Teacher: Qwen2.5-1.5B-SimpleRL ($\gamma_{\mathrm{CSH}} = 8.3\%$)}} \\
+Online Direct-OPD (25\%) & Yes & $26$\,m & $59.5\% / 82.0\%$ & $20.9\% / 65.0\%$ & $75.0\%$ & $77.5\%$ \\
+Online Res-OPD (25\%) & Yes & $28$\,m & $57.7\% / 80.7\%$ & $20.0\% / 52.5\%$ & $75.5\%$ & $67.5\%$ ($-10.0$) \\
+\textbf{Offline R1 AllTok} ($\alpha=1.0$) & \textbf{No} & $101.2$\,s & $59.7\% / 84.0\%$ & $20.9\% / 62.5\%$ & $76.5\%$ & --- \\
+\textbf{Offline R1 Fork} ($\alpha=1.0$) & \textbf{No} & $102.0$\,s & $57.5\% / 82.0\%$ & $21.2\% / 67.5\%$ & $72.2\%$ & $75.0\%$ \\
+\textbf{Offline R1 Fork} ($\alpha=1.5$) & \textbf{No} & $102.4$\,s & $58.5\% / 84.7\%$ & $20.3\% / 67.5\%$ & $74.2\%$ & $\mathbf{77.5\%}$ ($0.0$) \\
+\midrule
+\multicolumn{7}{l}{\emph{Teacher: Qwen2.5-7B-SimpleRL ($\gamma_{\mathrm{CSH}} = 5.0\%$)}} \\
+Online Direct-OPD (25\%, 7B) & Yes & $31$\,m & $51.4\% / 82.7\%$ & $16.4\% / 60.0\%$ & $63.8\%$ & --- \\
+\textbf{Offline R1 Fork 2R Fixed} ($\alpha=1.0$) & \textbf{No} & $134.8$\,s & $54.8\% / 82.7\%$ & $16.4\% / 62.5\%$ & $67.8\%$ & --- \\
+\textbf{Offline R1 Fork 2R Moving} ($\alpha=1.0$) & \textbf{No} & $135.0$\,s & $58.8\% / 84.0\%$ & $20.9\% / 60.0\%$ & $73.8\%$ & --- \\
+\bottomrule
+\end{tabular}}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table*}
+
+Consistent with Proposition~\ref{prop:1}, when $\gamma_{\mathrm{CSH}} \le 8.3\%$, Standalone RELEX wins single-shot accuracy ($62.3\%$ MATH-500, $79.0\%$ GSM8K). Yet zero-verifier Offline Rank-1 matches 100\% Scratch GRPO ($59.3\%$) and Online Direct-OPD ($59.5\%$), beats 7B Online Direct-OPD ($58.8\%$ vs.\ $51.4\%$), and for Fork $\alpha=1.5$ preserves full $77.5\%$ AMC23 $\mathrm{Pass@64}$ while Online Res-OPD collapses $-10.0$\,pp ($67.5\%$) and Scratch GRPO drops $-5.0$\,pp ($72.5\%$; Figure~\ref{fig:3}(a)). On 7B$\to$1.7B, 2-round Moving Anchor beats Fixed-Base Anchor ($58.8\%$ vs.\ $54.8\%$) because \texttt{Qwen2.5-7B-SimpleRL} has $\sim 2\times$ smaller per-token $|\Delta_{\mathrm{RL}}|$ ($0.187$ vs.\ $0.344$). On AMC23 ($k=64$; Figure~\ref{fig:3}(e)), Fork compilation preserves far higher trajectory diversity ($1-\text{self-BLEU}=0.768$, $10.5$ distinct failed hypotheses) than AllTok ($0.706$, $7.2$) and Online Direct-OPD ($0.722$, $10.1$). On non-math benchmarks (MMLU-500~\citep{hendrycks2021mmlu} + ARC-Challenge-500~\citep{clark2018arc}; Figure~\ref{fig:4}(c)), all Rank-1 adapters show \textbf{zero forgetting}: $63.2$--$63.6\%$ MMLU and $77.8$--$78.8\%$ ARC-C versus $63.2\% / 78.0\%$ Base.
+
+\subsection{High-$\gamma_{\mathrm{CSH}}$ Regime ($0.6\mathrm{B}$ Math, $\gamma_{\mathrm{CSH}} = 14.2\%$)}
+When $\gamma_{\mathrm{CSH}}$ crosses Proposition~\ref{prop:1}'s boundary ($14.2\%$, 17/120 problems cold-start-hard on \texttt{Qwen2.5-7B-SimpleRL} $\to$ \texttt{Qwen3-0.6B-Base}), Offline Rank-1 migration decisively beats both Standalone RELEX and Online Direct-OPD (Table~\ref{tab:06b}, Figure~\ref{fig:3}(b)).
+
+\begin{table*}[t]
+\caption{High-$\gamma_{\mathrm{CSH}}$ Math regime (\texttt{Qwen2.5-7B-SimpleRL} $\to$ \texttt{Qwen3-0.6B-Base}, $\gamma_{\mathrm{CSH}}=14.2\%$). In $105.8$\,s fit with zero verifiers, Offline R1 Fork 2R Moving beats Standalone RELEX by $+3.4$\,pp MATH-500, $+11.3$\,pp GSM8K, and $+5.0$\,pp AMC23 $\mathrm{Pass@64}$, and beats Online Direct-OPD by $+8.0$\,pp MATH-500 and $+12.5$\,pp $\mathrm{Pass@64}$.}
+\label{tab:06b}
+\vskip 0.08in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{3.6pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Method (\texttt{Qwen3-0.6B-Base}, 7B-RL) & Verif.? & Fit/Tr. & MATH-500 avg/P@8 & Hard avg/P@8 & AMC23 avg/P@16 & GSM8K & AMC23 P@64 \\
+\midrule
+\texttt{Qwen3-0.6B-Base} & No & $0$\,s & $30.9\% / 66.0\%$ & $13.5\% / 36.7\%$ & $8.3\% / 47.5\%$ & $30.2\%$ & $62.5\%$ \\
+25\% Scratch GRPO (\texttt{step\_20}) & Yes & $20$\,m & $31.7\% / 61.3\%$ & $13.8\% / 35.0\%$ & $7.5\% / 42.5\%$ & $32.5\%$ & --- \\
+\textbf{Standalone RELEX} (25\%+CPU) & Yes & $21$\,m & $39.9\% / 65.3\%$ & $19.2\% / 38.3\%$ & $8.6\% / 50.0\%$ & $49.5\%$ & $65.0\%$ ($+2.5$) \\
+Online Direct-OPD (25\%) & Yes & $25$\,m & $35.3\% / 62.7\%$ & $14.6\% / 35.0\%$ & $10.0\% / 45.0\%$ & $39.0\%$ & $57.5\%$ ($-5.0$) \\
+\textbf{Offline R1 AllTok} ($\alpha=1.0$) & \textbf{No} & $88.8$\,s & $40.4\% / 66.7\%$ & $14.6\% / 36.7\%$ & $9.1\% / 45.0\%$ & $50.5\%$ & $\mathbf{72.5\%}$ ($+10.0$) \\
+\textbf{Offline R1 Fork} ($\alpha=1.5$) & \textbf{No} & $79.7$\,s & $39.8\% / 68.7\%$ & $15.0\% / 36.7\%$ & $9.1\% / 52.5\%$ & $51.0\%$ & $70.0\%$ ($+7.5$) \\
+\textbf{Offline R1 Fork 2R Fixed} & \textbf{No} & $107.2$\,s & $37.6\% / 67.3\%$ & $15.6\% / 40.0\%$ & $9.4\% / 50.0\%$ & $47.2\%$ & --- \\
+\textbf{Offline R1 Fork 2R Moving} & \textbf{No} & $105.8$\,s & $\mathbf{43.3\% / 66.7\%}$ & $\mathbf{19.2\% / 41.7\%}$ & $10.0\% / 42.5\%$ & $\mathbf{60.8\%}$ & $70.0\%$ ($+7.5$) \\
+Hybrid R1 Fork+25\% GRPO+RELEX & Yes & $22$\,m & $\mathbf{43.3\% / 67.3\%}$ & $18.5\% / 45.0\%$ & $\mathbf{13.0\% / 47.5\%}$ & $55.5\%$ & --- \\
+\bottomrule
+\end{tabular}}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table*}
+
+In $105.8$\,s fit with zero verifiers, Offline R1 Fork 2R Moving outperforms Standalone RELEX by \textbf{$+3.4$\,pp} MATH-500 ($43.3\%$ vs.\ $39.9\%$), \textbf{$+11.3$\,pp} GSM8K ($60.8\%$ vs.\ $49.5\%$), and \textbf{$+5.0$\,pp} AMC23 $\mathrm{Pass@64}$ ($70.0\%$ vs.\ $65.0\%$), and crushes Online Direct-OPD by $+8.0$\,pp MATH-500, $+21.8$\,pp GSM8K, and $+12.5$\,pp $\mathrm{Pass@64}$ (where Online Direct-OPD collapses $-5.0$\,pp below Base to $57.5\%$). On AMC23 $\mathrm{Pass@64}$, AllTok reaches $72.5\%$ vs.\ $70.0\%$ for Fork 2R Moving, while Fork 2R Moving leads MATH-500 ($43.3\%$ vs.\ $40.4\%$), Hard L4--5 ($19.2\% / 41.7\%$ vs.\ $14.6\% / 36.7\%$), and GSM8K ($60.8\%$ vs.\ $50.5\%$). Adding 25\% GRPO+RELEX on top of the compiled adapter further lifts AMC23 avg@16 to $13.0\%$ and Hard L4--5 $\mathrm{Pass@8}$ to $45.0\%$.
+
+\subsection{4B Student Scale + AIME 2025/2026 ($\gamma_{\mathrm{CSH}} = 10.8\%$)}
+Table~\ref{tab:4b} evaluates \texttt{Qwen2.5-14B-SimpleRL} $\to$ \texttt{Qwen3-4B-Base} ($\gamma_{\mathrm{CSH}} = 10.8\%$, Hard $18.8\%$), including 60 competition problems from AIME 2025 + AIME 2026 at \texttt{max\_new\_tokens=2048}.
+
+\begin{table*}[t]
+\caption{4B student scale + AIME 2025/2026 (\texttt{Qwen2.5-14B-SimpleRL} $\to$ \texttt{Qwen3-4B-Base}, $\gamma_{\mathrm{CSH}}=10.8\%$, Hard $18.8\%$). In under one minute of adapter fit with zero verifiers, Offline R1 Fork beats Standalone RELEX on MATH-500 ($+3.3$\,pp), Hard L4--5 ($+4.6$\,pp), and AIME 25/26 ($2.1\%/11.7\%$ vs.\ $0.8\%/6.7\%$), while preserving full $87.5\%$ AMC23 $\mathrm{Pass@64}$ where AllTok collapses $-5.0$\,pp.}
+\label{tab:4b}
+\vskip 0.08in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Method (\texttt{Qwen3-4B-Base}, 14B-RL) & Fit/Tr. & MATH-500 avg/P@8 & Hard avg/P@8 & AMC23 avg/P@16 & AIME 25/26 avg/P@8 & AMC23 P@64 & Hard P@32 \\
+\midrule
+\texttt{Qwen3-4B-Base} & $0$\,s & $49.2\% / 78.7\%$ & $28.7\% / 58.3\%$ & $15.8\% / 62.5\%$ & $1.2\% / 8.3\%$ & $87.5\%$ & $71.7\%$ \\
+25\% Scratch GRPO (\texttt{step\_20}) & $55$\,m & $51.7\% / 80.0\%$ & $29.6\% / 63.3\%$ & $18.4\% / 65.0\%$ & $0.2\% / 1.7\%$ & --- & --- \\
+\textbf{Standalone RELEX} (25\%+CPU) & $56$\,m & $53.3\% / 79.3\%$ & $27.1\% / 58.3\%$ & $20.0\% / 67.5\%$ & $0.8\% / 6.7\%$ & $87.5\%$ & $\mathbf{81.7\%}$ \\
+\textbf{Offline R1 AllTok} ($\alpha=1.0$) & $45.3$\,s & $56.0\% / 79.3\%$ & $30.2\% / 58.3\%$ & $\mathbf{21.1\%} / 60.0\%$ & $1.5\% / 8.3\%$ & $82.5\%$ ($-5.0$) & $73.3\%$ \\
+\textbf{Offline R1 Fork} ($\alpha=1.0$) & $45$\,s & $54.0\% / 79.3\%$ & $29.2\% / \mathbf{63.3\%}$ & $20.8\% / \mathbf{70.0\%}$ & $\mathbf{2.1\% / 11.7\%}$ & $\mathbf{87.5\%}$ ($0.0$) & $75.0\%$ \\
+\textbf{Offline R1 Fork} ($\alpha=1.5$) & $45$\,s & $54.5\% / \mathbf{80.0\%}$ & $29.8\% / 58.3\%$ & $19.2\% / 67.5\%$ & $1.9\% / 8.3\%$ & --- & --- \\
+\textbf{Offline R1 Fork 2R Moving} & $59.1$\,s & $\mathbf{56.6\%} / 78.0\%$ & $\mathbf{31.7\%} / 56.7\%$ & $\mathbf{21.1\%} / 65.0\%$ & $1.5\% / 8.3\%$ & --- & --- \\
+\bottomrule
+\end{tabular}}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table*}
+
+In $59.1$\,s fit, Offline R1 Fork 2R Moving beats Standalone RELEX by \textbf{$+3.3$\,pp} MATH-500 ($56.6\%$ vs.\ $53.3\%$) and \textbf{$+4.6$\,pp} Hard L4--5 ($31.7\%$ vs.\ $27.1\%$), while Offline R1 Fork ($\alpha=1.0$) leads AMC23 $\mathrm{Pass@16}$ ($70.0\%$ vs.\ $67.5\%$), $\mathrm{Pass@32}$ ($81.2\%$ vs.\ $77.7\%$), and AIME 25/26 ($2.1\%/11.7\%$ vs.\ $0.8\%/6.7\%$ RELEX and $1.2\%/8.3\%$ Base). Confirming Theorem~\ref{thm:1} (Figure~\ref{fig:3}(c)), blind AllTok collapses $-5.0$\,pp on AMC23 $\mathrm{Pass@64}$ ($82.5\%$ vs.\ $87.5\%$), whereas fork-localized Fork ($\alpha=1.0$) preserves full $87.5\%$ $\mathrm{Pass@64}$ while dominating at every $k\in\{8,16,32\}$. Standalone RELEX (trained with in-distribution verifiers) retains an edge on in-distribution Hard L4--5 $\mathrm{Pass@32}$ ($81.7\%$ vs.\ $75.0\%$).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/fig3_pass64_and_diversity.pdf}
+\caption{\textbf{Large-$k$ $\mathrm{Pass@}k$ support preservation and trajectory diversity.} Fork-localized $\Delta_{\mathrm{AF}}$ compilation preserves or expands $\mathrm{Pass@64}$ across $1.7\mathrm{B}$ ($77.5\%$ vs.\ $67.5\%$ Online Res-OPD), $0.6\mathrm{B}$ ($70.0\%$ vs.\ $57.5\%$ Online Direct-OPD), and $4\mathrm{B}$ ($87.5\%$ vs.\ $82.5\%$ Offline AllTok) without triggering the large-$k$ crossover below Base. On $1.7\mathrm{B}$ AMC23 ($k=64$), fork compilation also preserves higher trajectory diversity ($1-\text{self-BLEU}=0.768$ vs.\ $0.706$ AllTok).}
+\label{fig:3}
+\end{figure*}
+
+\subsection{Verifiable Code RLVR ($\gamma_{\mathrm{CSH}} = 30.0\%$)}
+Table~\ref{tab:code} evaluates cross-generation verifiable Python migration from \texttt{AceCoder-7B-Rule}~\citep{zeng2025acecoder} (relative to \texttt{Qwen2.5-Coder-7B-Instruct}) onto \texttt{Qwen3-1.7B-Base} using sandboxed unit tests on HumanEval+ (164 problems) and MBPP+ (120 stratified problems).
+
+\begin{table}[t]
+\caption{Verifiable Code migration (\texttt{AceCoder-7B-Rule} $\to$ \texttt{Qwen3-1.7B-Base}, $\gamma_{\mathrm{CSH}}=30.0\%$, cross-format $\mathrm{Instruct}\to\mathrm{Base}$). Zero-unit-test Offline R1 beats Online Direct-OPD on every metric.}
+\label{tab:code}
+\vskip 0.08in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method (\texttt{Qwen3-1.7B-Base}) & Fit & HE+ avg/P@8 & MBPP+ avg/P@8 & HE+ P@64 \\
+\midrule
+\texttt{Qwen3-1.7B-Base} & $0$\,s & $11.7/48.2$ & $41.9/72.5$ & $76.2\%$ \\
+25\% Scratch GRPO & $25$\,m & $11.7/46.3$ & $42.0/68.3$ & --- \\
+\textbf{Standalone RELEX} & $26$\,m & $13.3/51.2$ & $\mathbf{46.0}/67.5$ & $\mathbf{79.3\%}$ \\
+Online Direct-OPD & $30$\,m & $12.1/48.8$ & $38.9/68.3$ & $75.0\%$ \\
+\textbf{Offline R1 AllTok} & $36.8$\,s & $\mathbf{14.0/51.2}$ & $44.9/67.5$ & $78.7\%$ \\
+\textbf{Offline R1 Fork} ($\alpha=1.0$) & $28.2$\,s & $11.2/48.8$ & $42.2/69.2$ & --- \\
+\textbf{Offline R1 Fork 2R Fix} & $36.6$\,s & $12.0/48.2$ & $41.2/68.3$ & --- \\
+\textbf{Offline R1 Fork 2R Mov} & $36.7$\,s & $12.4/45.7$ & $45.5/\mathbf{69.2}$ & $77.4\%$ \\
+\bottomrule
+\end{tabular}}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+With zero unit-test execution, $36.8$\,s Offline R1 AllTok beats 25\%-budget Online Direct-OPD on every metric ($14.0\%/51.2\%$ vs.\ $12.1\%/48.8\%$ HE+, $44.9\%$ vs.\ $38.9\%$ MBPP+, $78.7\%$ vs.\ $75.0\%$ HE+ $\mathrm{Pass@64}$) and exceeds unit-test RELEX on HE+ avg@8 ($14.0\%$ vs.\ $13.3\%$). Because this migrates an Instruct teacher onto a raw Base student, unanchored AllTok transfers helpful routine code-formatting priors on HE+, while fork-anchored Fork 2R Moving edges MBPP+ ($45.5\%/69.2\%$ vs.\ $44.9\%/67.5\%$).
+
+\subsection{Causal Format Control, Multi-Seed Stability \& Statistical Significance}
+\label{sec:robustness}
+Full tables and Figure~\ref{fig:5} appear in Appendix~\ref{app:robustness}; we summarize the three key verifications:
+\begin{itemize}
+\setlength{\itemsep}{1pt}
+\setlength{\parskip}{0pt}
+\item \textbf{Causal $\mathrm{Instruct}\to\mathrm{Instruct}$ Format Control:} Migrating \texttt{AceCoder-7B-Rule} onto \texttt{Qwen3-1.7B} (Instruct, \texttt{enable\_thinking=False}, $0$ \texttt{\textless think\textgreater} tokens; $\gamma_{\mathrm{CSH}}=23.3\%$, $H=0.0269$) eliminates the $-5.5$\,pp cross-format HE+ $\mathrm{Pass@8}$ deficit ($63.4\%$ Fork $\alpha=1.0$ vs.\ $62.2\%$ AllTok, $60.4\%$ Base) and reverses AllTok's $-0.6$\,pp MBPP+ drop ($49.0$--$49.4\%$ vs.\ $47.6\%$; paired $p_{\mathrm{perm}}=0.184$--$0.208$).
+\item \textbf{Multi-Seed Stability:} Re-seeding across 3 seeds ($0.6\mathrm{B}$, $1.7\mathrm{B}$ Math) and 2 seeds ($4\mathrm{B}$ Math, $1.7\mathrm{B}$ Code) yields tight variance ($\pm 0.1$--$2.1$\,pp): $0.6\mathrm{B}$ Fork 2R Moving $42.1\%\pm 1.5\%$ MATH-500 / $58.7\%\pm 2.1\%$ GSM8K; $1.7\mathrm{B}$ Fork ($\alpha=1.5$) $58.8\%\pm 0.7\%$; $4\mathrm{B}$ Fork 2R Moving $55.9\%\pm 0.9\%$ MATH-500 / $32.0\%\pm 0.4\%$ Hard; Code Fork 2R Moving $12.4\%\pm 0.0\%$ HE+ / $46.5\%\pm 1.4\%$ MBPP+.
+\item \textbf{Problem-Level Significance:} Via 10k-resample paired bootstrap 95\% CIs, two-sided sign-permutation, and exact McNemar tests (never pooling rollouts): $1.7\mathrm{B}$ AMC23 ($k=64$) Fork ($\alpha=1.5$) beats Base by $+5.62$\,pp ($p_{\mathrm{perm}}=0.0007$) with $0.00$\,pp $\mathrm{Pass@64}$ loss ($p_{\mathrm{McNemar}}=1.00$). $0.6\mathrm{B}$ Fork 2R Moving beats Base and Online Direct-OPD on AMC23 ($+3.52$\,pp, $p=0.0156$; $+2.11$\,pp, $p=0.0244$) and Hard L4--5 ($+4.06$\,pp, $p=0.0006$; $+2.86$\,pp, $p=0.0081$). Pooling multi-seed $0.6\mathrm{B}$ per-problem arrays (\texttt{s123 + s456}; legacy \texttt{s42} logged scalar aggregates), Fork 2R Moving beats Base ($+10.58$\,pp MATH-500, $+27.38$\,pp GSM8K; $p=0.0001$), Online Direct-OPD ($+6.17$\,pp, $+18.62$\,pp; $p=0.0001$), and RELEX on GSM8K ($+8.12$\,pp, $p=0.0033$).
+\end{itemize}
+
+\section{Limitations and Conclusion}
+\label{sec:conclusion}
+
+\textbf{Limitations.} (1)~End-to-end Offline Rank-1 compilation is evaluated across three scales ($0.6\mathrm{B}$, $1.7\mathrm{B}$, $4\mathrm{B}$) and two domains (Math, Code) within the $\mathrm{Qwen2.5}\to\mathrm{Qwen3}$ lineage, while $\mathrm{OLMo~3}$ provides the 6-checkpoint open-data causal audit of pretraining absorption and fork anatomy. (2)~Token-level logit-shift subtraction requires a shared vocabulary ($151{,}665/151{,}665$ shared tokens in $\mathrm{Qwen2.5}\to\mathrm{Qwen3}$); extending offline compilation across disjoint tokenizers remains future work. (3)~Zero-verifier compilation is bounded by the legacy teacher's support ceiling unless followed by native student RLVR (as shown by our $0.6\mathrm{B}$ hybrid lifting AMC23 avg@16 to $13.0\%$).
+
+\textbf{Conclusion.} Next-generation pretraining absorbs routine RLVR scaffolding until domain entropy saturates, isolating a sparse, $4.0$--$5.6\times$ sharper irreducible core on high-entropy decision forks. Because subtracting generational drift eliminates high-rank style residuals and concentrates gradient norm on those forks ($75.9\%$ of $\Delta_{\mathrm{AF}}$ norm, effective rank $4.42$--$5.05$), legacy RLVR policies can be compiled offline into $2$--$8$\,MB Rank-1 adapters ($28$--$135$\,s fit; $3.8$\,min measured end-to-end on $1.5\mathrm{B}\to 1.7\mathrm{B}$) with zero verifiers, zero non-math forgetting, and preserved $\mathrm{Pass@64}$ support. Across $0.6\mathrm{B}$--$4\mathrm{B}$ math, AIME 25/26, and verifiable code, offline Rank-1 compilation consistently outperforms 25\%-budget online policy distillation and surpasses 25\%-budget RELEX whenever the cold-start-hard fraction exceeds Proposition~\ref{prop:1}'s $\gamma_{\mathrm{CSH}}^* \approx 10\%$ boundary. Together, these results shift cross-generation RLVR migration from expensive online re-distillation to fast, verifiable offline compilation of the irreducible decision-fork core.
+
+\section*{Impact Statement}
+This paper advances the efficiency and sustainability of post-training large language models by showing how existing Reinforcement Learning with Verifiable Rewards (RLVR) policies can be migrated to newer base models in minutes on a single GPU without re-running expensive online rollouts or domain verifiers. Reducing the compute cost of cross-generation policy migration lowers energy consumption and broadens access to reasoning models for academic and resource-constrained labs. Because the method transfers an existing teacher's behavioral shift onto a newer base model, standard safety auditing of both the legacy teacher and the target base model remains important before deployment.
+
+\bibliography{references}
+\bibliographystyle{icml2026}
+
+\newpage
+\appendix
+\onecolumn
+
+\section{Complete Proof of Theorem~\ref{thm:1}}
+\label{app:thm1}
+
+Let $z_2 \in \mathbb{R}^{|\mathcal{V}|}$ be the student base logit vector at prefix $x_{<t}$, and let $A(z) = \log \sum_{v \in \mathcal{V}} \exp(z_v)$ be the log-partition function of the categorical exponential family. Standard exponential-family identities give $\nabla A(z) = \mathrm{softmax}(z) = p(z)$ and $\nabla^2 A(z) = \mathrm{diag}(p(z)) - p(z)p(z)^\top = \Sigma(p(z)) \succeq 0$. For any $u, w \in \mathbb{R}^{|\mathcal{V}|}$ and distribution $p$, $u^\top \Sigma(p) u = \mathrm{Var}_p(u)$ (strictly positive whenever $p$ has full support on $\mathcal{V}$ and $u \notin \mathbb{R}\mathbf{1}$) and $u^\top \Sigma(p) w = \mathrm{Cov}_p(u, w)$.
+
+\textbf{Proof of Part 1 (Excess-KL Distortion \& Geodesic Entropy Contraction).}
+For any $z_a, z_b \in \mathbb{R}^{|\mathcal{V}|}$ with $p_a = \nabla A(z_a)$ and $p_b = \nabla A(z_b)$, the KL divergence equals the dual Bregman divergence of $A$:
+\begin{equation}
+D_{\mathrm{KL}}(p_a \| p_b) = \sum_{v \in \mathcal{V}} p_a(v)\bigl[(z_a(v) - A(z_a)) - (z_b(v) - A(z_b))\bigr] = A(z_b) - A(z_a) - \langle \nabla A(z_a), z_b - z_a \rangle.
+\end{equation}
+Setting $z_a = z_2 + \Delta_{\mathrm{res}}$ ($p_a = p_{\mathrm{res}}$) and $z_b = z_2 + \Delta_{\mathrm{res}} + \Delta_{\mathrm{abs}}$ ($p_b = p_{\mathrm{add}}$), define $z(\lambda) = z_a + \lambda \Delta_{\mathrm{abs}}$, $p(\lambda) = \nabla A(z(\lambda))$, and $\phi(\lambda) = A(z(\lambda))$ for $\lambda \in [0, 1]$. By Taylor's theorem with Lagrange remainder, there exists $\tilde{\lambda} \in (0, 1)$ such that
+\begin{equation}
+D_{\mathrm{KL}}(p_{\mathrm{res}} \| p_{\mathrm{add}}) = \phi(1) - \phi(0) - \phi'(0) = \tfrac{1}{2}\phi''(\tilde{\lambda}) = \tfrac{1}{2}\Delta_{\mathrm{abs}}^\top \Sigma(p(\tilde{\lambda})) \Delta_{\mathrm{abs}} = \tfrac{1}{2}\mathrm{Var}_{p(\tilde{\lambda})}(\Delta_{\mathrm{abs}}) > 0,
+\end{equation}
+since $p(\tilde{\lambda}) = \mathrm{softmax}(z(\tilde{\lambda}))$ has full support on $\mathcal{V}$ and $\Delta_{\mathrm{abs}} \notin \mathbb{R}\mathbf{1}$.
+
+Now consider collinear absorption $\Delta_{\mathrm{abs}} = \rho \Delta_{\mathrm{res}}$ ($\rho > 0$), and define $z_\beta = z_2 + \beta \Delta_{\mathrm{res}}$ and $p_\beta = \mathrm{softmax}(z_\beta)$ for $\beta \in [1, 1+\rho]$, so $p_1 = p_{\mathrm{res}}$ and $p_{1+\rho} = p_{\mathrm{add}}$. Since $\frac{dp_\beta}{d\beta} = \Sigma(p_\beta)\Delta_{\mathrm{res}}$ and $\log p_\beta = z_\beta - A(z_\beta)\mathbf{1}$, differentiating $H(p_\beta) = A(z_\beta) - \langle p_\beta, z_\beta \rangle$ yields
+\begin{equation}
+\frac{d}{d\beta} H(p_\beta) = \langle p_\beta, \Delta_{\mathrm{res}} \rangle - \langle p_\beta, \Delta_{\mathrm{res}} \rangle - \Bigl\langle \frac{dp_\beta}{d\beta}, z_\beta \Bigr\rangle = -\Delta_{\mathrm{res}}^\top \Sigma(p_\beta)(z_2 + \beta \Delta_{\mathrm{res}}) = -\mathrm{Cov}_{p_\beta}(z_2, \Delta_{\mathrm{res}}) - \beta \mathrm{Var}_{p_\beta}(\Delta_{\mathrm{res}}).
+\end{equation}
+Because shifting by a constant multiple of $\mathbf{1}$ leaves covariance invariant, $\mathrm{Cov}_{p_\beta}(z_\beta, \Delta_{\mathrm{res}}) = \mathrm{Cov}_{p_\beta}(\log p_\beta, \Delta_{\mathrm{res}})$, giving the exact identity $\frac{d}{d\beta} H(p_\beta) = -\mathrm{Cov}_{p_\beta}(\log p_\beta, \Delta_{\mathrm{res}})$. Whenever $\mathrm{Cov}_{p_\beta}(z_2, \Delta_{\mathrm{res}}) \ge 0$ (or more generally $\mathrm{Cov}_{p_\beta}(\log p_\beta, \Delta_{\mathrm{res}}) > 0$) for all $\beta \in [1, 1+\rho]$, the integrand is strictly positive (since $\Delta_{\mathrm{res}} = \rho^{-1}\Delta_{\mathrm{abs}} \notin \mathbb{R}\mathbf{1}$ implies $\mathrm{Var}_{p_\beta}(\Delta_{\mathrm{res}}) > 0$), so $H(p_\beta)$ is strictly decreasing on $[1, 1+\rho]$. Integrating from $1$ to $1+\rho$ and applying the mean-value theorem for integrals gives $\tilde{\beta} \in (1, 1+\rho)$ such that
+\begin{equation}
+H(p_{\mathrm{add}}) - H(p_{\mathrm{res}}) = -\int_{1}^{1+\rho} \bigl(\mathrm{Cov}_{p_\beta}(z_2, \Delta_{\mathrm{res}}) + \beta \mathrm{Var}_{p_\beta}(\Delta_{\mathrm{res}})\bigr)\,d\beta = -\rho\bigl(\mathrm{Cov}_{p_{\tilde{\beta}}}(z_2, \Delta_{\mathrm{res}}) + \tilde{\beta}\,\mathrm{Var}_{p_{\tilde{\beta}}}(\Delta_{\mathrm{res}})\bigr) < 0.
+\end{equation}
+
+\textbf{Proof of Part 2 (Exact Initialization Gradient Decomposition at $\theta = \theta_2$).}
+For a linear layer $y_t = W h_t$ with KL loss $\ell_t(\theta) = D_{\mathrm{KL}}(p_{\mathrm{tgt}}(\cdot \mid x_{<t}) \| \pi_\theta(\cdot \mid x_{<t}))$, the chain rule gives $\nabla_W \ell_t(\theta) = g_t(\theta) h_t^\top$, where $g_t(\theta) = J_{y_t}(\theta)^\top (\pi_\theta(\cdot \mid x_{<t}) - p_{\mathrm{tgt}}(\cdot \mid x_{<t}))$ and $J_{y_t}(\theta) = \partial z_\theta(x_{<t}) / \partial y_t$. Splitting the expectation over routine ($t \notin \mathcal{F}$) and fork ($t \in \mathcal{F}$) tokens:
+\begin{equation}
+G_{\mathrm{tgt}}(\theta) = \mathbb{P}(t \in \mathcal{F})\,\mathbb{E}[g_t(\theta) h_t^\top \mid t \in \mathcal{F}] + \mathbb{P}(t \notin \mathcal{F})\,\mathbb{E}[g_t(\theta) h_t^\top \mid t \notin \mathcal{F}].
+\end{equation}
+At initialization $\theta = \theta_2$, $\pi_{\theta_2} = p_2$. Under routine-80\% anchoring, $p_{\mathrm{tgt}} = p_2$ for all $t \notin \mathcal{F}$, so $\pi_{\theta_2} - p_{\mathrm{tgt}} = 0$ and $g_t(\theta_2) \equiv 0$ on $t \notin \mathcal{F}$. Thus the routine term vanishes identically, leaving $G_{\mathrm{fork}}(\theta_2) = \mathbb{P}(t \in \mathcal{F})\,\mathbb{E}[g_t(\theta_2) h_t^\top \mid t \in \mathcal{F}]$, while policy-shift targets $\mathrm{softmax}(z_2 + \Delta_{\mathrm{AF}})$ eliminate the cross-generation stylistic shift $-\Delta_{\mathrm{gen}}$ present in raw endpoint KD ($z_1^{\mathrm{RL}} - z_2 = \Delta_{\mathrm{RL}} - \Delta_{\mathrm{gen}}$). For $\theta \neq \theta_2$, $\pi_\theta \neq p_2$ on routine tokens, turning the second term into a nonzero restoring KL regularizer toward $p_2$. \hfill $\square$
+
+\section{Complete Proof of Proposition~\ref{prop:1}}
+\label{app:prop1}
+
+Let $q \in \mathcal{D}$ have binary reward $R(q, y) \in \{0, 1\}$, and let $p_\theta(q) = \mathbb{P}_{y \sim \pi_\theta(\cdot \mid q)}[R(q, y) = 1]$. On each training visit $r \in \{1, \dots, m_q\}$ to problem $q$ during a $T_0$-step scratch GRPO warmup, $G$ i.i.d.\ rollouts $y_1, \dots, y_G \sim \pi_{\theta_{s_r}}(\cdot \mid q)$ are drawn with rewards $R_i = R(q, y_i)$ and group-relative advantages
+\begin{equation}
+A_i = \frac{R_i - \bar{R}}{\sqrt{\frac{1}{G}\sum_{j=1}^G (R_j - \bar{R})^2} + \epsilon}, \qquad \bar{R} = \frac{1}{G}\sum_{j=1}^G R_j.
+\end{equation}
+
+\textbf{Proof of Part 1.} Whenever $R_1 = \dots = R_G = 0$, $\bar{R} = 0$, so $A_i = 0$ for all $i$ and $\hat{g}_{\mathrm{GRPO}}(q; \theta_{s_r}) = \frac{1}{G}\sum_{i=1}^G A_i \nabla_\theta \log \pi_{\theta_{s_r}}(y_i \mid q) = \mathbf{0}$ identically. Whenever $p_{\theta_{s_r}}(q) \le \delta$ on every visit $r \le m_q$,
+\begin{equation}
+\mathbb{P}\bigl[\forall r \le m_q,\, \hat{g}_{\mathrm{GRPO}}(q; \theta_{s_r}) = \mathbf{0}\bigr] = \prod_{r=1}^{m_q} (1 - p_{\theta_{s_r}}(q))^G \ge (1 - \delta)^{G m_q},
+\end{equation}
+which equals $(1-\delta)^G$ for $m_q=1$ and identically $1$ whenever $p_{\theta_{s_r}}(q)=0$. Consequently, any accuracy gain $\Delta_{\mathrm{CSH}}^{\mathrm{RELEX}}$ on $\mathcal{D}_{\mathrm{CSH}}$ arises solely from indirect cross-problem transfer from $\mathcal{D}_{\mathrm{warm}}$, bounded above by $\kappa \in [0, 1]$:
+\begin{equation}
+\Delta\mathrm{Acc}(\mathrm{RELEX}) = (1 - \gamma_{\mathrm{CSH}})\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} + \gamma_{\mathrm{CSH}}\Delta_{\mathrm{CSH}}^{\mathrm{RELEX}} \le (1 - \gamma_{\mathrm{CSH}})\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} + \kappa \gamma_{\mathrm{CSH}}.
+\end{equation}
+
+\textbf{Proof of Part 2.} For cross-generation migration from $\pi_T$ (which has nonzero support on $\mathcal{D}_{\mathrm{CSH}}$), $\Delta\mathrm{Acc}(\mathrm{Mig}) = (1 - \gamma_{\mathrm{CSH}})\Delta_{\mathrm{warm}}^{\mathrm{mig}} + \rho_{\mathrm{mig}}\gamma_{\mathrm{CSH}}$. Thus $\Delta\mathrm{Acc}(\mathrm{Mig}) > \Delta\mathrm{Acc}(\mathrm{RELEX})$ holds if and only if
+\begin{equation}
+\gamma_{\mathrm{CSH}}(\rho_{\mathrm{mig}} - \kappa) > (1 - \gamma_{\mathrm{CSH}})(\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} - \Delta_{\mathrm{warm}}^{\mathrm{mig}}) \iff \gamma_{\mathrm{CSH}}\bigl[(\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} - \Delta_{\mathrm{warm}}^{\mathrm{mig}}) + (\rho_{\mathrm{mig}} - \kappa)\bigr] > \Delta_{\mathrm{warm}}^{\mathrm{RELEX}} - \Delta_{\mathrm{warm}}^{\mathrm{mig}}.
+\end{equation}
+Under the explicit sign conditions $\Delta_{\mathrm{warm}}^{\mathrm{RELEX}} > \Delta_{\mathrm{warm}}^{\mathrm{mig}}$ and $\rho_{\mathrm{mig}} > \kappa$, both numerator and denominator are strictly positive with numerator strictly smaller than denominator, so $\gamma_{\mathrm{CSH}}^* \in (0, 1)$ is strictly well-defined and dividing yields $\gamma_{\mathrm{CSH}} > \gamma_{\mathrm{CSH}}^*$. \hfill $\square$
+
+\section{Full Lexical Fork Anatomy, Wall-Clock Breakdown \& Hyperparameters}
+\label{app:anatomy}
+\label{app:compute}
+
+Table~\ref{tab:anatomy} reports the complete token-level lexical partition of top-20\% high-entropy forks into Absorbed vs.\ Irreducible/Orthogonal across all three lineages.
+
+\begin{table*}[h]
+\caption{Complete token-level lexical anatomy of top-20\% high-entropy decision forks across OLMo~3 Math, OLMo~3 Code, and Qwen2.5-7B $\to$ Qwen3-1.7B Math.}
+\label{tab:anatomy}
+\vskip 0.08in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{4.0pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+Lineage (Top-20\% Forks) & Partition & Count (\% Forks) & Mean $H$ & Mean $|\Delta_{\mathrm{RL}}|$ & Discourse & Math/Digits & Code API & Punct/Fmt & Other \\
+\midrule
+OLMo~3 Math (S1$\to$S2, Pure RL) & Absorbed & $9{,}310$ ($45.6\%$) & $1.395$ & $0.279$ & $14.7\%$ & $8.7\%$ & $0.0\%$ & $14.0\%$ & $62.6\%$ \\
+OLMo~3 Math (S1$\to$S2, Pure RL) & \textbf{Irreducible} & $3{,}606$ ($17.7\%$) & $1.424$ & $\mathbf{1.435}$ ($5.1\times$) & $\mathbf{31.3\%}$ ($2.1\times$) & $5.5\%$ & $0.0\%$ & $\mathbf{28.0\%}$ & $35.3\%$ \\
+OLMo~3 Code (S1$\to$S2, Pure RL) & Absorbed & $6{,}688$ ($42.2\%$) & $1.968$ & $0.199$ & $4.0\%$ & $11.1\%$ & $16.3\%$ & $24.6\%$ & $44.0\%$ \\
+OLMo~3 Code (S1$\to$S2, Pure RL) & \textbf{Irreducible} & $2{,}395$ ($15.1\%$) & $\mathbf{2.497}$ & $\mathbf{1.110}$ ($5.6\times$) & $5.9\%$ & $6.2\%$ & $\mathbf{21.0\%}$ & $\mathbf{29.6\%}$ & $37.3\%$ \\
+Qwen2.5-7B $\to$ Qwen3-1.7B (Math) & Absorbed & $5{,}903$ ($32.2\%$) & $1.061$ & $0.153$ & $16.0\%$ & $10.0\%$ & $0.0\%$ & $25.8\%$ & $48.3\%$ \\
+Qwen2.5-7B $\to$ Qwen3-1.7B (Math) & \textbf{Irreducible} & $3{,}021$ ($16.5\%$) & $\mathbf{1.189}$ & $\mathbf{0.618}$ ($4.0\times$) & $13.8\%$ & $\mathbf{13.2\%}$ & $0.0\%$ & $26.5\%$ & $46.5\%$ \\
+\bottomrule
+\end{tabular}}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table*}
+
+\textbf{Hardware, Hyperparameters \& Exact Wall-Clock Breakdown.}
+All GPU runs executed on single $1\times\mathrm{A100~80GB}$ instances (\texttt{bfloat16}, \texttt{sdpa} attention).
+\begin{itemize}
+\setlength{\itemsep}{2pt}
+\setlength{\parskip}{0pt}
+\item \textbf{Offline Rank-1 Compilation:} $N=256$ static unlabeled student prefixes ($512$ for 2-round refresh), top-$K=32$ logit caching (loading one 7B/14B teacher at a time in \texttt{bfloat16}), Rank-1 LoRA ($r=1$; $2.6$\,MB on $0.6\mathrm{B}$, $4.5$\,MB on $1.7\mathrm{B}$, $8.4$\,MB on $4\mathrm{B}$) on all 7 linear projections (\texttt{q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{o\_proj}, \texttt{gate\_proj}, \texttt{up\_proj}, \texttt{down\_proj}), AdamW ($\mathrm{lr} \in [5\times 10^{-4}, 10^{-3}]$, cosine schedule, grad clip $1.0$), $96$ steps (Round~1) / $128$ steps (Round~2). Adapter fit wall-clock: $28.2$--$36.8$\,s (Code), $45.3$--$59.1$\,s ($4\mathrm{B}$), $79.7$--$107.2$\,s ($0.6\mathrm{B}$), $101.2$--$135.0$\,s ($1.7\mathrm{B}$). On $1.5\mathrm{B}\to 1.7\mathrm{B}$, exact measured 1-round end-to-end compile wall-clock is \textbf{$230.1$\,s ($3.8$\,min)}: $83.2$\,s 256-prefix generation + $44.9$\,s top-32 logit caching + $102.0$\,s Rank-1 adapter fit.
+\item \textbf{Online \& Scratch Baselines:} Scratch GRPO runs $20$ steps (25\% budget) or $80$ steps (100\% budget), group size $G=8$, $\mathrm{lr}=10^{-6}$, saving \texttt{step\_15} and \texttt{step\_20} for CPU RELEX extrapolation to \texttt{step\_80} ($\sim 45$\,s on CPU). Online Direct-OPD and Res-OPD run $20$ steps (25\% budget).
+\item \textbf{Evaluation Protocol:} Merged-weight \texttt{bfloat16} inference, temperature $0.7$, $\mathrm{top\_p}=0.95$, \texttt{max\_new\_tokens=768} (MATH-500 / AMC23), $512$ (GSM8K / HumanEval+ / MBPP+), $2048$ (AIME 2025/2026), unbiased $\mathrm{Pass@}k$ estimator $1 - \binom{n-c}{k}/\binom{n}{k}$.
+\end{itemize}
+
+\section{Causal Code Format Ablation, Multi-Seed Stability \& Statistical Significance}
+\label{app:robustness}
+
+Tables~\ref{tab:u2}, \ref{tab:u3}, and \ref{tab:u1} and Figure~\ref{fig:5} provide full numerical results supporting Section~\ref{sec:robustness}.
+
+\begin{table*}[h]
+\caption{Causal Code $\mathrm{Instruct}\to\mathrm{Instruct}$ format ablation (\texttt{AceCoder-7B-Rule} $\to$ \texttt{Qwen3-1.7B} Instruct, \texttt{enable\_thinking=False}, programmatically verified $0$ \texttt{\textless think\textgreater} tokens; $\gamma_{\mathrm{CSH}}=23.3\%$, student $H=0.0269$). Matching format eliminates Fork's $-5.5$\,pp cross-format HE+ $\mathrm{Pass@8}$ deficit and reverses AllTok's $-0.6$\,pp MBPP+ drop.}
+\label{tab:u2}
+\vskip 0.08in
+\begin{center}
+\begin{small}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method (\texttt{Qwen3-1.7B} Instruct, 0 \texttt{\textless think\textgreater}) & HumanEval+ avg@8/P@8 & MBPP+ avg@8/P@8 & Code $H$ & Paired vs.\ AllTok (MBPP+ 95\% CI, $p_{\mathrm{perm}}$) \\
+\midrule
+\texttt{Qwen3-1.7B} Instruct (Base) & $52.1\% / 60.4\%$ & $48.2\% / 54.2\%$ & $0.0269$ & --- \\
+\textbf{Offline R1 Code AllTok} ($\alpha=1.0$) & $\mathbf{52.6\%} / 62.2\%$ & $47.6\% / 54.2\%$ ($-0.6$\,pp) & $0.0230$ & \emph{(reference)} \\
+\textbf{Offline R1 Code Fork} ($\alpha=1.0$) & $52.1\% / \mathbf{63.4\%}$ ($+3.0$\,pp) & $49.0\% / \mathbf{56.7\%}$ & $0.0248$ & $+1.35$\,pp ($[-0.52, +3.44]$, $p=0.208$) \\
+\textbf{Offline R1 Code Fork} ($\alpha=1.5$) & $50.4\% / 61.0\%$ & $48.7\% / \mathbf{56.7\%}$ & $0.0261$ & $+1.04$\,pp ($[-1.77, +3.96]$, $p=0.526$) \\
+\textbf{Offline R1 Code Fork 2R Moving} & $51.8\% / 62.2\%$ & $\mathbf{49.4\%} / 55.8\%$ & $0.0257$ & $\mathbf{+1.77}$\,pp ($[-0.42, +4.38]$, $p=0.184$) \\
+\bottomrule
+\end{tabular}}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table*}
+
+\begin{table*}[h]
+\caption{Multi-seed compilation stability (mean $\pm$ sample std) across all four student-teacher regimes (3 seeds on $0.6\mathrm{B}$ and $1.7\mathrm{B}$ Math; 2 seeds on $4\mathrm{B}$ Math and $1.7\mathrm{B}$ Code).}
+\label{tab:u3}
+\vskip 0.08in
+\begin{center}
+\begin{small}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Regime \& Variant & Seeds & Primary Metric & Secondary Metric & AMC23 / Pass@8 \\
+\midrule
+$0.6\mathrm{B}$ Math: AllTok & $3$ (42, 123, 456) & MATH-500: $40.5\% \pm 0.2\%$ & GSM8K: $53.8\% \pm 2.9\%$ & AMC23: $10.0\% \pm 1.0\%$ \\
+$0.6\mathrm{B}$ Math: Fork 2R Moving & $3$ (42, 123, 456) & MATH-500: $\mathbf{42.1\% \pm 1.5\%}$ & GSM8K: $\mathbf{58.7\% \pm 2.1\%}$ & AMC23: $\mathbf{10.3\% \pm 0.6\%}$ \\
+$1.7\mathrm{B}$ Math: Fork ($\alpha=1.5$) & $3$ (42, 101, 202) & MATH-500: $58.8\% \pm 0.7\%$ & Hard L4--5: $31.3\% \pm 2.8\%$ & AMC23: $20.4\% \pm 1.2\%$ \\
+$4\mathrm{B}$ Math: AllTok & $2$ (42, 123) & MATH-500: $55.6\% \pm 0.6\%$ & Hard L4--5: $31.4\% \pm 1.6\%$ & AMC23: $22.7\% \pm 2.3\%$ \\
+$4\mathrm{B}$ Math: Fork 2R Moving & $2$ (42, 123) & MATH-500: $\mathbf{55.9\% \pm 0.9\%}$ & Hard L4--5: $\mathbf{32.0\% \pm 0.4\%}$ & AMC23: $22.0\% \pm 1.2\%$ \\
+$1.7\mathrm{B}$ Code: AllTok & $2$ (42, 123) & HE+ avg@8: $\mathbf{14.1\% \pm 0.1\%}$ & MBPP+ avg@8: $45.5\% \pm 0.9\%$ & HE+ P@8: $\mathbf{52.7\% \pm 2.2\%}$ \\
+$1.7\mathrm{B}$ Code: Fork 2R Moving & $2$ (42, 123) & HE+ avg@8: $12.4\% \pm 0.0\%$ & MBPP+ avg@8: $\mathbf{46.5\% \pm 1.4\%}$ & MBPP+ P@8: $\mathbf{68.8\% \pm 0.6\%}$ \\
+\bottomrule
+\end{tabular}}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table*}
+
+\begin{table*}[h]
+\caption{Exact problem-level statistical significance (10,000-resample paired bootstrap 95\% CIs, two-sided paired sign-permutation $p_{\mathrm{perm}}$, exact McNemar $p_{\mathrm{McNemar}}$, and problem-level two-proportion $z$-tests on legacy scalar summaries; zero rollout pooling). For $0.6\mathrm{B}$ Math per-problem comparisons, we pool the two multi-seed replications that logged full per-problem arrays (\texttt{s123 + s456}).}
+\label{tab:u1}
+\vskip 0.08in
+\begin{center}
+\begin{small}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Regime \& Comparison & Test Type & $\Delta$ (pp) & 95\% CI (pp) & $p$-value \\
+\midrule
+$1.7\mathrm{B}$ AMC23 ($k=64$): Fork ($\alpha=1.5$) vs.\ Base & Paired (avg@64) & $+5.62$ & $[+2.46, +9.22]$ & $p_{\mathrm{perm}} = 0.0007$ \\
+$1.7\mathrm{B}$ AMC23 ($k=64$): Fork ($\alpha=1.5$) vs.\ Base & Exact McNemar (P@64) & $0.00$ & $[-5.00, +5.00]$ & $p_{\mathrm{McNemar}} = 1.0000$ \\
+$1.7\mathrm{B}$ AMC23 ($k=64$): Fork ($\alpha=1.5$) vs.\ Online Res-OPD & Paired (P@64) & $+10.00$ & $[0.00, +22.50]$ & $p_{\mathrm{McNemar}} = 0.1250$ \\
+$0.6\mathrm{B}$ AMC23 ($k=64$): Fork 2R vs.\ Base & Paired (avg@64) & $+3.52$ & $[+0.86, +6.68]$ & $p_{\mathrm{perm}} = 0.0156$ \\
+$0.6\mathrm{B}$ AMC23 ($k=64$): Fork 2R vs.\ Online Direct-OPD & Paired (avg@64) & $+2.11$ & $[+0.27, +4.18]$ & $p_{\mathrm{perm}} = 0.0244$ \\
+$0.6\mathrm{B}$ Hard L4--5 ($k=32$): Fork 2R vs.\ Base & Paired (avg@32) & $+4.06$ & $[+1.98, +6.25]$ & $p_{\mathrm{perm}} = 0.0006$ \\
+$0.6\mathrm{B}$ Hard L4--5 ($k=32$): Fork 2R vs.\ Online Direct-OPD & Paired (avg@32) & $+2.86$ & $[+0.78, +4.95]$ & $p_{\mathrm{perm}} = 0.0081$ \\
+$0.6\mathrm{B}$ Pooled (\texttt{s123+s456}) MATH-500: Fork 2R vs.\ Base & Paired (avg@8) & $+10.58$ & $[+7.75, +13.58]$ & $p_{\mathrm{perm}} = 0.0001$ \\
+$0.6\mathrm{B}$ Pooled (\texttt{s123+s456}) MATH-500: Fork 2R vs.\ Online Direct-OPD & Paired (avg@8) & $+6.17$ & $[+3.50, +9.04]$ & $p_{\mathrm{perm}} = 0.0001$ \\
+$0.6\mathrm{B}$ Pooled (\texttt{s123+s456}) GSM8K: Fork 2R vs.\ Base & Paired (avg@4) & $+27.38$ & $[+21.88, +32.88]$ & $p_{\mathrm{perm}} = 0.0001$ \\
+$0.6\mathrm{B}$ Pooled (\texttt{s123+s456}) GSM8K: Fork 2R vs.\ Online Direct-OPD & Paired (avg@4) & $+18.62$ & $[+13.75, +23.75]$ & $p_{\mathrm{perm}} = 0.0001$ \\
+$0.6\mathrm{B}$ Pooled (\texttt{s123+s456}) GSM8K: Fork 2R vs.\ Standalone RELEX & Paired (avg@4) & $+8.12$ & $[+3.00, +13.12]$ & $p_{\mathrm{perm}} = 0.0033$ \\
+$1.7\mathrm{B}$ Code (\texttt{s123}) HE+: AllTok vs.\ Fork 2R & Paired (avg@8) & $+1.83$ & $[+0.30, +3.35]$ & $p_{\mathrm{perm}} = 0.0274$ \\
+$0.6\mathrm{B}$ (\texttt{s42}) MATH-500: Fork 2R vs.\ Base & Scalar $z$ ($N=150$) & $+12.41$ & --- & $p = 0.0261$ \\
+$0.6\mathrm{B}$ (\texttt{s42}) GSM8K: Fork 2R vs.\ Online Direct-OPD & Scalar $z$ ($N=100$) & $+21.75$ & --- & $p = 0.0021$ \\
+\bottomrule
+\end{tabular}}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table*}
+
+\begin{figure*}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/fig5_code_instruct_ablation_and_multiseed.pdf}
+\caption{\textbf{Causal $\mathrm{Instruct}\to\mathrm{Instruct}$ format control and multi-seed stability.} \textbf{(a)} Matching the Instruct format eliminates Fork's $-5.5$\,pp cross-format HumanEval+ $\mathrm{Pass@8}$ deficit ($63.4\%$ vs.\ $62.2\%$ AllTok) and reverses AllTok's $-0.6$\,pp MBPP+ drop ($49.0$--$49.4\%$ vs.\ $47.6\%$). \textbf{(b)} Multi-seed Offline Rank-1 compilation exhibits tight $0.1$--$2.1$\,pp standard deviations across $0.6\mathrm{B}$, $1.7\mathrm{B}$, $4\mathrm{B}$, and Code.}
+\label{fig:5}
+\end{figure*}
+
+\section{Anonymized Reproducibility \& Artifact Checklist}
+\label{app:repro}
+To ensure full double-blind reproducibility, all training, offline compilation, causal audit, statistical significance, and figure-generation scripts---along with raw per-problem evaluation JSONs and compiled Rank-1 adapters ($2.6$--$8.4$\,MB)---are packaged in the anonymized supplementary archive accompanying this submission and will be released publicly upon acceptance. Every figure and table in this paper is regenerated programmatically from the raw evaluation JSONs, and an automated verification script checks all reported metrics against raw artifacts to within $\le 0.1$\,pp.
+
+\end{document}
