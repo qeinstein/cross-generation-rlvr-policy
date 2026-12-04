@@ -453,10 +453,6 @@ Full tables and \cref{fig:5} are in \cref{app:robustness}.
 \paragraph{Conclusion.} Next-generation pretraining absorbs routine RLVR scaffolding until domain entropy saturates, leaving a sparse irreducible core on high-entropy decision forks whose RLVR shifts are $4.0$--$5.6\times$ larger. Because subtracting generational drift removes high-rank style residuals and concentrates the gradient on those forks, legacy RLVR policies can be compiled offline into $2.6$--$8.4$\,MB rank-1 adapters in $28$--$135$\,s of fitting, with zero verifiers, no non-math forgetting, and preserved $\mathrm{Pass@64}$. Across $0.6\mathrm{B}$--$4\mathrm{B}$ math, AIME 25/26, and verifiable code, offline compilation matches or beats 25\%-budget online policy distillation and surpasses 25\%-budget RELEX whenever the cold-start-hard fraction exceeds the boundary of \cref{prop:1}. Cross-generation RLVR migration can therefore move from online re-distillation to fast offline compilation of the irreducible decision-fork core.
 
 % ===========================================================================
-\section*{AI Use Statement}
-
-An LLM-based coding assistant was used to help write and refactor the evaluation, figure-generation, and number-verification scripts, and to help with \LaTeX{} formatting and copy-editing of this paper. All experiments, results, proofs, and claims were designed, run, and checked by the authors, and every reported number is regenerated from the raw evaluation logs and verified automatically against them. The authors take full responsibility for the content of the paper.
-
 \section*{Impact Statement}
 
 This paper presents work whose goal is to advance the field of Machine Learning. Migrating existing RLVR policies to newer base models in minutes on a single GPU, without rerunning online rollouts or domain verifiers, lowers the compute and energy cost of post-training and broadens access for resource-constrained labs. Because the method transfers an existing teacher's behavioral shift onto a newer base model, standard safety auditing of both the legacy teacher and the target base model remains important before deployment.
