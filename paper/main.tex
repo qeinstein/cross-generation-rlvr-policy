@@ -203,6 +203,13 @@ while policy-shift targets remove the cross-generation stylistic shift $-\Delta_
 
 The complete proof appears in Appendix~\ref{app:thm1}. Empirically measuring the Roy--Vetterli~\citep{roy2007effective} SVD effective rank of all 196 target linear-layer gradients at $\theta = \theta_2$ on \texttt{Qwen3-1.7B-Base} (256 prefixes, $117{,}942$ tokens; Figure~\ref{fig:4}(a)) confirms Part~2: raw Endpoint KD has mean effective rank $7.35$ ($58.7\%$ top-1 energy), whereas subtracting $\Delta_{\mathrm{gen}}$ collapses mean effective rank to \textbf{$4.42$--$5.05$} ($69.6$--$71.1\%$ top-1 energy, $87.0$--$88.4\%$ top-4 energy). Moreover, top-20\% forks alone carry \textbf{$75.9\%$ of the Frobenius gradient norm} of all-token $\Delta_{\mathrm{AF}}$ ($0.0437 / 0.0576$), versus only $20.6\%$ ($0.0180 / 0.0875$, effective rank $6.65$) for a random 20\% mask.
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig4_svd_efficiency_forgetting.pdf}
+\caption{\textbf{Gradient SVD rank collapse, efficiency Pareto, and zero forgetting (1.7B).} \textbf{(a)} Subtracting generational shift collapses mean gradient SVD effective rank across 196 layers from $7.35$ (Endpoint KD) to $4.42$--$5.05$, with top-20\% forks carrying $75.9\%$ of all-token $\Delta_{\mathrm{AF}}$ norm. \textbf{(b)} Offline Rank-1 Fork Compilation fits in $1.7$\,min ($3.8$\,min end-to-end) with zero verifiers, achieving a $6$--$25\times$ E2E ($15$--$60\times$ fit) speedup over online RL/OPD. \textbf{(c)} Compiled Rank-1 adapters exhibit zero forgetting on MMLU-500 ($63.2$--$63.6\%$ vs.\ $63.2\%$ Base) and ARC-C-500 ($77.8$--$78.8\%$ vs.\ $78.0\%$ Base).}
+\label{fig:4}
+\end{figure*}
+
 \subsection{Cold-Start Zero-Signal Bound and Regime Boundary}
 Let $\mathcal{D}$ be a verifiable benchmark with binary reward $R(q,y)\in\{0,1\}$. At budget $G$ rollouts/prompt, partition $\mathcal{D}$ into warm-startable problems $\mathcal{D}_{\mathrm{warm}}$ (student $\pi_0$ solves $\ge 1/G$) and cold-start-hard problems $\mathcal{D}_{\mathrm{CSH}}$ ($\pi_0$ solves $0/G$ while teacher $\pi_T$ solves $\ge 1/G$), with fraction $\gamma_{\mathrm{CSH}} = \mathbb{P}_{\mathcal{D}}[q \in \mathcal{D}_{\mathrm{CSH}}]$.
 
@@ -324,13 +331,6 @@ Online Direct-OPD (25\%, 7B) & Yes & $31$\,m & $51.4\% / 82.7\%$ & $16.4\% / 60.
 \end{table*}
 
 Consistent with Proposition~\ref{prop:1}, when $\gamma_{\mathrm{CSH}} \le 8.3\%$, Standalone RELEX wins single-shot accuracy ($62.3\%$ MATH-500, $79.0\%$ GSM8K). Yet zero-verifier Offline Rank-1 matches 100\% Scratch GRPO ($59.3\%$) and Online Direct-OPD ($59.5\%$), beats 7B Online Direct-OPD ($58.8\%$ vs.\ $51.4\%$), and for Fork $\alpha=1.5$ preserves full $77.5\%$ AMC23 $\mathrm{Pass@64}$ while Online Res-OPD collapses $-10.0$\,pp ($67.5\%$) and Scratch GRPO drops $-5.0$\,pp ($72.5\%$; Figure~\ref{fig:3}(a)). On 7B$\to$1.7B, 2-round Moving Anchor beats Fixed-Base Anchor ($58.8\%$ vs.\ $54.8\%$) because \texttt{Qwen2.5-7B-SimpleRL} has $\sim 2\times$ smaller per-token $|\Delta_{\mathrm{RL}}|$ ($0.187$ vs.\ $0.344$). On AMC23 ($k=64$; Figure~\ref{fig:3}(e)), Fork compilation preserves far higher trajectory diversity ($1-\text{self-BLEU}=0.768$, $10.5$ distinct failed hypotheses) than AllTok ($0.706$, $7.2$) and Online Direct-OPD ($0.722$, $10.1$). On non-math benchmarks (MMLU-500~\citep{hendrycks2021mmlu} + ARC-Challenge-500~\citep{clark2018arc}; Figure~\ref{fig:4}(c)), all Rank-1 adapters show \textbf{zero forgetting}: $63.2$--$63.6\%$ MMLU and $77.8$--$78.8\%$ ARC-C versus $63.2\% / 78.0\%$ Base.
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.90\textwidth]{figures/fig4_svd_efficiency_forgetting.pdf}
-\caption{\textbf{Gradient SVD rank collapse, efficiency Pareto, and zero forgetting (1.7B).} \textbf{(a)} Subtracting generational shift collapses mean gradient SVD effective rank across 196 layers from $7.35$ (Endpoint KD) to $4.42$--$5.05$, with top-20\% forks carrying $75.9\%$ of all-token $\Delta_{\mathrm{AF}}$ norm. \textbf{(b)} Offline Rank-1 Fork Compilation fits in $1.7$\,min ($3.8$\,min end-to-end) with zero verifiers, achieving a $6$--$25\times$ E2E ($15$--$60\times$ fit) speedup over online RL/OPD. \textbf{(c)} Compiled Rank-1 adapters exhibit zero forgetting on MMLU-500 ($63.2$--$63.6\%$ vs.\ $63.2\%$ Base) and ARC-C-500 ($77.8$--$78.8\%$ vs.\ $78.0\%$ Base).}
-\label{fig:4}
-\end{figure*}
 
 \subsection{High-$\gamma_{\mathrm{CSH}}$ Regime ($0.6\mathrm{B}$ Math, $\gamma_{\mathrm{CSH}} = 14.2\%$)}
 When $\gamma_{\mathrm{CSH}}$ crosses Proposition~\ref{prop:1}'s boundary ($14.2\%$, 17/120 problems cold-start-hard on \texttt{Qwen2.5-7B-SimpleRL} $\to$ \texttt{Qwen3-0.6B-Base}), Offline Rank-1 migration decisively beats both Standalone RELEX and Online Direct-OPD (Table~\ref{tab:06b}, Figure~\ref{fig:3}(b)).
