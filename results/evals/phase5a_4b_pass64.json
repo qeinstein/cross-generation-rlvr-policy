@@ -1,0 +1,143 @@
+{
+  "eval_name": "phase5a_4b_pass64",
+  "total_wall_sec": 6378.9,
+  "estimated_a100_cost_usd": 4.43,
+  "results": {
+    "qwen3_4b_base": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "avg": 0.1828,
+        "curve": {
+          "pass@1": 0.1828,
+          "pass@2": 0.2828,
+          "pass@4": 0.402,
+          "pass@8": 0.5327,
+          "pass@16": 0.6618,
+          "pass@32": 0.7762,
+          "pass@64": 0.875
+        },
+        "zero_solve_count": 5
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "avg": 0.2495,
+        "curve": {
+          "pass@1": 0.2495,
+          "pass@2": 0.3599,
+          "pass@4": 0.4734,
+          "pass@8": 0.5782,
+          "pass@16": 0.66,
+          "pass@32": 0.7167
+        },
+        "zero_solve_count": 17,
+        "sample_mean_entropy": 0.3432,
+        "entropy_valid_tokens": 14814
+      },
+      "eval_sec": 1688.0
+    },
+    "r1_14b_to_4b_alltok_direct_opd_a1.0": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "avg": 0.2215,
+        "curve": {
+          "pass@1": 0.2215,
+          "pass@2": 0.3244,
+          "pass@4": 0.4508,
+          "pass@8": 0.5803,
+          "pass@16": 0.6833,
+          "pass@32": 0.7639,
+          "pass@64": 0.825
+        },
+        "zero_solve_count": 7
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "avg": 0.2896,
+        "curve": {
+          "pass@1": 0.2896,
+          "pass@2": 0.3992,
+          "pass@4": 0.5067,
+          "pass@8": 0.6009,
+          "pass@16": 0.6765,
+          "pass@32": 0.7333
+        },
+        "zero_solve_count": 16,
+        "sample_mean_entropy": 0.2854,
+        "entropy_valid_tokens": 15040
+      },
+      "eval_sec": 1558.6
+    },
+    "r1_14b_to_4b_fork_compiler_a1.0": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "avg": 0.2164,
+        "curve": {
+          "pass@1": 0.2164,
+          "pass@2": 0.324,
+          "pass@4": 0.4556,
+          "pass@8": 0.5984,
+          "pass@16": 0.7239,
+          "pass@32": 0.8118,
+          "pass@64": 0.875
+        },
+        "zero_solve_count": 5
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "avg": 0.2807,
+        "curve": {
+          "pass@1": 0.2807,
+          "pass@2": 0.3917,
+          "pass@4": 0.5016,
+          "pass@8": 0.6034,
+          "pass@16": 0.6869,
+          "pass@32": 0.75
+        },
+        "zero_solve_count": 15,
+        "sample_mean_entropy": 0.3169,
+        "entropy_valid_tokens": 14745
+      },
+      "eval_sec": 1564.5
+    },
+    "qwen3_4b_relex_25_s42": {
+      "amc23": {
+        "n_problems": 40,
+        "n_samples": 64,
+        "avg": 0.2062,
+        "curve": {
+          "pass@1": 0.2062,
+          "pass@2": 0.3079,
+          "pass@4": 0.4273,
+          "pass@8": 0.5569,
+          "pass@16": 0.6779,
+          "pass@32": 0.7766,
+          "pass@64": 0.875
+        },
+        "zero_solve_count": 5
+      },
+      "math500_hard_L4_5": {
+        "n_problems": 60,
+        "n_samples": 32,
+        "avg": 0.2844,
+        "curve": {
+          "pass@1": 0.2844,
+          "pass@2": 0.3949,
+          "pass@4": 0.5155,
+          "pass@8": 0.6373,
+          "pass@16": 0.7399,
+          "pass@32": 0.8167
+        },
+        "zero_solve_count": 11,
+        "sample_mean_entropy": 0.3262,
+        "entropy_valid_tokens": 14483
+      },
+      "eval_sec": 1537.8
+    }
+  }
+}
