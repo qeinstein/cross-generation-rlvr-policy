@@ -9,9 +9,9 @@ Keep the base rates clear: an ICML or NeurIPS Best Paper goes to roughly 2–5 s
 **Current status (Dec 5 draft):** A solid, unusually honest paper sitting right on the ICML main-track borderline.
 
 * **What already works:** A sharp scientific question; an entropy-matched temperature-sharpening null proving genuine `+11` to `+30 pp` absorption; the `OLMo 3` 6-checkpoint causal trajectory showing Math saturates after midtraining while Code keeps absorbing; a practical 2.6–8.4 MB zero-verifier compiler with zero non-math forgetting; and automated number verification.
-* **Why it is NOT yet an Oral:** Simply scaling seeds and adding one 8B run moves it to a *Solid Accept*. To make Area Chairs fight for an Oral or Best Paper, the paper must deliver **one unmistakable paradigm-flipping headline** backed across scales, families, and tokenizers:
+* **Why it is NOT yet an Oral:** Simply scaling seeds and adding one 8B run moves it to a *Solid Accept*. To make Area Chairs fight for an Oral or Best Paper, the paper must tell **one unified, paradigm-flipping story** backed across scales, families, and tokenizers:
 
-> **Target Paradigm Flip:** *Cross-generation RLVR transfer does not require online rollouts, verifiers, or even a shared tokenizer. Pretraining absorbs routine RLVR scaffolding until domain entropy saturates; the irreducible core lives on high-entropy decision forks, compiles offline in minutes via one drop-in algorithm across model families and architectures, preserves large-$k$ coverage, composes across domains without interference, and strictly dominates both full-budget online distillation and scratch RL/RELEX across the entire compute-accuracy frontier.*
+> **The One Story (Target Paradigm Flip):** *Next-generation pretraining absorbs routine RLVR scaffolding until domain entropy saturates, leaving a sparse, tokenizer-invariant irreducible core on high-entropy decision forks. Anchoring routine tokens to $M_2^{\mathrm{base}}$ and compiling only that residual fork core offline into a Rank-1 adapter is the **single mechanism** that (1) eliminates double-counting and `Pass@64` collapse, (2) prevents cross-domain functional interference during linear composition, and (3) unlocks zero-projection offline transfer across disjoint tokenizers and architectures (`Transformer → Gated DeltaNet`)—with zero verifiers, dominating full-budget online distillation and scratch RL/RELEX across the entire compute-accuracy frontier.*
 
 ---
 
@@ -22,16 +22,18 @@ Every single vulnerability flagged across the coding-agent review and the techni
 | # | Vulnerability / Reviewer Kill Shot | Exact Evidence Currently Vulnerable | Mandatory Fix in Scaling Plan |
 | --- | --- | --- | --- |
 | **1** | **The Shared-Tokenizer Wall** *(Technical & Commercial)* | Section 7 admits token-level shift subtraction requires shared vocab (`151,665` shared IDs in `Qwen2.5 → Qwen3`). Breaks for `Qwen → Llama`, `Qwen → DeepSeek`, `Qwen → Gemma`, or `Qwen3 → Qwen4` if vocab changes. | Build & validate **Cross-Tokenizer Offline Fork Compilation** via exact UTF-8 byte-boundary alignment + shared-support / Byte-Prefix Marginalization (`arXiv:2607.22334`, `arXiv:2610.08448`), beating *online* cross-tokenizer OPD. (§3.4) |
-| **2** | **The "Upgrade Inversion" Problem** *(Biggest Hidden Catch)* | Currently beats Standalone RELEX *only* when compressing a `3.5×–12×` larger old teacher into a tiny student (`7B→0.6B`, `14B→4B`, `7B→1.7B code`), while losing to RELEX by `3.5–3.8 pp` on MATH-500 (and up to `10 pp` GSM8K) on same-size/forward upgrades (`1.5B→1.7B`, `7B→1.7B math`, $\gamma_{\mathrm{CSH}} \le 8.3\%$). | Two-pronged fix: (a) Evaluate real same-size & forward frontier upgrades (`7B→8B`, `14B→14B`, `32B→32B`) on hard benchmarks (`AIME`, `OlympiadBench`, `LiveCodeBench`, `SWE-bench`) where $\gamma_{\mathrm{CSH}}$ stays high; (b) Prove **Offline Compile + Short Online RL/RELEX** strictly dominates Scratch RL/RELEX at *every* compute budget, even at low $\gamma_{\mathrm{CSH}}$. (§3.2) |
-| **3** | **Fork vs. AllTok Ambiguity & Variant-Picking** | Figure 2 cherry-picks `Fork α=1.5`, `Fork 2R Moving`, or `AllTok` by domain. `AllTok` beats `Fork` on `1.7B` Math (all 4 suites) and `1.7B` Code HE+ (`14.1%` vs `12.4%`). `4B Fork 2R` leaves AMC23 `Pass@64` and Hard `Pass@32` blank (`—`). A customer with no ML team wouldn't know which variant to run. | (a) Run a **2×2 Causal Factorial + Negative Controls (`Random-20%`, `Routine-80%`) + Pass@1–Pass@64 Pareto Sweep**; (b) Prove **Multi-Domain Compositionality** (`Fork(Math)+Fork(Code)` zero interference vs. `AllTok` interference); (c) Lock **one unified, zero-tuning default algorithm** with zero missing cells. (§3.1, §3.3) |
+| **2** | **The "Upgrade Inversion" Problem** *(Biggest Hidden Catch)* | Currently beats Standalone RELEX *only* when compressing a `3.5×–12×` larger old teacher into a tiny student (`7B→0.6B`, `14B→4B`, `7B→1.7B code`), while losing to RELEX by `3.5–3.8 pp` on MATH-500 (and up to `10 pp` GSM8K) on same-size/forward upgrades (`1.5B→1.7B`, `7B→1.7B math`, $\gamma_{\mathrm{CSH}} \le 8.3\%$). | Two-pronged fix: (a) Evaluate real same-size & forward upgrades (`7B→8B`, `14B→14B`, `OLMo-3 S1→S2`) on hard benchmarks (`AIME 24–26`, `OlympiadBench`, `LiveCodeBench`) where $\gamma_{\mathrm{CSH}}$ stays high; (b) Prove **Offline Compile + Short Online RL/RELEX** strictly dominates Scratch RL/RELEX at *every* compute budget, even at low $\gamma_{\mathrm{CSH}}$. (§3.2) |
+| **3** | **Fork vs. AllTok Ambiguity & Variant-Picking** | Figure 2 cherry-picks `Fork α=1.5`, `Fork 2R Moving`, or `AllTok` by domain. `AllTok` beats `Fork` on `1.7B` Math (all 4 suites) and `1.7B` Code HE+ (`14.1%` vs `12.4%`). `4B Fork 2R` leaves AMC23 `Pass@64` and Hard `Pass@32` blank (`—`). A customer with no ML team wouldn't know which variant to run. | (a) Run a **2×2 Causal Factorial + Negative Controls (`Random-20%`, `Routine-80%`) + Pass@1–Pass@64 Pareto Sweep**; (b) Prove **Functional Multi-Domain Compositionality** (`Fork(Math)+Fork(Code)` zero routine-token interference vs. `AllTok` interference); (c) Lock **one unified, zero-tuning default algorithm** with zero missing cells. (§3.1, §3.3) |
 | **4** | **Under-Budgeted, Missing & Untuned Online Baselines** | Online baselines (`GRPO`, `RELEX`, `Direct-OPD`) capped at 25% budget (20 steps); `Direct-OPD` missing entirely on `4B`; `7B→1.7B` Direct-OPD collapsed to `51.4%` (flat vs. `51.2%` base, looks untuned); **`S²D-OPD`** (*Not Every Token Is Worth Distilling*, Sept 2026) and **Online Cross-Tokenizer OPD** are missing from citations and experiments; wall-clock only logged end-to-end at `1.7B`. | Debug & tune `Direct-OPD`; run **100%-budget** properly tuned `Direct-OPD`, **`S²D-OPD`**, `GRPO`, `RELEX`, and **Online CT-OPD** across scales; log full wall-clock breakdown (prefix gen, caching, fit, online RL/OPD) on *every* scale. (§4.4) |
-| **5** | **Scale, Sample Size & Single-Family Generality** | Students capped at `0.6B–4B` within `Qwen2.5 → Qwen3` only (`OLMo 3` audit-only). Subsampled evals (`N=150` MATH-500, `N=100` GSM8K). Most headline rows 1 seed (`1–3 pp` in noise). Tight `2048`-token cap on AIME 25/26 (`11.7%` vs `8.3%` = literally 2 problems out of 60). `Instruct → Instruct` Code shows `0.0 pp` on HE+ `avg@8` and `p=0.18–0.21` on MBPP+. | Scale compilation to **`7B/8B`, `14B`, `32B` (and `70B` if compute permits)** across **≥ 3 model families** (`Qwen`, `OLMo 2→3`, `Llama 3→3.1/3.2/4`, `Gemma`, `Qwen3.5` hybrid linear attention). Run **full benchmarks** (`N=500` MATH-500, `N=1,319` GSM8K, `N=90` AIME 24–26 at `4096–8192` tokens, `OlympiadBench`, `LiveCodeBench`, full `HE+`/`MBPP+`, `SWE-bench` Lite/Verified subset) with **3+ seeds** everywhere. (§4.1, §4.3) |
-| **6** | **Thin Theory & Post-Hoc $\gamma_{\mathrm{CSH}}^*$** | Theorem 1 uses standard exponential-family identities; Part 2 follows by construction; Proposition 1 is a linear inequality with $\gamma^* \approx 10\%$ read off ~6 points post-hoc. | **Pre-register $\gamma_{\mathrm{CSH}}^*$ predictions** in a timestamped git commit from Step-0 audits *before* running transfers on 4+ unseen pairs. Add two genuinely non-trivial theoretical results: **Shared-Support Cross-Tokenizer Distortion Bound** and **Fork-Anchored Compositional Orthogonality Bound**. (§4.2, §6) |
+| **5** | **Scale, Sample Size & Single-Family Generality** | Students capped at `0.6B–4B` within `Qwen2.5 → Qwen3` only (`OLMo 3` audit-only). Subsampled evals (`N=150` MATH-500, `N=100` GSM8K). Most headline rows 1 seed (`1–3 pp` in noise). Tight `2048`-token cap on AIME 25/26 (`11.7%` vs `8.3%` = literally 2 problems out of 60). `Instruct → Instruct` Code shows `0.0 pp` on HE+ `avg@8` and `p=0.18–0.21` on MBPP+. | Scale compilation across **4 surgical pillars up to `14B`** and **3 independent labs** (`Qwen2.5→Qwen3` `8B/14B`, `OLMo 3` `7B` open-data, `Llama-3.1-8B` cross-lab/cross-tokenizer, `Qwen3.5-9B` hybrid linear attention). Run **full benchmarks** (`N=500` MATH-500, `N=1,319` GSM8K, `N=90` AIME 24–26 at `4096–8192` tokens, `OlympiadBench`, `LiveCodeBench`, full `HE+`/`MBPP+`) with **3 seeds** everywhere. (§4.1, §4.3) |
+| **6** | **Thin Theory & Post-Hoc $\gamma_{\mathrm{CSH}}^*$** | Theorem 1 uses standard exponential-family identities; Part 2 follows by construction; Proposition 1 is a linear inequality with $\gamma^* \approx 10\%$ read off ~6 points post-hoc. | **Pre-register $\gamma_{\mathrm{CSH}}^*$ predictions** in a timestamped git commit from Step-0 audits *before* running transfers on 4+ unseen pairs. Add two genuinely non-trivial theoretical results: **Shared-Support Cross-Tokenizer Distortion Bound** and **First-Order Logit-Space Compositional Non-Interference Bound**. (§4.2, §6) |
 | **7** | **Novelty Dismissal ("Well-Engineered Combination")** | Individual pieces exist (`80/20` forks, `Direct-OPD`, `Rank-1 LoRA`, `RELEX`). | Prove emergent properties no individual piece achieves alone: (i) zero-verifier offline cross-tokenizer/cross-architecture transfer, (ii) outward shift of the Pass@1–Pass@64 Pareto frontier, and (iii) zero-interference multi-domain adapter composition across generations. (§3) |
 
 ---
 
-## 3. The Four Novelty Breakthroughs (Why Nobody Can Dismiss the Combination)
+## 3. One Unified Story: Four Interlocking Consequences of Fork Localization
+
+Every experiment below flows from a single mechanism: **routine tokens are absorbed, format-specific, tokenizer-specific glue that should stay anchored to $M_2^{\mathrm{base}}$; only the residual shift on high-entropy decision forks should be compiled.**
 
 ### 3.1 Resolving Fork vs. AllTok & Delivering One Unified Drop-In Algorithm
 
@@ -66,7 +68,7 @@ You cannot leave an asterisk saying *"if your new base model is strong, throw ou
 
 1. **Frontier-Difficulty Same-Size & Forward Upgrades (Where Even Strong Next-Gen Bases Have High $\gamma_{\mathrm{CSH}}$):**
 * On easy/saturated benchmarks (`GSM8K`, easy `MATH-500` L1–3), `Qwen3-1.7B` already has $\gamma_{\mathrm{CSH}} \le 8.3\%$, so RELEX wins.
-* Test realistic enterprise and lab forward upgrades—**`Qwen2.5-7B-SimpleRL → Qwen3-8B-Base`**, **`Qwen2.5-14B-SimpleRL → Qwen3-14B-Base`**, **`Qwen2.5-32B-SimpleRL → Qwen3-32B-Base`**, and **`OLMo-2-13B/32B-RL → OLMo-3-7B/32B`**—on **genuinely hard reasoning and coding suites**: **AIME 2024+2025+2026 (`N=90`, `4096–8192` tokens)**, **OlympiadBench**, **LiveCodeBench (hard/recent)**, and a deterministic **SWE-bench Verified / Lite** subset (or BigCodeBench-Hard).
+* Test realistic lab forward upgrades—**`Qwen2.5-7B-SimpleRL → Qwen3-8B-Base`**, **`Qwen2.5-14B-SimpleRL → Qwen3-14B-Base`**, and **`OLMo-3 Stage 1 → Stage 2` (`7B`)**—on **genuinely hard reasoning and coding suites**: **AIME 2024+2025+2026 (`N=90`, `4096–8192` tokens)**, **OlympiadBench**, and **LiveCodeBench (hard/recent)**.
 * On hard benchmarks, even a stronger next-gen base model maintains high $\gamma_{\mathrm{CSH}}$ (`15–40%+`), flipping the same-size/forward upgrade back into the **Migration-Dominant Regime**.
 
 
@@ -78,32 +80,29 @@ You cannot leave an asterisk saying *"if your new base model is strong, throw ou
 
 ---
 
-### 3.3 Zero-Interference Multi-Domain Compositional Transfer (The "Why Fork Matters" Mic Drop)
+### 3.3 Zero-Interference Multi-Domain Compositional Transfer (Functional Routine Anchoring)
 
-Prior RLVR consolidation work (`arXiv:2608.27409`) requires all domain experts to share **one frozen base checkpoint $\theta_0$**. Offline Rank-1 Fork Compilation unlocks **cross-generation AND cross-domain linear composition**:
+Prior RLVR consolidation work (`arXiv:2608.27409`) requires all domain experts to share **one frozen base checkpoint $\theta_0$**. Offline Rank-1 Fork Compilation unlocks **cross-generation AND cross-domain linear composition**—and directly explains *why* routine-80% anchoring matters in output space.
 
-* Independently compile legacy domain RLVR policies onto the *same* next-generation base $M_2^{\mathrm{base}}$:
-* **Qwen lineage (`Qwen3-1.7B` & `Qwen3-8B`):** Legacy Math RLVR ($\Delta W_{\mathrm{math}}$) + Legacy Code RLVR ($\Delta W_{\mathrm{code}}$).
-* **OLMo 3 lineage (`OLMo-3-7B`):** `RLZero-Math` ($\Delta W_{\mathrm{math}}$) + `RLZero-Code` ($\Delta W_{\mathrm{code}}$) + `RLZero-IF` / instruction-following ($\Delta W_{\mathrm{if}}$).
-
-
-* **Evaluate direct additive weight composition** $W_2 + \Delta W_{\mathrm{math}} + \Delta W_{\mathrm{code}}$ with **zero joint training and zero verifiers**.
-* **Measure two things directly:**
-1. **Cross-domain interference:** Compare `Fork(Math) + Fork(Code)` vs. `AllTok(Math) + AllTok(Code)` on Math, Code, and MMLU. Routine-80% anchoring prevents both adapters from colliding on shared formatting/syntax tokens, yielding near-zero degradation where `AllTok + AllTok` interferes.
-2. **Geometric subspace orthogonality:** Compute the exact layer-wise cosine similarity $|\langle a_{\mathrm{math}}, a_{\mathrm{code}} \rangle|$ and $|\langle b_{\mathrm{math}}, b_{\mathrm{code}} \rangle|$ of the Rank-1 factors for `Fork` vs. `AllTok`, proving geometrically why fork-anchored Rank-1 updates compose cleanly.
+* **Empirical grounding from our existing probe (`capstone_probe_a_policy_algebra.json`):** In high dimensions ($d \ge 2048$), *both* `AllTok` and `Fork` Rank-1 adapters already have near-zero weight-space matrix cosine similarity (`0.00081` vs. `0.00097`, near the `0.00029` random Gaussian null) by concentration of measure. Yet behaviorally, `AllTok(Math) + AllTok(Code)` still degraded MBPP+ (`44.9% → 39.4%`) while `Fork(Math) + Fork(Code)` preserved/lifted MBPP+ (`45.5% → 46.4%`). Thus compositionality is governed by **functional (logit-space) non-interference on routine tokens**, not raw weight-vector orthogonality.
+* **Clean same-format composition experiments** (avoiding `Instruct → Base` format confounds):
+  * **`OLMo-3-7B` (open-data, same-format):** `RLZero-Math` ($\Delta W_{\mathrm{math}}$) + `RLZero-Code` ($\Delta W_{\mathrm{code}}$) compiled onto `OLMo-3-7B`.
+  * **`Qwen3-8B` (same-format):** Legacy Math RLVR ($\Delta W_{\mathrm{math}}$) + Legacy Code RLVR ($\Delta W_{\mathrm{code}}$).
+* **Evaluate direct additive weight composition** $W_2 + \Delta W_{\mathrm{math}} + \Delta W_{\mathrm{code}}$ with **zero joint training and zero verifiers**, measuring:
+  1. **Cross-domain task retention:** `Fork(Math) + Fork(Code)` vs. `AllTok(Math) + AllTok(Code)` on Math, Code, and MMLU.
+  2. **Functional routine-token KL drift:** Measure $D_{\mathrm{KL}}\bigl(\pi_{\mathrm{math}} \,\|\, \pi_{\mathrm{math+code}}\bigr)$ and logit perturbation $\|\Delta z_{\mathrm{code}}(x_{<t})\|$ separately on domain-A routine tokens vs. fork tokens—directly verifying that routine-80% anchoring suppresses cross-domain output collision where `AllTok` leaks into shared syntax/formatting tokens.
 
 
 
 ---
 
-### 3.4 Breaking the Shared-Tokenizer & Cross-Architecture Wall (Cross-Family Offline Compilation)
+### 3.4 Breaking the Shared-Tokenizer & Cross-Architecture Wall (The Best-Paper Payoff)
 
-Every competing cross-tokenizer transfer method—**Byte-Prefix Marginalization** (`arXiv:2607.22334`, July 2026) and **Rethinking Cross-Tokenizer OPD** (`arXiv:2610.08448`, Oct 2026)—is **strictly online**. Cracking **offline** cross-tokenizer compilation eliminates Limitation #2 and delivers the unmistakable Best-Paper headline.
+Every competing cross-tokenizer transfer method—**Byte-Prefix Marginalization** (`arXiv:2607.22334`, July 2026) and **Rethinking Cross-Tokenizer OPD** (`arXiv:2610.08448`, Oct 2026)—is **strictly online**. Because routine tokens are tokenizer-specific subword glue (which we anchor to $M_2^{\mathrm{base}}$) while high-entropy decision forks are semantic pivots, **fork anchoring naturally unlocks zero-projection offline transfer across disjoint tokenizers and architectures**—eliminating Limitation #2 and unifying the entire paper.
 
 1. **New Scientific Measurement — Tokenizer Invariance of Decision Forks:**
-* Across disjoint tokenizers (`Qwen2.5 151k` ↔ `Llama-3 128k` ↔ `Gemma 256k` ↔ `OLMo 3 100k` ↔ `Qwen3.5 248k`), measure UTF-8 byte-boundary alignment rate and shared top-$K$ probability mass separately on **top-20% high-entropy forks** vs. **routine 80% tokens**.
+* Across disjoint tokenizers (`Qwen2.5 151k` ↔ `Llama-3.1 128k` ↔ `OLMo 3 100k` ↔ `Qwen3.5 248k`), measure UTF-8 byte-boundary alignment rate and shared top-$K$ probability mass separately on **top-20% high-entropy forks** vs. **routine 80% tokens**.
 * *Hypothesis:* High-entropy reasoning pivots (`' So'`, `' Let'`, `'def'`, `' return'`, digits, operators, structural delimiters) have substantially higher cross-tokenizer atomicity and alignment than routine mid-word subword continuations.
-
 
 2. **Algorithm — Cross-Tokenizer Offline Fork Compilation (Zero Learned Projections, Zero Verifiers):**
 * Generate $N = 256$ unlabeled prefixes $x \sim M_2^{\mathrm{base}}$ in student tokenizer $\mathcal{T}_2$.
@@ -111,45 +110,39 @@ Every competing cross-tokenizer transfer method—**Byte-Prefix Marginalization*
 * **Variant A (Exact Shared-Support Fork Projection):** Intersect $M_2$'s top-$K$ ($K=32\text{--}64$) next-token byte strings with $\mathcal{V}_1$ to form shared support $\mathcal{S}_t$. Renormalize both student and teacher distributions onto $\mathcal{S}_t$: $\tilde{\pi}(v \mid \mathcal{S}_t) = \pi(v) / \sum_{u \in \mathcal{S}_t} \pi(u)$ (strictly invariant to vocabulary size!). Compute absorption-filtered $\Delta_{\mathrm{AF}}(v)$ on $\mathcal{S}_t$, leave non-shared $v \notin \mathcal{S}_t$ unshifted ($\Delta = 0$), and anchor routine 80% tokens to $M_2^{\mathrm{base}}$.
 * **Variant B (Offline Byte-Prefix Marginalization on Forks):** For any non-atomic student candidate $v \in \text{top-}K$ whose UTF-8 string spans multiple teacher subwords in $\mathcal{T}_1$, marginalize teacher log-probabilities over matching byte-prefix continuations (`arXiv:2607.22334`) *offline* on the cached fork positions only—avoiding the massive online compute cost of byte-prefix marginalization.
 
-
-3. **Showstopper Cross-Tokenizer & Cross-Architecture Transfers:**
-* **Cross-Family + Cross-Tokenizer:** `Qwen2.5-14B/32B-SimpleRL` → **`Llama-3.1-8B` / `Gemma-2/3-9B/12B**` AND **`OLMo-3-7B-RLZero-Math` → `Qwen3-8B-Base**` AND **`Llama-3.1-8B-SimpleRL-Zoo` → `Qwen3-8B-Base**`.
-* **Cross-Architecture (Standard Transformer → Hybrid Linear Attention!):** `Qwen2.5-14B-SimpleRL` (`151k` vocab, standard MHA/GQA Transformer) → **`Qwen3.5-4B-Base` / `Qwen3.5-9B-Base**` (`248k` vocab, hybrid **Gated DeltaNet** linear attention + Gated Attention).
+3. **Two Surgical Showstopper Transfers (No Sprawl):**
+* **Cross-Architecture + Cross-Tokenizer (Transformer → Hybrid Linear Attention):** `Qwen2.5-14B-SimpleRL` (`151k` vocab, standard GQA Transformer) → **`Qwen3.5-9B-Base`** (`248k` vocab, hybrid **Gated DeltaNet** linear attention + Gated Attention).
+* **Cross-Lab + Cross-Tokenizer:** `Qwen2.5-14B-SimpleRL` → **`Llama-3.1-8B-Base`** (`128k` vocab) AND **`OLMo-3-7B-RLZero-Math` → `Qwen3-8B-Base`** (`100k → 151k`).
 * **Head-to-Head Baseline:** Benchmark directly against **Online Cross-Tokenizer OPD** (`CT-OPD` / Byte-Prefix Marginalization) at matched and full compute budgets.
 
 
 
 ---
 
-## 4. The Complete Scaling, Multi-Family & Baseline Matrix
+## 4. The Focused 4-Pillar Scaling, Multi-Family & Baseline Matrix
 
-### 4.1 Multi-Family & Frontier Scale Matrix (Killing "0.6B–4B Qwen Quirk")
+### 4.1 Four Surgical Pillars (Killing "0.6B–4B Qwen Quirk" Without Scope Explosion)
 
-Proving identical pretraining absorption curves, midtraining saturation, and offline Rank-1 compilation across **≥ 3 independent labs** and **up to 14B–32B+ (and 70B if compute permits)** converts a neat finding into a universal empirical law.
+Rather than chasing every model size (`70B`, `Gemma`, `SWE-bench`) and diluting an 8-page ICML paper, we concentrate compute into **four interlocking pillars** across **3 independent labs** up to **`14B`** (with a single `32B` offline compile as an optional stretch *only* after all 4 pillars are complete):
 
-| Tier | Migration Pair ($M_1^{\mathrm{RL}} \to M_2^{\mathrm{base}}$) | Family / Arch | Vocab / Tokenizer | Scale Regime | Reviewer Attack Killed |
-| --- | --- | --- | --- | --- | --- |
-| **Core Same-Vocab** | `Qwen2.5-7B-RL → Qwen3-0.6B`, `1.5B/7B → 1.7B`, `14B → 4B`, `AceCoder-7B → 1.7B` | Qwen2.5 → Qwen3 | Shared (`151k`) | Small–Mid | Upgraded to full benchmarks + 3 seeds + 100% online baselines |
-| **Forward Same-Size** | **`Qwen2.5-7B-RL → Qwen3-8B-Base`** | Qwen2.5 → Qwen3 | Shared (`151k`) | **8B Same-Size** | Kills "≤ 4B only" + Upgrade Inversion |
-| **Frontier Scale** | **`Qwen2.5-14B-RL → Qwen3-14B-Base`** & **`Qwen2.5-32B-RL → Qwen3-32B-Base`** | Qwen2.5 → Qwen3 | Shared (`151k`) | **14B–32B Forward** | Kills "toy scale" + proves enterprise frontier upgrade |
-| **Open-Data Family #2** | **`OLMo-3 stage1-1413814 RLVR → stage2-47684`** & **`OLMo-2-13B/32B-RL → OLMo-3-7B/32B`** | **Ai2 OLMo** | Shared (`100k`) | **7B–32B Open Data** | Kills "OLMo was audit-only / Qwen synthetic-data artifact" |
-| **Family #3 (Meta)** | **`Llama-3.1-8B-SimpleRL → Llama-3.2-3B`** & **`Llama-3.1-8B-RL → Llama-3.1/3.3-70B`** *(or Llama-3→4 if open)* | **Meta Llama** | Shared (`128k`) | **3B–70B** | Proves universal law across Meta family + 70B ceiling |
-| **Cross-Tokenizer + Arch** | **`Qwen2.5-14B-RL → Qwen3.5-9B-Base`** *(Transformer → Gated DeltaNet)* | **Cross-Arch** | **Disjoint (`151k→248k`)** | **9B Hybrid** | Kills shared-vocab + same-architecture limits |
-| **Cross-Lab + Disjoint** | **`OLMo-3-7B-RLZero-Math → Qwen3-8B-Base`** & **`Qwen2.5-14B-RL → Llama-3.1-8B` / `Gemma-2/3-9B**` | **Cross-Lab** | **Disjoint** | **8B–9B** | Proves true cross-family zero-verifier migration |
-
-*(Note on 70B: If compute covers a single 70B run, prioritize **`Llama-3.1-70B` or `Qwen2.5-72B → Qwen3-32B` / `OLMo-3-32B**` offline compile + Step-0 absorption audit, because offline sequential teacher scoring only needs 1–2× H100/A100 80GB in bf16/int8 rather than an 8-node online RL cluster—which directly demonstrates the economic thesis in Section 5.)*
+| Pillar | Migration Pair ($M_1^{\mathrm{RL}} \to M_2^{\mathrm{base}}$) | Family / Arch | Vocab / Tokenizer | Role in the One Story |
+| --- | --- | --- | --- | --- |
+| **1. Core & Forward Same-Size** | `Qwen2.5-1.5B/7B → Qwen3-1.7B`, `7B → 0.6B`, `14B → 4B`, **`7B → Qwen3-8B-Base`**, **`14B → Qwen3-14B-Base`**, `AceCoder-7B → 1.7B` | Qwen2.5 → Qwen3 | Shared (`151k`) | 2×2 factorial, unified default, `Compile → RELEX`, kills "≤ 4B" & Upgrade Inversion |
+| **2. Open-Data Causal + Composition** | **`OLMo-3 stage1-1413814 RLVR → stage2-47684`** (`7B`) + **`RLZero-Math + RLZero-Code`** composition | **Ai2 OLMo 3** | Shared (`100k`) | Kills "OLMo was audit-only / Qwen artifact" + proves same-format functional composition |
+| **3. Cross-Lab + Cross-Tokenizer** | **`Qwen2.5-14B-RL → Llama-3.1-8B-Base`** & **`OLMo-3-7B-RLZero-Math → Qwen3-8B-Base`** | **Cross-Lab** | **Disjoint (`151k↔128k`, `100k→151k`)** | Proves tokenizer-invariance of decision forks & beats Online CT-OPD |
+| **4. Cross-Arch + Cross-Tokenizer** | **`Qwen2.5-14B-RL → Qwen3.5-9B-Base`** *(Transformer → Gated DeltaNet)* | **Cross-Arch** | **Disjoint (`151k→248k`)** | Kills shared-vocab + same-architecture limits in one shot |
 
 ---
 
 ### 4.2 Pre-Registered Prospective $\gamma_{\mathrm{CSH}}^*$ Law (Zero Post-Hoc Fitting)
 
-1. Run **Step-0 audits ONLY** on all new unseen pairs (`Qwen3-8B`, `Qwen3-14B/32B`, `OLMo-3 7B`, `Llama-3.2-3B`, `Qwen3.5-9B`, `OLMo-3 → Qwen3-8B`, `Qwen → Llama/Gemma`).
+1. Run **Step-0 audits ONLY** on all new unseen pairs (`Qwen3-8B`, `Qwen3-14B`, `OLMo-3 7B`, `Llama-3.1-8B`, `Qwen3.5-9B`, `OLMo-3 → Qwen3-8B`).
 2. Using the **already-frozen threshold $\gamma_{\mathrm{CSH}}^* = 10\%$** from the Dec 5 draft, write down the exact binary prediction (*Offline Compilation beats Standalone RELEX* vs. *RELEX beats Offline Compilation*) for every unseen pair into `PREREGISTERED_PREDICTIONS.json` and lock it with a timestamped `git commit` (and optional public hash).
-3. Only *after* the lock commit, train Standalone RELEX and Offline Compilation on every pair and score the prospective prediction accuracy (e.g., `6/6` or `7/7` out-of-sample hits). This turns Proposition 1 from a post-hoc curve fit into a verified scientific law.
+3. Only *after* the lock commit, train Standalone RELEX and Offline Compilation on every pair and score the prospective prediction accuracy (e.g., `6/6` out-of-sample hits). This turns Proposition 1 from a post-hoc curve fit into a verified scientific law.
 
 ---
 
-### 4.3 Full Benchmarks, Fixed Token Budgets & 3+ Seeds Everywhere
+### 4.3 Full Benchmarks, Fixed Token Budgets & 3 Seeds Everywhere
 
 Zero subsampling anywhere in the paper. Accelerate merged-weight evaluation with `vLLM` / `SGLang` so full-suite evaluation is cheap and fast:
 
@@ -157,8 +150,8 @@ Zero subsampling anywhere in the paper. Accelerate merged-weight evaluation with
 | --- | --- | --- | --- |
 | **Core Math** | **MATH-500 (`N=500`)**, **GSM8K (`N=1,319`)**, **AMC23 (`N=40`)** | `avg@8/Pass@8` (`N=500`), `avg@4` (`N=1,319`), **`k=64` on AMC23 & Hard L4–5** | Kills `N=150` / `N=100` noise critique |
 | **Frontier Hard Math** | **AIME 2024 + 2025 + 2026 (`N=90`)**, **OlympiadBench-Math (`N=675`)** | `avg@8/Pass@8`, **`max_new_tokens = 4096–8192`** | Kills "2 extra problems out of 60 at 2048-token cap" & resolves Upgrade Inversion |
-| **Verifiable Code** | **HumanEval+ (`N=164`, `k=64`)**, **MBPP+ (`N=378`, `avg@8/Pass@8`)**, **LiveCodeBench (recent/hard)**, **SWE-bench Lite/Verified subset** *(for 8B–32B)* | Sandboxed unit tests; test both `Instruct→Base` and `Instruct→Instruct` on **LiveCodeBench** | Kills `Instruct→Instruct` low-entropy ceiling (`H=0.027` on HE+) & proves hard-code wins |
-| **Non-Domain Forgetting** | **Full MMLU-Redux / MMLU-500 + ARC-Challenge** | Tested on `1.7B`, `8B`, `14B/32B`, and `OLMo 3 7B` | Proves zero forgetting at scale & under multi-domain composition |
+| **Verifiable Code** | **HumanEval+ (`N=164`, `k=64`)**, **MBPP+ (`N=378`, `avg@8/Pass@8`)**, **LiveCodeBench (recent/hard)** | Sandboxed unit tests; test both `Instruct→Base` and `Instruct→Instruct` on **LiveCodeBench** | Kills `Instruct→Instruct` low-entropy ceiling (`H=0.027` on HE+) & proves hard-code wins |
+| **Non-Domain Forgetting** | **Full MMLU-Redux / MMLU-500 + ARC-Challenge** | Tested on `1.7B`, `8B`, `14B`, and `OLMo 3 7B` | Proves zero forgetting at scale & under multi-domain composition |
 | **Statistical Rigor** | **3 independent seeds (`42, 123, 456`)** across **every** headline row | Save 100% per-problem arrays for every model & seed; strict problem-level paired bootstrap CIs, sign-permutation $p$-values, and McNemar exact tests (zero rollout-level $z$-tests) | Kills single-seed and `s123`-only objections |
 
 ---
@@ -175,7 +168,7 @@ A hostile reviewer will reject any paper that beats crippled 25%-budget or broke
 * **Online Cross-Tokenizer OPD (`CT-OPD` / Byte-Prefix Marginalization, `arXiv:2607.22334`, `arXiv:2610.08448`):** Run head-to-head against our Offline Cross-Tokenizer Fork Compiler on `Qwen2.5-14B-RL → Llama-3.1-8B` / `Qwen3.5-9B`.
 
 
-3. **Complete Wall-Clock & GPU-Hour Accounting Across Every Scale:** Log exact wall-clock seconds for `(a) prefix generation`, `(b) teacher logit caching`, `(c) adapter fit`, `(d) end-to-end offline compile`, `(e) 25%/100% online Direct-OPD & S²D-OPD`, and `(f) 25%/100% Scratch GRPO & RELEX` on **every** tested scale (`0.6B`, `1.7B`, `4B`, `8B`, `14B`, `32B`). Zero extrapolation from `1.7B`.
+3. **Complete Wall-Clock & GPU-Hour Accounting Across Every Scale:** Log exact wall-clock seconds for `(a) prefix generation`, `(b) teacher logit caching`, `(c) adapter fit`, `(d) end-to-end offline compile`, `(e) 25%/100% online Direct-OPD & S²D-OPD`, and `(f) 25%/100% Scratch GRPO & RELEX` on **every** tested scale (`0.6B`, `1.7B`, `4B`, `8B`, `14B`). Zero extrapolation from `1.7B`.
 
 ---
 
@@ -185,6 +178,15 @@ Add one crisp 2-panel mechanism figure proving the hyperparameters are physicall
 
 * **Adapter Rank Sweep** $r \in \{1, 2, 4, 8, 16, 32\}$ on `4B` and `8B`: maps accuracy, `Pass@64`, and forgetting against adapter rank, verifying empirically where `r = 1` sits relative to the effective-rank knee (`4.4–5.0`).
 * **Unlabeled Prefix Budget Sweep** $N_{\mathrm{prefix}} \in \{32, 64, 128, 256, 512, 1024\}$: demonstrates sample efficiency of static unlabeled student rollouts.
+
+---
+
+### 4.6 Gate-First Execution Order (De-Risk Cheaply Before Full Scaling)
+
+1. **Gate A (Mechanism & Default Lock):** Run the `2×2` Causal Factorial + Negative Controls (`Random-20%`, `Routine-80%`) on `1.7B` & `4B` (full `MATH-500`, `AMC23 k=64`) to lock `ForkCompile-Default`.
+2. **Gate B (Cross-Tokenizer / Cross-Arch Proof-of-Concept):** Run the cheap Step-0 **Tokenizer Invariance of Decision Forks** audit (`Qwen2.5 ↔ Llama-3.1 ↔ OLMo-3 ↔ Qwen3.5`) + prototype offline compile on `Qwen2.5-14B-RL → Llama-3.1-8B` and `→ Qwen3.5-9B-Base` before launching full Online CT-OPD baselines.
+3. **Gate C (Baseline & Hybrid Fixes):** Debug `7B → 1.7B` Online Direct-OPD (`51.4%` collapse) and verify `Compile → RELEX` (KL anchored to $\pi_{\text{compiled}}$) beats Standalone RELEX at matched GPU minutes.
+4. **Full Scale Execution:** Lock `PREREGISTERED_PREDICTIONS.json` from Step-0 audits, then run the 4 surgical pillars (`3 seeds`, full `vLLM` benchmarks, 100%-budget tuned online baselines) and `OLMo-3` / `Qwen3-8B` same-format multi-domain composition.
 
 ---
 
@@ -212,7 +214,7 @@ Include a tight quantitative **Compute & Infrastructure Accounting** subsection 
 Keep the verified **Theorem 1** and **Proposition 1**, and add two genuinely new theoretical results tied directly to the new breakthroughs:
 
 * **Proposition 2 (Shared-Support Cross-Tokenizer Invariance & Distortion Bound):** Prove that conditioning on the byte-aligned shared top-$K$ support $\mathcal{S}_t \subset \mathcal{V}_1 \cap \mathcal{V}_2$ makes $\Delta_{\mathrm{gen}}(v \mid \mathcal{S}_t)$ strictly invariant to vocabulary size ($|\mathcal{V}_1| \neq |\mathcal{V}_2|$) and non-shared partition mass, while bounding the truncation KL error strictly by the unshared tail probability mass $1 - P_{M_2}(\mathcal{S}_t)$ (which is empirically smallest on high-entropy decision forks).
-* **Proposition 3 (First-Order Compositional Interference Bound for Fork-Anchored Adapters):** Given two domain adapters $\Delta W_A, \Delta W_B$ compiled onto $M_2^{\mathrm{base}}$, bound the cross-domain KL degradation on domain $A$'s routine tokens by the routine-token gradient leakage; show that routine-80% anchoring zeros cross-domain routine interference at first order, reducing composition interference strictly to fork-subspace overlap $|\langle a_A, a_B \rangle \langle b_A, b_B \rangle|$.
+* **Proposition 3 (First-Order Logit-Space Compositional Non-Interference Bound):** Given two domain adapters $\Delta W_A, \Delta W_B$ compiled onto $M_2^{\mathrm{base}}$, bound the cross-domain KL degradation $D_{\mathrm{KL}}\bigl(\pi_A(\cdot \mid x_{<t}) \,\|\, \pi_{A+B}(\cdot \mid x_{<t})\bigr)$ on domain $A$'s routine tokens by the second-order quadratic form in the cross-adapter logit perturbation $\Delta z_B(x_{<t})$. Show that because routine-80% anchoring drives $\Delta z_A(x_{<t}) \approx 0$ and $\Delta z_B(x_{<t}) \approx 0$ on shared routine/formatting tokens, cross-domain routine interference vanishes at first order—restricting functional collision strictly to the sparse positions where both domains fire on high-entropy forks (explaining why `Fork + Fork` avoids `AllTok + AllTok`'s MBPP+ drop even when both have near-zero weight-space cosine).
 
 ### 6.2 The Anti-AI-Slop Live Proof Defense (Own This Cold, Zero Notes)
 
