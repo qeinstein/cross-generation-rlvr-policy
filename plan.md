@@ -1,0 +1,71 @@
+# Execution Plan — Turning `goal.md` into an ICML 2027 Oral / Best Paper Contender
+
+Follow strictly in order (`1` → `28`). Do not jump ahead until the current box is checked `[x]` and its artifacts are verified.
+
+---
+
+### Phase 0: Shared Evaluation & Accounting Infrastructure
+1. [ ] Build the unified `vLLM` / `SGLang` merged-weight evaluation harness covering all full benchmarks with zero subsampling (`MATH-500` N=500, `GSM8K` N=1,319, `AMC23` N=40 at `k=64`, `AIME 2024–2026` N=90 at `4096–8192` tokens, `OlympiadBench-Math` N=675, `HumanEval+` N=164 at `k=64`, `MBPP+` N=378, `LiveCodeBench`, `MMLU-Redux/500`, `ARC-C`), saving 100% per-problem outcome arrays for every run.
+2. [ ] Standardize the wall-clock & GPU-hour logger across all compile and online training scripts so every scale logs exact seconds for `(a) prefix generation`, `(b) teacher logit caching`, `(c) adapter fit`, `(d) end-to-end offline compile`, and `(e) online RL / OPD`.
+
+---
+
+### Phase 1: Gate A — Mechanism Proof & Locking One Unified Default Algorithm (§3.1)
+3. [ ] Run the **2×2 Causal Factorial + Two Negative Controls** (`AllTok + raw Δ_RL`, `AllTok + Δ_AF`, `Fork-20% + raw Δ_RL`, `Fork-20% + Δ_AF`, `Random-20% + Δ_AF`, `Bottom-80% Routine-Only + Δ_AF`) on `1.7B` and `4B` (3 seeds, full `MATH-500` N=500 + `AMC23 k=64`).
+4. [ ] Run the **Pass@1 vs. Pass@64 Pareto Frontier Sweep** over fork budget $p \in \{5\%, 10\%, 20\%, 40\%, 100\%\}$ on `1.7B` and `4B` to confirm `Fork` dominates the Pass@1–Pass@64 frontier.
+5. [ ] Lock the single zero-tuning **`ForkCompile-Default`** recipe (automatic 1R vs. 2R trigger from Step-0 `median(|Δ_RL|) < τ_Δ`, fixed `α = 1.0`, automatic continuous routine anchor / format-gap handling) and verify zero missing cells on `0.6B`, `1.7B`, and `4B`.
+
+---
+
+### Phase 2: Gate B — Cross-Tokenizer & Cross-Architecture Proof-of-Concept (§3.4)
+6. [ ] Run the Step-0 **Tokenizer Invariance of Decision Forks** audit across `Qwen2.5 (151k)` ↔ `Llama-3.1 (128k)` ↔ `OLMo 3 (100k)` ↔ `Qwen3.5 (248k)`, measuring UTF-8 byte-boundary alignment and shared top-$K$ probability mass on top-20% forks vs. routine-80% tokens.
+7. [ ] Implement **Cross-Tokenizer Offline Fork Compilation** (Variant A: Exact Shared-Support Fork Projection; Variant B: Offline Byte-Prefix Marginalization on Forks) with zero learned projections and zero verifiers.
+8. [ ] Run Gate B prototype compiles on **`Qwen2.5-14B-SimpleRL → Llama-3.1-8B-Base`** and **`Qwen2.5-14B-SimpleRL → Qwen3.5-9B-Base`** (Transformer → Gated DeltaNet) to verify offline cross-tokenizer / cross-architecture transfer works before full scaling.
+
+---
+
+### Phase 3: Gate C — Fixing Existing Baseline & Hybrid Weak Spots (§3.2, §4.4)
+9. [ ] Debug and tune **`7B → 1.7B` Online Direct-OPD** (diagnose the `51.4%` collapse via LR / KL β / clipping sweep) so `Online Direct-OPD` is a genuinely strong, non-strawman baseline.
+10. [ ] Fix **`Compile → RELEX`** by anchoring GRPO's KL reference to the compiled policy $\pi_{\text{compiled}}$ (instead of frozen $M_2^{\mathrm{base}}$) and run matched GPU-minute curves (`5, 10, 15, 25, 50, 100%` budget) on `1.7B` vs. Standalone Scratch GRPO / RELEX.
+
+---
+
+### Phase 4: Prospective Pre-Registration Lock (§4.2)
+11. [ ] Run **Step-0 audits ONLY** (excess fork absorption, $T^*$, and $\gamma_{\mathrm{CSH}}$) on all unseen pairs: `Qwen2.5-7B → Qwen3-8B`, `Qwen2.5-14B → Qwen3-14B`, `OLMo-3 Stage 1 → Stage 2 (7B)`, `Qwen2.5-14B → Llama-3.1-8B`, `OLMo-3-7B-RLZero-Math → Qwen3-8B`, and `Qwen2.5-14B → Qwen3.5-9B`.
+12. [ ] Write binary out-of-sample regime predictions (using the frozen $\gamma_{\mathrm{CSH}}^* = 10\%$ threshold) into `PREREGISTERED_PREDICTIONS.json` and lock it with a timestamped `git commit` **before** running any unseen transfers or RELEX baselines.
+
+---
+
+### Phase 5: Pillar 1 — Core & Forward Same-Size `Qwen2.5 → Qwen3` (3 Seeds, Full Benchmarks, 100% Online Baselines)
+13. [ ] Upgrade existing small/mid pairs (`0.6B`, `1.7B`, `4B` Math + `1.7B` Code `Instruct → Base` and `Instruct → Instruct` on `LiveCodeBench`) to `ForkCompile-Default`, 3 seeds (`42, 123, 456`), and full benchmarks (`N=500` MATH-500, `N=1,319` GSM8K, `N=90` AIME 24–26, `HE+`/`MBPP+`/`LiveCodeBench`).
+14. [ ] Run forward same-size **`Qwen2.5-7B-SimpleRL → Qwen3-8B-Base`** and **`Qwen2.5-14B-SimpleRL → Qwen3-14B-Base`** (3 seeds, `ForkCompile-Default`) on full Math + `AIME 24–26` (`4096–8192` tokens) + `OlympiadBench` to resolve Upgrade Inversion.
+15. [ ] Implement and run **100%-budget properly tuned online baselines** across Pillar 1 (`0.6B`, `1.7B`, `4B`, `8B`, Code): `100% Scratch GRPO`, `Standalone RELEX`, `100% Online Direct-OPD`, `100% Online S²D-OPD`, and `Compile → RELEX` (with full wall-clock logging on every scale).
+
+---
+
+### Phase 6: Pillar 2 — Open-Data Causal `OLMo 3 7B` & Same-Format Functional Composition (§3.3, §4.1)
+16. [ ] Execute **`OLMo-3-1025-7B` Stage 1 (`stage1-step1413814`) → Stage 2 (`stage2-step47684`)** end-to-end causal migration (train `r=64` LoRA Dr. GRPO teacher on Stage 1, compile `ForkCompile-Default` onto Stage 2 across 3 seeds, and benchmark against `Standalone RELEX` and `100% Online Direct-OPD / S²D-OPD`).
+17. [ ] Run **Same-Format Multi-Domain Functional Composition** (`W_2 + ΔW_math + ΔW_code`, zero joint training) on `OLMo-3-7B` (`RLZero-Math + RLZero-Code`) and `Qwen3-8B` (`Math + Code`), comparing `Fork + Fork` vs. `AllTok + AllTok` on task retention, MMLU, and **routine-token functional KL drift** $D_{\mathrm{KL}}(\pi_A \| \pi_{A+B})$ / $\|\Delta z_B\|$.
+
+---
+
+### Phase 7: Pillars 3 & 4 — Cross-Lab, Cross-Tokenizer & Cross-Architecture Transfers (§3.4, §4.1)
+18. [ ] Run **Pillar 3 (Cross-Lab + Cross-Tokenizer)** full 3-seed evaluations on **`Qwen2.5-14B-SimpleRL → Llama-3.1-8B-Base`** (`151k → 128k`) and **`OLMo-3-7B-RLZero-Math → Qwen3-8B-Base`** (`100k → 151k`), including `Standalone RELEX` and full-budget **Online CT-OPD** head-to-head.
+19. [ ] Run **Pillar 4 (Cross-Architecture + Cross-Tokenizer)** full 3-seed evaluations on **`Qwen2.5-14B-SimpleRL → Qwen3.5-9B-Base`** (`151k → 248k`, Transformer → Gated DeltaNet), including `Standalone RELEX` and full-budget **Online CT-OPD** head-to-head.
+
+---
+
+### Phase 8: Mechanism Sweeps, Forgetting Audits & Statistical Verification (§4.2, §4.3, §4.5)
+20. [ ] Run the **Adapter Rank Sweep** $r \in \{1, 2, 4, 8, 16, 32\}$ on `4B` and `8B` and the **Unlabeled Prefix Budget Sweep** $N_{\mathrm{prefix}} \in \{32, 64, 128, 256, 512, 1024\}$ for the 2-panel mechanism figure.
+21. [ ] Run the **Non-Domain Forgetting Audit** (`MMLU-Redux / MMLU-500` + `ARC-Challenge`) across `1.7B`, `8B`, `14B`, `OLMo 3 7B`, and the composed multi-domain adapters.
+22. [ ] Score **`PREREGISTERED_PREDICTIONS.json`** against all unseen Pillar 1–4 outcomes and run the **Problem-Level Statistical Significance Suite** (10,000-resample paired bootstrap 95% CIs, two-sided paired sign-permutation tests, exact McNemar tests) on 100% per-problem arrays across every headline comparison.
+
+---
+
+### Phase 9: Theory Proofs, Paper Rewrite & Automated Verification (§5, §6)
+23. [ ] Write complete, line-by-line proofs for **Proposition 2** (Shared-Support Cross-Tokenizer Invariance & Distortion Bound) and **Proposition 3** (First-Order Logit-Space Compositional Non-Interference Bound) and integrate them into `paper/main.tex`.
+24. [ ] Fix the three code-vs-paper notation items in `paper/main.tex`: (i) clarify inference-time adapter scaling $\alpha$ vs. target shift, (ii) match AllTok equation to actual unmasked target, (iii) state spectral-energy effective rank $p_i = \sigma_i^2 / \sum_j \sigma_j^2$ explicitly.
+25. [ ] Write the **Offline Economics & Compute Accounting** subsection grounded in exact multi-scale wall-clock logs (`0.6B–14B`) and rewrite `paper/main.tex` around the single unified story from `goal.md`.
+26. [ ] Regenerate all publication-ready vector PDF figures (`scripts/generate_paper_figures.py`) and LaTeX tables (`scripts/paper_tables.py`) directly from the raw JSON artifacts.
+27. [ ] Update `scripts/verify_paper_numbers.py` for every new table/figure/prose claim, rebuild `paper/main.pdf`, and confirm **0 mismatches** and **0 double-blind leaks**.
+28. [ ] Final pre-submission check: clean repo, push all verified results & code to GitHub / HuggingFace, and drill the 45-second live proof defense (§6.2).
