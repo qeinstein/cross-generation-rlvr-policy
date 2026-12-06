@@ -72,6 +72,8 @@ def main() -> None:
     parser.add_argument("--micro-batch-size", type=int, default=16)
     parser.add_argument("--cache-batch-size", type=int, default=24)
     parser.add_argument("--grad-checkpointing", action="store_true")
+    parser.add_argument("--kv-cache-dtype", choices=["auto", "fp8"], default="auto")
+    parser.add_argument("--max-loras", type=int, default=8)
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
     parser.add_argument("--adapter-dir", default="artifacts/adapters/gate_a")
     parser.add_argument("--out-dir", default="results/evals")
@@ -183,9 +185,10 @@ def main() -> None:
         for s, st, ed in prompt_slices:
             seqs_by_seed[s] = [x for x in all_seqs if st <= x["prompt_idx"] < ed]
 
-        # ONE load each for M2_base, M1_base, M1_RL across ALL uncached seeds combined!
+        # ONE load each for M2_base (kept on CPU RAM for Stage 2!), M1_base, M1_RL across ALL uncached seeds
         t_cache = ComputeTracker(run_id=f"cache_{args.scale}", scale=args.scale, method="logit_cache")
         flat_uncached = [x for s in uncached_seeds for x in seqs_by_seed[s]]
+        m2_cached_cpu = None
         with t_cache.stage("logit_cache"):
             m2 = AutoModelForCausalLM.from_pretrained(
                 args.m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
@@ -194,6 +197,7 @@ def main() -> None:
                 m2, flat_uncached, shared_vocab=shared_vocab, top_k=args.top_k,
                 pad_token_id=tok.pad_token_id, batch_size=args.cache_batch_size,
             )
+            m2_cached_cpu = m2.to("cpu")
             del m2
             gc.collect()
             torch.cuda.empty_cache()
@@ -212,6 +216,8 @@ def main() -> None:
             timing = {"prefix_gen_sec": per_seed_gen_sec, "logit_cache_sec": per_seed_cache_sec}
             cache_timing_by_seed[s] = timing
             torch.save({"seqs": seqs_by_seed[s], "timing": timing}, adapter_dir / f"cache_{args.scale}_s{s}.pt")
+    else:
+        m2_cached_cpu = None
 
     for s in args.seeds:
         fact_reports[s]["meta"]["cache_timing"] = cache_timing_by_seed[s]
@@ -233,9 +239,13 @@ def main() -> None:
                 fit_jobs.append((s, arm, ad_path, is_pareto_extra))
 
     if fit_jobs:
-        student = AutoModelForCausalLM.from_pretrained(
-            args.m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-        ).to("cuda")
+        if m2_cached_cpu is not None:
+            student = m2_cached_cpu.to("cuda")
+            m2_cached_cpu = None
+        else:
+            student = AutoModelForCausalLM.from_pretrained(
+                args.m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
+            ).to("cuda")
         for p in student.parameters():
             p.requires_grad = False
         adapters = attach_rank_adapters(student, rank=args.rank)
@@ -323,6 +333,8 @@ def main() -> None:
             suites=args.suites,
             seed=args.seeds[0],
             max_lora_rank=max(32, args.rank),
+            max_loras=args.max_loras,
+            kv_cache_dtype=args.kv_cache_dtype,
             on_variant_done=_on_done,
         )
 

@@ -355,8 +355,45 @@ def fit_rank_adapter_kl(
         if hasattr(student, "enable_input_require_grads"):
             student.enable_input_require_grads()
 
-    # Precompute target entropy term sum(p_tgt * log(p_tgt)) once per sequence
-    tgt_log_tgt = [t * torch.log(t.clamp_min(1e-8)) for t in targets]
+    # Pre-pack every length bucket ONCE on device: zero CPU->GPU copies, zero padding/cat,
+    # and zero repeated torch.unique() sorts inside the epoch loop!
+    packed_buckets: list[list[dict[str, Any]]] = []
+    for batch_idxs in buckets:
+        n_batch = len(batch_idxs)
+        micro_list: list[dict[str, Any]] = []
+        for mst in range(0, n_batch, micro_batch_size):
+            sub_idxs = batch_idxs[mst : mst + micro_batch_size]
+            max_l = max(int(seqs[i]["ids"].shape[0]) for i in sub_idxs)
+            inp = torch.full((len(sub_idxs), max_l), pad_token_id, dtype=torch.long)
+            msk = torch.zeros((len(sub_idxs), max_l), dtype=torch.long)
+            for bi, i in enumerate(sub_idxs):
+                L = int(seqs[i]["ids"].shape[0])
+                inp[bi, :L] = seqs[i]["ids"]
+                msk[bi, :L] = 1
+            b_idx, p_idx, _ = _build_response_gather_indices(seqs, sub_idxs, device)
+            flat_tidx = torch.cat([seqs[i]["top_idx"].long() for i in sub_idxs], dim=0).to(device)
+            uniq_ids, inv_idx = torch.unique(flat_tidx, return_inverse=True)
+            flat_ptgt = torch.cat([targets[i] for i in sub_idxs], dim=0).to(device)
+            flat_plogp = (flat_ptgt * torch.log(flat_ptgt.clamp_min(1e-8))).to(device)
+            micro_list.append(
+                {
+                    "inp": inp.to(device),
+                    "msk": msk.to(device),
+                    "b_idx": b_idx,
+                    "p_idx": p_idx,
+                    "flat_tidx": flat_tidx,
+                    "uniq_ids": uniq_ids,
+                    "inv_idx": inv_idx,
+                    "flat_ptgt": flat_ptgt,
+                    "flat_plogp": flat_plogp,
+                    "weight": len(sub_idxs) / n_batch,
+                }
+            )
+        packed_buckets.append(micro_list)
+
+    backbone = getattr(student, "model", None)
+    lm_head = getattr(student, "lm_head", None)
+    use_unique_lm_head = backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear)
 
     rng = random.Random(seed)
     first_loss: float | None = None
@@ -365,37 +402,28 @@ def fit_rank_adapter_kl(
 
     def _run_fit() -> None:
         nonlocal first_loss, last_loss, step_idx
-        bucket_order = list(range(len(buckets)))
+        bucket_order = list(range(len(packed_buckets)))
         for _ in range(epochs):
             rng.shuffle(bucket_order)
             for bi_grp in bucket_order:
-                batch_idxs = buckets[bi_grp]
                 opt.zero_grad(set_to_none=True)
                 bloss = 0.0
-                for mst in range(0, len(batch_idxs), micro_batch_size):
-                    sub_idxs = batch_idxs[mst : mst + micro_batch_size]
-                    max_l = max(int(seqs[i]["ids"].shape[0]) for i in sub_idxs)
-                    inp = torch.full((len(sub_idxs), max_l), pad_token_id, dtype=torch.long, device=device)
-                    msk = torch.zeros((len(sub_idxs), max_l), dtype=torch.long, device=device)
-                    for bi, i in enumerate(sub_idxs):
-                        L = int(seqs[i]["ids"].shape[0])
-                        inp[bi, :L] = seqs[i]["ids"].to(device, non_blocking=True)
-                        msk[bi, :L] = 1
+                for mb in packed_buckets[bi_grp]:
+                    if use_unique_lm_head:
+                        h = backbone(input_ids=mb["inp"], attention_mask=mb["msk"]).last_hidden_state
+                        h_sel = h[mb["b_idx"], mb["p_idx"]]
+                        w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
+                        b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None
+                        lg_k = F.linear(h_sel, w_sub, b_sub).gather(-1, mb["inv_idx"]).float()
+                    else:
+                        lg_resp = _forward_selected_logits(
+                            student, mb["inp"], mb["msk"], mb["b_idx"], mb["p_idx"], shared_vocab
+                        )
+                        lg_k = lg_resp.gather(-1, mb["flat_tidx"]).float()
 
-                    b_idx, p_idx, _ = _build_response_gather_indices(seqs, sub_idxs, device)
-                    flat_tidx = torch.cat([seqs[i]["top_idx"].long() for i in sub_idxs], dim=0).to(
-                        device, non_blocking=True
-                    )
-                    flat_ptgt = torch.cat([targets[i] for i in sub_idxs], dim=0).to(device, non_blocking=True)
-                    flat_plogp = torch.cat([tgt_log_tgt[i] for i in sub_idxs], dim=0).to(device, non_blocking=True)
-
-                    # Unique-token lm_head slicing: ~50x fewer lm_head FLOPs & VRAM in fwd+bwd!
-                    lg_k = _forward_selected_topk_logits(
-                        student, inp, msk, b_idx, p_idx, flat_tidx, shared_vocab
-                    ).float()
                     lp_stu_k = F.log_softmax(lg_k, dim=-1)
-                    kl = (flat_plogp - flat_ptgt * lp_stu_k).sum(dim=-1)
-                    mb_loss = kl.mean() * (len(sub_idxs) / len(batch_idxs))
+                    kl = (mb["flat_plogp"] - mb["flat_ptgt"] * lp_stu_k).sum(dim=-1)
+                    mb_loss = kl.mean() * mb["weight"]
                     mb_loss.backward()
                     bloss += float(mb_loss.item())
 

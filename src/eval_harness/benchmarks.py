@@ -157,7 +157,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 768,
-            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -178,7 +178,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 32,
             max_new_tokens=max_new_tokens_override or 768,
-            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -197,7 +197,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 4,
             max_new_tokens=max_new_tokens_override or 512,
-            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -216,7 +216,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 64,
             max_new_tokens=max_new_tokens_override or 768,
-            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -251,7 +251,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 4096,
-            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -277,7 +277,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 4096,
-            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
             items=items,
         )
 

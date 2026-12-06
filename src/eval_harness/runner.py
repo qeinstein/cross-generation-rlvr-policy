@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any, Sequence
@@ -24,10 +25,10 @@ from .verifiers import (
 
 
 def atomic_write_json(path: str | Path, payload: dict[str, Any]) -> None:
-    """Crash-safe atomic JSON write (temp file + os.replace)."""
+    """Crash-safe, thread-safe atomic JSON write (unique temp file + os.replace)."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(target.suffix + ".tmp")
+    tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     os.replace(tmp, target)
@@ -215,12 +216,14 @@ class VLLMEvaluator:
         enable_lora: bool = False,
         max_lora_rank: int = 32,
         max_loras: int = 8,
+        kv_cache_dtype: str = "auto",
     ):
         from vllm import LLM
 
         kwargs: dict[str, Any] = {
             "model": model_path,
             "dtype": "bfloat16",
+            "kv_cache_dtype": kv_cache_dtype,
             "tensor_parallel_size": tensor_parallel_size,
             "gpu_memory_utilization": gpu_memory_utilization,
             "max_num_seqs": max_num_seqs,
@@ -435,6 +438,62 @@ class VLLMEvaluator:
         return raw_by_suite, gen_sec
 
 
+    def generate_multi_lora_chunk(
+        self,
+        specs: Sequence[BenchmarkSpec],
+        chunk_entries: Sequence[tuple[str, Any, int]],
+    ) -> tuple[dict[str, dict[str, tuple[list[list[str]], list[int]]]], float]:
+        """Simultaneously generate ALL benchmarks across up to `max_loras` adapters in ONE vLLM call!
+
+        Amortizes base-model HBM3 weight reads across all active Rank-1 adapters simultaneously
+        and eliminates straggler tail drain between adapters.
+        `chunk_entries` is a list of (variant_name, lora_request_or_None, seed).
+        """
+        from vllm import SamplingParams
+
+        all_prompts: list[str] = []
+        all_sps: list[Any] = []
+        all_loras: list[Any] = []
+        # Track exact slice for each (variant_name, suite_name)
+        slices: list[tuple[str, str, int, int]] = []
+
+        for vname, lora_req, v_seed in chunk_entries:
+            for spec in specs:
+                if spec.kind == "mc":
+                    continue
+                sp = SamplingParams(
+                    n=spec.n_samples,
+                    temperature=spec.temperature,
+                    top_p=spec.top_p,
+                    max_tokens=spec.max_new_tokens,
+                    stop=spec.stop or None,
+                    seed=int(v_seed),
+                )
+                st = len(all_prompts)
+                for item in spec.items:
+                    all_prompts.append(item["prompt"])
+                    all_sps.append(sp)
+                    all_loras.append(lora_req)
+                slices.append((vname, spec.name, st, len(all_prompts)))
+
+        if not all_prompts:
+            return {vname: {} for vname, _, _ in chunk_entries}, 0.0
+
+        t0 = time.perf_counter()
+        outputs = self.llm.generate(all_prompts, all_sps, lora_request=all_loras, use_tqdm=True)
+        chunk_gen_sec = round(time.perf_counter() - t0, 2)
+
+        by_variant: dict[str, dict[str, tuple[list[list[str]], list[int]]]] = {
+            vname: {} for vname, _, _ in chunk_entries
+        }
+        for vname, sname, st, ed in slices:
+            sub = outputs[st:ed]
+            gens = [[cand.text for cand in out.outputs] for out in sub]
+            lens = [len(cand.token_ids) for out in sub for cand in out.outputs]
+            by_variant[vname][sname] = (gens, lens)
+        return by_variant, chunk_gen_sec
+
+
 def _score_raw_suites_cpu(
     specs: Sequence[BenchmarkSpec],
     raw_by_suite: dict[str, tuple[list[list[str]], list[int]]],
@@ -492,17 +551,21 @@ def evaluate_variants_single_vllm_session(
     gpu_memory_utilization: float = 0.92,
     max_model_len: int | None = None,
     max_lora_rank: int = 32,
+    max_loras: int = 8,
+    kv_cache_dtype: str = "auto",
     n_samples_override: int | None = None,
     max_new_tokens_override: int | None = None,
     on_variant_done=None,
 ) -> dict[str, dict[str, Any]]:
-    """Evaluate Base + N adapter variants in ONE persistent vLLM session with mega-batching + async CPU verify.
+    """Evaluate Base + N adapter variants in ONE persistent vLLM session with simultaneous multi-LoRA batching.
 
-    Combines 4 systems wins:
+    Combines 5 systems wins:
       1. Zero-restart native vLLM LoRA hot-swap (1 CUDA-graph compile & shared prefix cache).
-      2. Mega-batched multi-suite generation (single llm.generate() per variant, zero pipeline drain).
-      3. Tight max_model_len + max_num_seqs=1024 for maximum HBM3 decode throughput.
-      4. Background CPU verification overlapped with the next variant's GPU generation (~0s verify overhead).
+      2. Simultaneous multi-LoRA batching (up to `max_loras` adapters in ONE llm.generate() call,
+         eliminating straggler drain between adapters & amortizing HBM3 weight reads).
+      3. Mega-batched multi-suite generation (zero pipeline drain between benchmarks).
+      4. Tight max_model_len + max_num_seqs=1024 + optional FP8 KV-cache on H100.
+      5. Background CPU verification overlapped with the next GPU chunk (~0s verify overhead).
     """
     import concurrent.futures
     import shutil
@@ -520,6 +583,8 @@ def evaluate_variants_single_vllm_session(
             max_model_len=eff_max_len,
             enable_lora=has_adapters,
             max_lora_rank=max_lora_rank,
+            max_loras=max_loras,
+            kv_cache_dtype=kv_cache_dtype,
         )
         lora_mode = True
     except Exception as e:
@@ -532,7 +597,7 @@ def evaluate_variants_single_vllm_session(
 
     if lora_mode and evaluator is not None:
         tmp_root = Path(tempfile.mkdtemp(prefix="vllm_peft_"))
-        pending_futs: list[tuple[str, Any]] = []
+        pending_futs: list[Any] = []
         try:
             specs = [
                 load_benchmark(
@@ -547,43 +612,78 @@ def evaluate_variants_single_vllm_session(
             mc_specs = [sp for sp in specs if sp.kind == "mc"]
             gen_specs = [sp for sp in specs if sp.kind != "mc"]
 
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as verify_pool:
-                for item in variants:
-                    vname = item[0]
-                    ad_specs = item[1]
-                    v_seed = item[2] if len(item) >= 3 else seed
-                    lora_req = None
-                    if ad_specs:
-                        peft_dir, _ = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
-                        lora_req = evaluator._make_lora_request(peft_dir, name=vname)
+            # Pre-export all tiny ~4MB PEFT dirs once (< 0.05s each)
+            prepared: list[tuple[str, Any, int]] = []
+            for item in variants:
+                vname = item[0]
+                ad_specs = item[1]
+                v_seed = item[2] if len(item) >= 3 else seed
+                lora_req = None
+                if ad_specs:
+                    peft_dir, _ = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
+                    lora_req = evaluator._make_lora_request(peft_dir, name=vname)
+                prepared.append((vname, lora_req, v_seed))
 
-                    mc_res: dict[str, dict[str, Any]] = {}
-                    for msp in mc_specs:
-                        mc_res[msp.name] = evaluator.evaluate_suite(msp, lora_request=lora_req)
+            multi_lora_supported = True
+            cb_lock = threading.Lock()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as verify_pool:
+                for ch_st in range(0, len(prepared), max_loras):
+                    chunk = prepared[ch_st : ch_st + max_loras]
 
-                    raw_by_suite, gen_sec = evaluator.generate_suites_megabatch(
-                        gen_specs, lora_request=lora_req, seed=v_seed
-                    )
+                    # Fast 1-token MC scoring per variant in chunk
+                    mc_by_var: dict[str, dict[str, dict[str, Any]]] = {}
+                    for vname, lora_req, _ in chunk:
+                        mc_by_var[vname] = {
+                            msp.name: evaluator.evaluate_suite(msp, lora_request=lora_req) for msp in mc_specs
+                        }
 
-                    def _verify_and_cb(vn=vname, raw=raw_by_suite, mcr=mc_res, gs=gen_sec):
-                        v_bench = _score_raw_suites_cpu(
-                            specs, raw, mcr, gs, assert_no_think=assert_no_think
-                        )
-                        for sname, sres in v_bench.items():
-                            print(
-                                f"[{vn} | {sname}] avg@k={sres['avg_at_k']:.4f} "
-                                f"Pass@k={sres['pass_at_k']:.4f} (gen={gs}s, ver={sres.get('verify_sec', 0)}s)",
-                                flush=True,
+                    # Simultaneous multi-LoRA generation across the whole chunk in ONE vLLM call!
+                    by_var_raw: dict[str, dict[str, tuple[list[list[str]], list[int]]]] = {}
+                    gen_sec_by_var: dict[str, float] = {}
+                    if multi_lora_supported and len(chunk) > 1:
+                        try:
+                            by_var_raw, ch_sec = evaluator.generate_multi_lora_chunk(gen_specs, chunk)
+                            per_v_sec = round(ch_sec / len(chunk), 2)
+                            for vname, _, _ in chunk:
+                                gen_sec_by_var[vname] = per_v_sec
+                        except (TypeError, ValueError) as e:
+                            print(f"[vLLM] Multi-LoRA list fallback ({e}); running per-variant megabatch.", flush=True)
+                            multi_lora_supported = False
+
+                    if not by_var_raw:
+                        for vname, lora_req, v_seed in chunk:
+                            raw_map, g_sec = evaluator.generate_suites_megabatch(
+                                gen_specs, lora_request=lora_req, seed=v_seed
                             )
-                        results[vn] = v_bench
-                        if on_variant_done is not None:
-                            on_variant_done(vn, v_bench)
-                        return v_bench
+                            by_var_raw[vname] = raw_map
+                            gen_sec_by_var[vname] = g_sec
 
-                    # Dispatch CPU verification in background while GPU immediately begins next variant!
-                    pending_futs.append((vname, verify_pool.submit(_verify_and_cb)))
+                    # Submit CPU verification asynchronously while GPU starts the next chunk!
+                    for vname, _, _ in chunk:
+                        def _verify_and_cb(
+                            vn=vname,
+                            raw=by_var_raw[vname],
+                            mcr=mc_by_var[vname],
+                            gs=gen_sec_by_var[vname],
+                        ):
+                            v_bench = _score_raw_suites_cpu(
+                                specs, raw, mcr, gs, assert_no_think=assert_no_think
+                            )
+                            for sname, sres in v_bench.items():
+                                print(
+                                    f"[{vn} | {sname}] avg@k={sres['avg_at_k']:.4f} "
+                                    f"Pass@k={sres['pass_at_k']:.4f} (gen={gs}s, ver={sres.get('verify_sec', 0)}s)",
+                                    flush=True,
+                                )
+                            with cb_lock:
+                                results[vn] = v_bench
+                                if on_variant_done is not None:
+                                    on_variant_done(vn, v_bench)
+                            return v_bench
 
-                for _, fut in pending_futs:
+                        pending_futs.append(verify_pool.submit(_verify_and_cb))
+
+                for fut in pending_futs:
                     fut.result()
         finally:
             evaluator.close()
