@@ -15,7 +15,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.compiler.offline_compiler import cache_m2_topk_batched, fit_rank_adapter_kl
+from src.compiler.offline_compiler import (
+    _build_response_gather_indices,
+    _forward_selected_logits,
+    cache_m2_topk_batched,
+    fit_rank_adapter_kl,
+)
 from src.compiler.rank_adapter import RankKLinear, attach_rank_adapters, save_rank_adapters
 from src.compiler.targets import (
     FACTORIAL_ARMS,
@@ -185,3 +190,61 @@ def test_all_six_factorial_arms_defined():
         "random20_af",
         "routine80_af",
     ]
+
+
+def test_response_only_lm_head_matches_full_forward_and_gradients():
+    """Verify backbone + response-only lm_head produces identical logits & gradients to full forward."""
+    torch.manual_seed(9)
+    vocab, d = 24, 12
+
+    class Backbone(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.emb = nn.Embedding(vocab, d)
+            self.proj = nn.Linear(d, d, bias=False)
+
+        def forward(self, input_ids, attention_mask=None):
+            class BOut:
+                pass
+            o = BOut()
+            o.last_hidden_state = self.proj(self.emb(input_ids))
+            return o
+
+    class HFCausalStyleLM(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = Backbone()
+            self.lm_head = nn.Linear(d, vocab, bias=False)
+
+        def forward(self, input_ids, attention_mask=None):
+            class Out:
+                pass
+            o = Out()
+            o.logits = self.lm_head(self.model(input_ids, attention_mask).last_hidden_state)
+            return o
+
+    m_fast = HFCausalStyleLM()
+    m_full = HFCausalStyleLM()
+    m_full.load_state_dict(m_fast.state_dict())
+
+    seqs = [
+        {"ids": torch.randint(0, vocab, (10,)), "p_len": 3, "g_len": 7},
+        {"ids": torch.randint(0, vocab, (12,)), "p_len": 4, "g_len": 8},
+    ]
+    inp = torch.zeros((2, 12), dtype=torch.long)
+    msk = torch.zeros((2, 12), dtype=torch.long)
+    for bi, s in enumerate(seqs):
+        L = len(s["ids"])
+        inp[bi, :L] = s["ids"]
+        msk[bi, :L] = 1
+
+    b_idx, p_idx, _ = _build_response_gather_indices(seqs, [0, 1], "cpu")
+    lg_fast = _forward_selected_logits(m_fast, inp, msk, b_idx, p_idx, vocab)
+    lg_full = m_full(inp, msk).logits[b_idx, p_idx]
+
+    assert torch.allclose(lg_fast, lg_full, atol=1e-6)
+    lg_fast.pow(2).mean().backward()
+    lg_full.pow(2).mean().backward()
+    for (_, p1), (_, p2) in zip(m_fast.named_parameters(), m_full.named_parameters()):
+        assert torch.allclose(p1.grad, p2.grad, atol=1e-6)
+

@@ -18,7 +18,11 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.run_eval import expand_suites
 from src.eval_harness.benchmarks import BenchmarkSpec
 from src.eval_harness.metrics import aggregate_problem_outcomes, pass_at_k_unbiased
-from src.eval_harness.model_loader import AdapterSpec, merge_rank_adapters_into_model
+from src.eval_harness.model_loader import (
+    AdapterSpec,
+    export_adapters_as_peft_dir,
+    merge_rank_adapters_into_model,
+)
 from src.eval_harness.runner import (
     atomic_write_json,
     score_code_exec_generations,
@@ -206,6 +210,26 @@ def test_merge_rank_adapters_single_and_multi(tmp_path: Path):
     assert n_upd == 2
     expected = w0 + 1.5 * (b1 @ a1) + 0.5 * (b2 @ a2)
     assert torch.allclose(model.q_proj.weight.data, expected, atol=1e-6)
+
+    # PEFT export for zero-restart vLLM hot-swap must produce the exact same concatenated delta
+    peft_dir, eff_rank = export_adapters_as_peft_dir(
+        [AdapterSpec.parse(f"{p1}:1.5"), AdapterSpec.parse(f"{p2}:0.5")],
+        tmp_path / "peft_out",
+    )
+    assert eff_rank == 3
+    cfg = json.loads((Path(peft_dir) / "adapter_config.json").read_text())
+    assert cfg["r"] == 3 and cfg["lora_alpha"] == 3 and cfg["target_modules"] == ["q_proj"]
+    sf_path = Path(peft_dir) / "adapter_model.safetensors"
+    if sf_path.exists():
+        from safetensors.torch import load_file
+        peft_sd = load_file(str(sf_path))
+    else:
+        peft_sd = torch.load(Path(peft_dir) / "adapter_model.bin", weights_only=True)
+    a_cat = peft_sd["base_model.model.q_proj.lora_A.weight"].float()
+    b_cat = peft_sd["base_model.model.q_proj.lora_B.weight"].float()
+    delta_peft = b_cat @ a_cat
+    delta_exact = 1.5 * (b1 @ a1) + 0.5 * (b2 @ a2)
+    assert torch.allclose(delta_peft, delta_exact, atol=2e-2)
 
 
 def test_atomic_write_and_presets(tmp_path: Path):

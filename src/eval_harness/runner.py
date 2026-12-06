@@ -13,7 +13,7 @@ import numpy as np
 from .accounting import ComputeTracker
 from .benchmarks import BenchmarkSpec, load_benchmark
 from .metrics import aggregate_problem_outcomes
-from .model_loader import AdapterSpec, MergedModelContext
+from .model_loader import AdapterSpec, MergedModelContext, export_adapters_as_peft_dir
 from .verifiers import (
     extract_boxed,
     extract_python_code,
@@ -199,7 +199,7 @@ def score_code_stdio_generations(
 
 
 class VLLMEvaluator:
-    """Single-model vLLM evaluator with prefix caching and incremental crash-safe JSON saving."""
+    """Single-model vLLM evaluator with prefix caching, native hot-swap LoRA, and tight KV-cache sizing."""
 
     def __init__(
         self,
@@ -207,9 +207,13 @@ class VLLMEvaluator:
         *,
         seed: int = 42,
         tensor_parallel_size: int = 1,
-        gpu_memory_utilization: float = 0.90,
+        gpu_memory_utilization: float = 0.92,
         max_model_len: int | None = None,
+        max_num_seqs: int = 512,
         enable_prefix_caching: bool = True,
+        enable_lora: bool = False,
+        max_lora_rank: int = 32,
+        max_loras: int = 4,
     ):
         from vllm import LLM
 
@@ -218,22 +222,51 @@ class VLLMEvaluator:
             "dtype": "bfloat16",
             "tensor_parallel_size": tensor_parallel_size,
             "gpu_memory_utilization": gpu_memory_utilization,
+            "max_num_seqs": max_num_seqs,
             "enable_prefix_caching": enable_prefix_caching,
+            "enable_chunked_prefill": True,
             "trust_remote_code": True,
             "seed": seed,
         }
         if max_model_len is not None:
             kwargs["max_model_len"] = max_model_len
+        if enable_lora:
+            kwargs["enable_lora"] = True
+            kwargs["max_lora_rank"] = max_lora_rank
+            kwargs["max_loras"] = max_loras
         self.llm = LLM(**kwargs)
         self.tokenizer = self.llm.get_tokenizer()
         self.seed = seed
+        self.enable_lora = enable_lora
+        self._next_lora_id = 1
 
-    def _eval_mc(self, spec: BenchmarkSpec) -> dict[str, Any]:
+    def close(self) -> None:
+        """Explicitly release vLLM GPU memory when finished."""
+        import gc
+        import torch
+
+        if hasattr(self, "llm") and self.llm is not None:
+            del self.llm
+            self.llm = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    def _make_lora_request(self, peft_dir: str | None, name: str = "adapter"):
+        if not peft_dir:
+            return None
+        from vllm.lora.request import LoRARequest
+
+        req = LoRARequest(name, self._next_lora_id, peft_dir)
+        self._next_lora_id += 1
+        return req
+
+    def _eval_mc(self, spec: BenchmarkSpec, *, lora_request=None) -> dict[str, Any]:
         from vllm import SamplingParams
 
         prompts = [item["prompt"] for item in spec.items]
         sp = SamplingParams(max_tokens=1, temperature=0.0, logprobs=20, seed=self.seed)
-        outputs = self.llm.generate(prompts, sp, use_tqdm=True)
+        outputs = self.llm.generate(prompts, sp, lora_request=lora_request, use_tqdm=True)
 
         # Precompute choice-letter token IDs once instead of encoding per question
         letter_id_cache: dict[str, set[int]] = {}
@@ -283,10 +316,11 @@ class VLLMEvaluator:
         code_timeout_sec: float = 3.0,
         code_mem_limit_mb: int = 1024,
         return_logprobs: bool = False,
+        lora_request=None,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         if spec.kind == "mc":
-            res = self._eval_mc(spec)
+            res = self._eval_mc(spec, lora_request=lora_request)
             res["eval_sec"] = round(time.perf_counter() - t0, 2)
             return res
 
@@ -303,7 +337,7 @@ class VLLMEvaluator:
             logprobs=1 if return_logprobs else None,
         )
         t_gen = time.perf_counter()
-        outputs = self.llm.generate(prompts, sp, use_tqdm=True)
+        outputs = self.llm.generate(prompts, sp, lora_request=lora_request, use_tqdm=True)
         gen_sec = round(time.perf_counter() - t_gen, 2)
 
         generations = [[cand.text for cand in out.outputs] for out in outputs]
@@ -348,6 +382,134 @@ class VLLMEvaluator:
         return res
 
 
+def recommend_max_model_len(suites: Sequence[str], max_new_tokens_override: int | None = None) -> int:
+    """Choose a tight max_model_len so vLLM allocates maximum KV-cache concurrency on 80GB GPUs."""
+    heavy = {"aime_24_26", "olympiadbench"}
+    if max_new_tokens_override is not None:
+        return int(max_new_tokens_override) + 1536
+    if any(s in heavy for s in suites):
+        return 6144
+    return 2560
+
+
+def evaluate_variants_single_vllm_session(
+    *,
+    base_model: str,
+    variants: Sequence[tuple[str, Sequence[AdapterSpec]]],
+    suites: Sequence[str],
+    prompt_mode: str = "base",
+    seed: int = 42,
+    tensor_parallel_size: int = 1,
+    gpu_memory_utilization: float = 0.92,
+    max_model_len: int | None = None,
+    max_lora_rank: int = 32,
+    n_samples_override: int | None = None,
+    max_new_tokens_override: int | None = None,
+    on_variant_done=None,
+) -> dict[str, dict[str, Any]]:
+    """Evaluate Base + N adapter variants in ONE persistent vLLM session via hot-swap LoRARequest.
+
+    Eliminates full-weight merging, safetensors serialization, and vLLM CUDA-graph reloads
+    across arms/seeds (~30-60s saved per adapter!). Automatically falls back to MergedModelContext
+    only if vLLM LoRA initialization fails for an exotic architecture.
+    """
+    import shutil
+    import tempfile
+
+    eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override)
+    has_adapters = any(len(ads) > 0 for _, ads in variants)
+
+    try:
+        evaluator = VLLMEvaluator(
+            base_model,
+            seed=seed,
+            tensor_parallel_size=tensor_parallel_size,
+            gpu_memory_utilization=gpu_memory_utilization,
+            max_model_len=eff_max_len,
+            enable_lora=has_adapters,
+            max_lora_rank=max_lora_rank,
+        )
+        lora_mode = True
+    except Exception as e:
+        print(f"[vLLM LoRA fallback] Native LoRA init failed ({e}); falling back to merged eval.", flush=True)
+        lora_mode = False
+        evaluator = None
+
+    results: dict[str, dict[str, Any]] = {}
+    assert_no_think = prompt_mode == "instruct"
+
+    if lora_mode and evaluator is not None:
+        tmp_root = Path(tempfile.mkdtemp(prefix="vllm_peft_"))
+        try:
+            # Load benchmark specs once and reuse across all variants!
+            specs = [
+                load_benchmark(
+                    s,
+                    prompt_mode=prompt_mode,
+                    tokenizer=evaluator.tokenizer,
+                    n_samples_override=n_samples_override,
+                    max_new_tokens_override=max_new_tokens_override,
+                )
+                for s in suites
+            ]
+            for vname, ad_specs in variants:
+                lora_req = None
+                if ad_specs:
+                    peft_dir, _ = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
+                    lora_req = evaluator._make_lora_request(peft_dir, name=vname)
+                v_bench: dict[str, Any] = {}
+                for spec in specs:
+                    res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think, lora_request=lora_req)
+                    v_bench[spec.name] = res
+                    print(
+                        f"[{vname} | {spec.name}] avg@k={res['avg_at_k']:.4f} "
+                        f"Pass@k={res['pass_at_k']:.4f} ({res['eval_sec']}s)",
+                        flush=True,
+                    )
+                results[vname] = v_bench
+                if on_variant_done is not None:
+                    on_variant_done(vname, v_bench)
+        finally:
+            evaluator.close()
+            shutil.rmtree(tmp_root, ignore_errors=True)
+        return results
+
+    # Fallback path: merge each variant cleanly if architecture does not support vLLM LoRA
+    for vname, ad_specs in variants:
+        ctx = MergedModelContext(base_model, ad_specs)
+        with ctx as resolved_path:
+            ev = VLLMEvaluator(
+                resolved_path,
+                seed=seed,
+                tensor_parallel_size=tensor_parallel_size,
+                gpu_memory_utilization=gpu_memory_utilization,
+                max_model_len=eff_max_len,
+            )
+            try:
+                v_bench = {}
+                for s in suites:
+                    spec = load_benchmark(
+                        s,
+                        prompt_mode=prompt_mode,
+                        tokenizer=ev.tokenizer,
+                        n_samples_override=n_samples_override,
+                        max_new_tokens_override=max_new_tokens_override,
+                    )
+                    res = ev.evaluate_suite(spec, assert_no_think=assert_no_think)
+                    v_bench[spec.name] = res
+                    print(
+                        f"[{vname} | {spec.name}] avg@k={res['avg_at_k']:.4f} "
+                        f"Pass@k={res['pass_at_k']:.4f} ({res['eval_sec']}s)",
+                        flush=True,
+                    )
+            finally:
+                ev.close()
+        results[vname] = v_bench
+        if on_variant_done is not None:
+            on_variant_done(vname, v_bench)
+    return results
+
+
 def run_evaluation_job(
     *,
     model: str,
@@ -357,7 +519,7 @@ def run_evaluation_job(
     prompt_mode: str = "base",
     seed: int = 42,
     tensor_parallel_size: int = 1,
-    gpu_memory_utilization: float = 0.90,
+    gpu_memory_utilization: float = 0.92,
     max_model_len: int | None = None,
     n_samples_override: int | None = None,
     max_new_tokens_override: int | None = None,
@@ -365,7 +527,7 @@ def run_evaluation_job(
     ledger_path: str | None = "results/compute_ledger.jsonl",
     hourly_rate_usd: float = 2.50,
 ) -> dict[str, Any]:
-    """End-to-end evaluation entry point with automatic adapter merging and crash-safe resume."""
+    """End-to-end evaluation entry point with tight KV-cache sizing and crash-safe resume."""
     out_file = Path(output_path)
     tracker = ComputeTracker(
         run_id=out_file.stem,
@@ -396,6 +558,7 @@ def run_evaluation_job(
     if not pending:
         return report
 
+    eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override)
     ctx = MergedModelContext(model, adapters)
     with ctx as resolved_path:
         if ctx.merge_sec > 0:
@@ -406,29 +569,32 @@ def run_evaluation_job(
             seed=seed,
             tensor_parallel_size=tensor_parallel_size,
             gpu_memory_utilization=gpu_memory_utilization,
-            max_model_len=max_model_len,
+            max_model_len=eff_max_len,
         )
-        assert_no_think = prompt_mode == "instruct"
-        for suite_name in pending:
-            spec = load_benchmark(
-                suite_name,
-                prompt_mode=prompt_mode,
-                tokenizer=evaluator.tokenizer,
-                n_samples_override=n_samples_override,
-                max_new_tokens_override=max_new_tokens_override,
-            )
-            with tracker.stage("eval"):
-                res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think)
-            report["benchmarks"][suite_name] = res
-            report["compute"] = tracker.summary()
-            report["meta"]["total_wall_sec"] = report["compute"]["total_wall_sec"]
-            atomic_write_json(out_file, report)
-            print(
-                f"[{suite_name}] n={res['n_problems']} k={res['n_samples']} | "
-                f"avg@k={res['avg_at_k']:.4f} Pass@k={res['pass_at_k']:.4f} | "
-                f"{res['eval_sec']}s",
-                flush=True,
-            )
+        try:
+            assert_no_think = prompt_mode == "instruct"
+            for suite_name in pending:
+                spec = load_benchmark(
+                    suite_name,
+                    prompt_mode=prompt_mode,
+                    tokenizer=evaluator.tokenizer,
+                    n_samples_override=n_samples_override,
+                    max_new_tokens_override=max_new_tokens_override,
+                )
+                with tracker.stage("eval"):
+                    res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think)
+                report["benchmarks"][suite_name] = res
+                report["compute"] = tracker.summary()
+                report["meta"]["total_wall_sec"] = report["compute"]["total_wall_sec"]
+                atomic_write_json(out_file, report)
+                print(
+                    f"[{suite_name}] n={res['n_problems']} k={res['n_samples']} | "
+                    f"avg@k={res['avg_at_k']:.4f} Pass@k={res['pass_at_k']:.4f} | "
+                    f"{res['eval_sec']}s",
+                    flush=True,
+                )
+        finally:
+            evaluator.close()
 
     if ledger_path:
         tracker.append_ledger(ledger_path)

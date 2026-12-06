@@ -56,6 +56,77 @@ def merge_rank_adapters_into_model(model, adapter_specs: Sequence[AdapterSpec]) 
     return n_updated
 
 
+def export_adapters_as_peft_dir(
+    adapter_specs: Sequence[AdapterSpec],
+    out_dir: str | Path,
+) -> tuple[str, int]:
+    """Export one or more Rank-k .pt adapters as a tiny PEFT LoRA directory for zero-restart vLLM.
+
+    Mathematically exact even for multi-adapter sums:
+      sum_i scale_i * (B_i @ A_i) == B_cat @ A_cat
+    where B_cat = [scale_1 * B_1, ..., scale_m * B_m] and A_cat = [A_1; ...; A_m] (rank = sum r_i).
+    Setting lora_alpha = r makes PEFT's scaling factor (lora_alpha / r) == 1.0 identically.
+    Returns (peft_dir_str, effective_rank).
+    """
+    import json
+    import torch
+
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    per_mod_A: dict[str, list[torch.Tensor]] = {}
+    per_mod_B: dict[str, list[torch.Tensor]] = {}
+    target_suffixes: set[str] = set()
+
+    for spec in adapter_specs:
+        state = torch.load(spec.path, map_location="cpu", weights_only=True)
+        for mod_name, tensors in state.items():
+            a = tensors["lora_A"].float()  # (r, d_in)
+            b = tensors["lora_B"].float() * float(spec.scale)  # (d_out, r)
+            per_mod_A.setdefault(mod_name, []).append(a)
+            per_mod_B.setdefault(mod_name, []).append(b)
+            target_suffixes.add(mod_name.rsplit(".", 1)[-1])
+
+    if not per_mod_A:
+        raise ValueError("No adapter tensors found in adapter_specs")
+
+    peft_state: dict[str, torch.Tensor] = {}
+    ranks: set[int] = set()
+    for mod_name in sorted(per_mod_A.keys()):
+        a_cat = torch.cat(per_mod_A[mod_name], dim=0).to(torch.bfloat16).contiguous()
+        b_cat = torch.cat(per_mod_B[mod_name], dim=1).to(torch.bfloat16).contiguous()
+        ranks.add(int(a_cat.shape[0]))
+        prefix = f"base_model.model.{mod_name}"
+        peft_state[f"{prefix}.lora_A.weight"] = a_cat
+        peft_state[f"{prefix}.lora_B.weight"] = b_cat
+
+    if len(ranks) != 1:
+        raise ValueError(f"Non-uniform adapter ranks across modules: {ranks}")
+    eff_rank = next(iter(ranks))
+
+    # Save weights (prefer safetensors for vLLM speed, fall back to adapter_model.bin)
+    try:
+        from safetensors.torch import save_file
+
+        save_file(peft_state, str(out_path / "adapter_model.safetensors"))
+    except ImportError:
+        torch.save(peft_state, out_path / "adapter_model.bin")
+
+    cfg = {
+        "peft_type": "LORA",
+        "task_type": "CAUSAL_LM",
+        "r": eff_rank,
+        "lora_alpha": eff_rank,
+        "lora_dropout": 0.0,
+        "bias": "none",
+        "target_modules": sorted(target_suffixes),
+    }
+    with open(out_path / "adapter_config.json", "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+
+    return str(out_path), eff_rank
+
+
 def _choose_fast_merge_dir(estimated_bytes: int = 35 * 1024**3) -> str:
     """Prefer RAM-backed /dev/shm when it has ample free space; otherwise fall back to disk."""
     shm = Path("/dev/shm")

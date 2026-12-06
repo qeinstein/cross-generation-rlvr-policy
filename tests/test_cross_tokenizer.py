@@ -18,8 +18,10 @@ from src.compiler.cross_tokenizer import (
     align_sequence_byte_boundaries,
     audit_tokenizer_invariance,
     build_cross_tokenizer_targets,
+    build_student_to_teacher_id_tensor,
     build_teacher_bytes_to_id,
     compute_shared_support_fork_target,
+    compute_shared_support_fork_targets_batch,
     score_multitoken_candidate_bpm,
 )
 
@@ -169,3 +171,20 @@ def test_audit_tokenizer_invariance_and_routine_anchoring():
     # Routine tokens (0..3) stay strictly anchored to M2_base
     p_m2 = F.softmax(seqs[0]["lp_m2"], dim=-1)
     assert torch.allclose(targets[0][:4], p_m2[:4], atol=1e-6)
+
+    # Verify vectorized lookup tensor & batch target equivalence
+    lut = build_student_to_teacher_id_tensor(tok_stu, tok_tea, teacher_bytes_to_id=t_map)
+    assert int(lut[0].item()) == 0  # "Let " -> 0
+    assert int(lut[5].item()) == -1  # "foo" not in teacher
+
+    torch.manual_seed(11)
+    N, K = 10, 8
+    l2 = F.log_softmax(torch.randn(N, K), dim=-1)
+    l1b = F.log_softmax(torch.randn(N, K), dim=-1)
+    l1r = F.log_softmax(torch.randn(N, K), dim=-1)
+    sm = torch.rand(N, K) > 0.3
+    p_vec, _ = compute_shared_support_fork_targets_batch(l2, l1b, l1r, sm, shift_mode="af")
+    for r in range(N):
+        p_single = compute_shared_support_fork_target(l2[r], l1b[r], l1r[r], sm[r], shift_mode="af")
+        assert torch.allclose(p_vec[r], p_single, atol=1e-6)
+

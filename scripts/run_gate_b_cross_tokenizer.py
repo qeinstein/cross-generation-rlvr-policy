@@ -45,7 +45,7 @@ from src.compiler.offline_compiler import (
 from src.compiler.rank_adapter import attach_rank_adapters
 from src.eval_harness.accounting import ComputeTracker
 from src.eval_harness.model_loader import AdapterSpec
-from src.eval_harness.runner import atomic_write_json, run_evaluation_job
+from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
 
 
 def main() -> None:
@@ -60,9 +60,9 @@ def main() -> None:
     parser.add_argument("--rank", type=int, default=1)
     parser.add_argument("--epochs", type=int, default=6)
     parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--micro-batch-size", type=int, default=2)
+    parser.add_argument("--micro-batch-size", type=int, default=8)
     parser.add_argument("--grad-checkpointing", action="store_true")
-    parser.add_argument("--cache-batch-size", type=int, default=8)
+    parser.add_argument("--cache-batch-size", type=int, default=16)
     parser.add_argument("--use-bpm", action="store_true", help="Enable Variant B Offline Byte-Prefix Marginalization")
     parser.add_argument("--shift-modes", nargs="+", choices=["af", "raw_rl"], default=["af", "raw_rl"])
     parser.add_argument("--audit-only", action="store_true", help="Only run Step 6 tokenizer-invariance audit")
@@ -231,30 +231,31 @@ def main() -> None:
     if args.skip_eval:
         return
 
+    pending_variants: list[tuple[str, list[AdapterSpec]]] = []
     if "base_eval" not in report:
-        base_res = run_evaluation_job(
-            model=args.m2_base,
-            suites=args.suites,
-            output_path=str(out_file.with_name(f"{out_file.stem}_base.json")),
-            seed=args.seed,
-        )
-        report["base_eval"] = base_res["benchmarks"]
-        atomic_write_json(out_file, report)
-
+        pending_variants.append(("__base__", []))
     for sm in args.shift_modes:
         vname = f"ct_{variant_tag}_{sm}"
         entry = report["variants"][vname]
-        if "eval" in entry:
-            continue
-        eval_res = run_evaluation_job(
-            model=args.m2_base,
-            adapters=[AdapterSpec(path=entry["adapter_path"], scale=1.0)],
+        if "eval" not in entry:
+            pending_variants.append((vname, [AdapterSpec(path=entry["adapter_path"], scale=1.0)]))
+
+    if pending_variants:
+        def _save_ct(vname: str, v_bench: dict) -> None:
+            if vname == "__base__":
+                report["base_eval"] = v_bench
+            else:
+                report["variants"][vname]["eval"] = v_bench
+            atomic_write_json(out_file, report)
+
+        evaluate_variants_single_vllm_session(
+            base_model=args.m2_base,
+            variants=pending_variants,
             suites=args.suites,
-            output_path=str(out_file.with_name(f"{out_file.stem}_{vname}.json")),
             seed=args.seed,
+            max_lora_rank=max(32, args.rank),
+            on_variant_done=_save_ct,
         )
-        entry["eval"] = eval_res["benchmarks"]
-        atomic_write_json(out_file, report)
 
 
 if __name__ == "__main__":
