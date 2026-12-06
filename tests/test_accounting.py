@@ -70,3 +70,25 @@ def test_compute_tracker_rejects_negative_duration():
     tracker = ComputeTracker(run_id="bad_run")
     with pytest.raises(ValueError, match="non-negative"):
         tracker.record_stage("adapter_fit", -1.0)
+
+
+def test_compute_tracker_resume_and_cpu_consistency():
+    t1 = ComputeTracker(run_id="resumed_job", scale="8B", method="eval", n_gpus=1)
+    t1.record_stage("eval", 60.0)
+    prior = t1.summary()
+
+    t2 = ComputeTracker(run_id="resumed_job", scale="8B", method="eval", n_gpus=1)
+    t2.load_prior_compute(prior)
+    t2.record_stage("eval", 40.0)
+    merged = t2.summary()
+    assert merged["eval_sec"] == 100.0
+    assert merged["stage_calls"]["eval"] == 2
+    assert merged["total_wall_sec"] >= prior["total_wall_sec"]
+
+    # On CPU with no explicit n_gpus override, n_gpus and gpu_hours must agree
+    t_cpu = ComputeTracker(run_id="cpu_only")
+    s_cpu = t_cpu.summary()
+    if s_cpu["gpu_name"] == "cpu":
+        assert s_cpu["n_gpus"] == 0
+        assert s_cpu["gpu_hours"] == 0.0
+

@@ -378,6 +378,7 @@ def run_evaluation_job(
     if resume and out_file.exists():
         with open(out_file, "r", encoding="utf-8") as f:
             report = json.load(f)
+        tracker.load_prior_compute(report.get("compute"))
     else:
         report = {
             "meta": {

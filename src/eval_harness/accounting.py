@@ -87,8 +87,31 @@ class ComputeTracker:
         self._explicit_n_gpus = n_gpus
         self._started_at = time.perf_counter()
         self._started_utc = datetime.now(timezone.utc).isoformat()
+        self._prior_wall_sec: float = 0.0
         self._stage_sec: dict[str, float] = {}
         self._stage_calls: dict[str, int] = {}
+        self._reset_cuda_peak_memory()
+
+    @staticmethod
+    def _reset_cuda_peak_memory() -> None:
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                for i in range(torch.cuda.device_count()):
+                    torch.cuda.reset_peak_memory_stats(i)
+        except Exception:
+            pass
+
+    def load_prior_compute(self, prior_compute: dict[str, Any] | None) -> None:
+        """Seed tracker with prior stages/wall-clock when resuming an interrupted run."""
+        if not prior_compute:
+            return
+        self._prior_wall_sec += float(prior_compute.get("total_wall_sec", 0.0))
+        for k, v in (prior_compute.get("stages_sec") or {}).items():
+            self._stage_sec[k] = self._stage_sec.get(k, 0.0) + float(v)
+        for k, c in (prior_compute.get("stage_calls") or {}).items():
+            self._stage_calls[k] = self._stage_calls.get(k, 0) + int(c)
 
     @contextmanager
     def stage(self, name: str) -> Iterator[None]:
@@ -113,8 +136,8 @@ class ComputeTracker:
     def summary(self) -> dict[str, Any]:
         """Return the canonical compute dictionary for embedding in result JSONs."""
         hw = detect_hardware_info()
-        n_gpus = self._explicit_n_gpus if self._explicit_n_gpus is not None else max(1, hw["n_gpus"])
-        total_wall_sec = round(time.perf_counter() - self._started_at, 2)
+        n_gpus = self._explicit_n_gpus if self._explicit_n_gpus is not None else hw["n_gpus"]
+        total_wall_sec = round(self._prior_wall_sec + (time.perf_counter() - self._started_at), 2)
 
         stages_rounded = {k: round(v, 2) for k, v in sorted(self._stage_sec.items())}
         prefix_gen_sec = round(self._stage_sec.get("prefix_gen", 0.0), 2)
@@ -126,9 +149,7 @@ class ComputeTracker:
         merge_sec = round(self._stage_sec.get("merge", 0.0), 2)
         eval_sec = round(self._stage_sec.get("eval", 0.0), 2)
 
-        # GPU-hours billed against total wall-clock and n_gpus (0 if CPU-only and not overridden)
-        effective_gpus = self._explicit_n_gpus if self._explicit_n_gpus is not None else hw["n_gpus"]
-        gpu_hours = round((total_wall_sec / 3600.0) * effective_gpus, 5)
+        gpu_hours = round((total_wall_sec / 3600.0) * n_gpus, 5)
         est_cost = round(gpu_hours * self.hourly_rate_usd, 4)
 
         return {
