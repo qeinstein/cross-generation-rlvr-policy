@@ -624,11 +624,20 @@ def evaluate_variants_single_vllm_session(
                     lora_req = evaluator._make_lora_request(peft_dir, name=vname)
                 prepared.append((vname, lora_req, v_seed))
 
+            # Evaluate Base (lora_req is None) cleanly on its own so all_loras never mixes None
+            # with LoRARequest (100% immune to vLLM version quirks).
+            base_items = [p for p in prepared if p[1] is None]
+            lora_items = [p for p in prepared if p[1] is not None]
+            ordered_chunks: list[list[tuple[str, Any, int]]] = []
+            for bi_item in base_items:
+                ordered_chunks.append([bi_item])
+            for ch_st in range(0, len(lora_items), max_loras):
+                ordered_chunks.append(lora_items[ch_st : ch_st + max_loras])
+
             multi_lora_supported = True
             cb_lock = threading.Lock()
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as verify_pool:
-                for ch_st in range(0, len(prepared), max_loras):
-                    chunk = prepared[ch_st : ch_st + max_loras]
+                for chunk in ordered_chunks:
 
                     # Fast 1-token MC scoring per variant in chunk
                     mc_by_var: dict[str, dict[str, dict[str, Any]]] = {}
@@ -646,7 +655,7 @@ def evaluate_variants_single_vllm_session(
                             per_v_sec = round(ch_sec / len(chunk), 2)
                             for vname, _, _ in chunk:
                                 gen_sec_by_var[vname] = per_v_sec
-                        except (TypeError, ValueError) as e:
+                        except (TypeError, ValueError, AttributeError) as e:
                             print(f"[vLLM] Multi-LoRA list fallback ({e}); running per-variant megabatch.", flush=True)
                             multi_lora_supported = False
 

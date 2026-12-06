@@ -62,6 +62,7 @@ def generate_unlabeled_prefixes_vllm(
     prompts: Sequence[str],
     *,
     seed: int = 42,
+    per_prompt_seeds: Sequence[int] | None = None,
     max_new_tokens: int = 640,
     temperature: float = 1.0,
     top_p: float = 0.95,
@@ -82,15 +83,21 @@ def generate_unlabeled_prefixes_vllm(
         trust_remote_code=True,
         seed=seed,
     )
-    sp = SamplingParams(
-        n=1,
-        temperature=temperature,
-        top_p=top_p,
-        max_tokens=max_new_tokens,
-        stop=list(stop) if stop else None,
-        seed=seed,
-    )
-    outputs = llm.generate(list(prompts), sp, use_tqdm=True)
+    stop_list = list(stop) if stop else None
+    if per_prompt_seeds is not None:
+        if len(per_prompt_seeds) != len(prompts):
+            raise ValueError("per_prompt_seeds length must match prompts")
+        sp_arg = [
+            SamplingParams(
+                n=1, temperature=temperature, top_p=top_p, max_tokens=max_new_tokens, stop=stop_list, seed=int(s)
+            )
+            for s in per_prompt_seeds
+        ]
+    else:
+        sp_arg = SamplingParams(
+            n=1, temperature=temperature, top_p=top_p, max_tokens=max_new_tokens, stop=stop_list, seed=seed
+        )
+    outputs = llm.generate(list(prompts), sp_arg, use_tqdm=True)
 
     seqs: list[dict[str, Any]] = []
     for idx, out in enumerate(outputs):

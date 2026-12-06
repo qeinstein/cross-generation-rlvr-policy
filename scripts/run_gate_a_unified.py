@@ -170,15 +170,19 @@ def main() -> None:
         # Generate prefixes for all uncached seeds in ONE vLLM session (splitting per seed)
         t_gen_tracker = ComputeTracker(run_id=f"gen_{args.scale}", scale=args.scale, method="prefix_gen")
         all_prompts: list[str] = []
+        all_prompt_seeds: list[int] = []
         prompt_slices: list[tuple[int, int, int]] = []
         for s in uncached_seeds:
             ps = load_unlabeled_math_calibration_prompts(args.n_calib, seed=s)
             st = len(all_prompts)
             all_prompts.extend(ps)
+            all_prompt_seeds.extend([s] * len(ps))
             prompt_slices.append((s, st, len(all_prompts)))
 
         with t_gen_tracker.stage("prefix_gen"):
-            all_seqs = generate_unlabeled_prefixes_vllm(args.m2_base, all_prompts, seed=uncached_seeds[0])
+            all_seqs = generate_unlabeled_prefixes_vllm(
+                args.m2_base, all_prompts, seed=uncached_seeds[0], per_prompt_seeds=all_prompt_seeds
+            )
         per_seed_gen_sec = round(t_gen_tracker.summary()["prefix_gen_sec"] / len(uncached_seeds), 2)
 
         # Exact seed attribution via prompt_idx (zero cross-seed bleed if short seqs are dropped)
