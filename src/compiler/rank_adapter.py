@@ -78,3 +78,20 @@ def save_rank_adapters(adapters: dict[str, RankKLinear], path: str | Path) -> in
     }
     torch.save(state, out_path)
     return int(out_path.stat().st_size)
+
+
+def merge_and_unwrap_rank_adapters(model: nn.Module) -> int:
+    """Merge all attached RankKLinear adapters into their base nn.Linear weights and unwrap them.
+
+    Leaves `model` as a clean standard HF model ready for `save_pretrained()` and vLLM loading.
+    """
+    n_unwrapped = 0
+    for _, module in list(model.named_modules()):
+        for child_name, child in list(module.named_children()):
+            if isinstance(child, RankKLinear):
+                with torch.no_grad():
+                    delta = (child.lora_B.float() @ child.lora_A.float()) * float(child.scale)
+                    child.base.weight.data.add_(delta.to(device=child.base.weight.device, dtype=child.base.weight.dtype))
+                setattr(module, child_name, child.base)
+                n_unwrapped += 1
+    return n_unwrapped
