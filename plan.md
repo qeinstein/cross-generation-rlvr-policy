@@ -5,7 +5,7 @@ Follow strictly in order (`1` → `28`). Do not jump ahead until the current box
 ---
 
 ### Phase 0: Shared Evaluation & Accounting Infrastructure
-1. [ ] Build the unified `vLLM` / `SGLang` merged-weight evaluation harness covering all full benchmarks with zero subsampling (`MATH-500` N=500, `GSM8K` N=1,319, `AMC23` N=40 at `k=64`, `AIME 2024–2026` N=90 at `4096–8192` tokens, `OlympiadBench-Math` N=675, `HumanEval+` N=164 at `k=64`, `MBPP+` N=378, `LiveCodeBench`, `MMLU-Redux/500`, `ARC-C`), saving 100% per-problem outcome arrays for every run.
+1. [x] Build the unified `vLLM` / `SGLang` merged-weight evaluation harness covering all full benchmarks with zero subsampling (`MATH-500` N=500, `GSM8K` N=1,319, `AMC23` N=40 at `k=64`, `AIME 2024–2026` N=90 at `4096–8192` tokens, `OlympiadBench-Math` N=675, `HumanEval+` N=164 at `k=64`, `MBPP+` N=378, `LiveCodeBench`, `MMLU-Redux/500`, `ARC-C`), saving 100% per-problem outcome arrays for every run.
 2. [ ] Standardize the wall-clock & GPU-hour logger across all compile and online training scripts so every scale logs exact seconds for `(a) prefix generation`, `(b) teacher logit caching`, `(c) adapter fit`, `(d) end-to-end offline compile`, and `(e) online RL / OPD`.
 
 ---

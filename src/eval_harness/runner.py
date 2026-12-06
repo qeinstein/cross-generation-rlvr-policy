@@ -1,0 +1,411 @@
+"""High-throughput vLLM evaluator with prefix caching, crash-safe JSON saving, and zero-<think> checks."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any, Sequence
+
+import numpy as np
+
+from .benchmarks import BenchmarkSpec, load_benchmark
+from .metrics import aggregate_problem_outcomes
+from .model_loader import AdapterSpec, MergedModelContext
+from .verifiers import (
+    extract_boxed,
+    extract_python_code,
+    math_answers_match,
+    verify_code_scripts_parallel,
+    verify_stdio_problem,
+)
+
+
+def atomic_write_json(path: str | Path, payload: dict[str, Any]) -> None:
+    """Crash-safe atomic JSON write (temp file + os.replace)."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.replace(tmp, target)
+
+
+def score_math_generations(
+    spec: BenchmarkSpec,
+    generations: Sequence[Sequence[str]],
+    *,
+    use_sympy: bool = True,
+    assert_no_think: bool = False,
+) -> dict[str, Any]:
+    """Score math generations (list of n_samples responses per problem) and return canonical dict."""
+    if len(generations) != len(spec.items):
+        raise ValueError(f"Expected {len(spec.items)} problem groups, got {len(generations)}")
+
+    counts: list[int] = []
+    think_violations = 0
+    for item, resps in zip(spec.items, generations):
+        gold = item["gold"]
+        c = 0
+        for r in resps:
+            if assert_no_think and "<think>" in r:
+                think_violations += 1
+            if math_answers_match(extract_boxed(r), gold, use_sympy=use_sympy):
+                c += 1
+        counts.append(c)
+
+    if assert_no_think and think_violations > 0:
+        raise AssertionError(
+            f"enable_thinking=False violated: detected {think_violations} '<think>' emissions on {spec.name}"
+        )
+
+    levels = [item["level"] for item in spec.items] if spec.items and "level" in spec.items[0] else None
+    problem_ids = [item["id"] for item in spec.items]
+    extra: dict[str, Any] = {}
+    if assert_no_think:
+        extra["think_token_emissions"] = think_violations
+
+    # Optional per-subset breakdown (e.g., AIME 24 / 25 / 26)
+    if spec.items and "subset" in spec.items[0]:
+        subsets: dict[str, list[int]] = {}
+        for item, c in zip(spec.items, counts):
+            subsets.setdefault(item["subset"], []).append(c)
+        extra["by_subset"] = {
+            sub: {
+                "n_problems": len(sub_counts),
+                "avg_at_k": round(float(np.mean([c / spec.n_samples for c in sub_counts])), 6),
+                "pass_at_k": round(float(np.mean([1.0 if c > 0 else 0.0 for c in sub_counts])), 6),
+            }
+            for sub, sub_counts in subsets.items()
+        }
+
+    return aggregate_problem_outcomes(
+        counts,
+        spec.n_samples,
+        levels=levels,
+        problem_ids=problem_ids,
+        extra=extra,
+    )
+
+
+def score_code_exec_generations(
+    spec: BenchmarkSpec,
+    generations: Sequence[Sequence[str]],
+    *,
+    timeout_sec: float = 3.0,
+    mem_limit_mb: int = 1024,
+    max_workers: int | None = None,
+    assert_no_think: bool = False,
+) -> dict[str, Any]:
+    """Score HumanEval+ / MBPP+ generations in parallel hardened subprocesses."""
+    if len(generations) != len(spec.items):
+        raise ValueError(f"Expected {len(spec.items)} problem groups, got {len(generations)}")
+
+    flat_scripts: list[str] = []
+    think_violations = 0
+    for item, resps in zip(spec.items, generations):
+        prefix = item.get("prompt_prefix", "")
+        ep = item.get("entry_point")
+        test_code = item["test_code"]
+        for r in resps:
+            if assert_no_think and "<think>" in r:
+                think_violations += 1
+            code = extract_python_code(r, prompt_prefix=prefix, entry_point=ep)
+            flat_scripts.append(f"{code}\n\n{test_code}\n")
+
+    if assert_no_think and think_violations > 0:
+        raise AssertionError(
+            f"enable_thinking=False violated: detected {think_violations} '<think>' emissions on {spec.name}"
+        )
+
+    passed = verify_code_scripts_parallel(
+        flat_scripts,
+        timeout_sec=timeout_sec,
+        mem_limit_mb=mem_limit_mb,
+        max_workers=max_workers,
+    )
+
+    counts: list[int] = []
+    n = spec.n_samples
+    for i in range(len(spec.items)):
+        counts.append(int(sum(passed[i * n : (i + 1) * n])))
+
+    extra: dict[str, Any] = {}
+    if assert_no_think:
+        extra["think_token_emissions"] = think_violations
+
+    return aggregate_problem_outcomes(
+        counts,
+        spec.n_samples,
+        problem_ids=[item["id"] for item in spec.items],
+        extra=extra,
+    )
+
+
+def score_code_stdio_generations(
+    spec: BenchmarkSpec,
+    generations: Sequence[Sequence[str]],
+    *,
+    timeout_sec: float = 3.0,
+    mem_limit_mb: int = 1024,
+    max_workers: int | None = None,
+    assert_no_think: bool = False,
+) -> dict[str, Any]:
+    """Score LiveCodeBench stdin/stdout generations in parallel hardened subprocesses."""
+    import concurrent.futures
+
+    if len(generations) != len(spec.items):
+        raise ValueError(f"Expected {len(spec.items)} problem groups, got {len(generations)}")
+
+    tasks: list[tuple[str, list[dict]]] = []
+    think_violations = 0
+    for item, resps in zip(spec.items, generations):
+        tcs = item["test_cases"]
+        for r in resps:
+            if assert_no_think and "<think>" in r:
+                think_violations += 1
+            code = extract_python_code(r)
+            tasks.append((code, tcs))
+
+    if assert_no_think and think_violations > 0:
+        raise AssertionError(
+            f"enable_thinking=False violated: detected {think_violations} '<think>' emissions on {spec.name}"
+        )
+
+    workers = max_workers or min(32, max(4, (os.cpu_count() or 8) * 2))
+
+    def _check(pair):
+        code, tcs = pair
+        return verify_stdio_problem(code, tcs, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        passed = list(ex.map(_check, tasks))
+
+    n = spec.n_samples
+    counts = [int(sum(passed[i * n : (i + 1) * n])) for i in range(len(spec.items))]
+
+    extra: dict[str, Any] = {}
+    if assert_no_think:
+        extra["think_token_emissions"] = think_violations
+
+    return aggregate_problem_outcomes(
+        counts,
+        spec.n_samples,
+        problem_ids=[item["id"] for item in spec.items],
+        extra=extra,
+    )
+
+
+class VLLMEvaluator:
+    """Single-model vLLM evaluator with prefix caching and incremental crash-safe JSON saving."""
+
+    def __init__(
+        self,
+        model_path: str,
+        *,
+        seed: int = 42,
+        tensor_parallel_size: int = 1,
+        gpu_memory_utilization: float = 0.90,
+        max_model_len: int | None = None,
+        enable_prefix_caching: bool = True,
+    ):
+        from vllm import LLM
+
+        kwargs: dict[str, Any] = {
+            "model": model_path,
+            "dtype": "bfloat16",
+            "tensor_parallel_size": tensor_parallel_size,
+            "gpu_memory_utilization": gpu_memory_utilization,
+            "enable_prefix_caching": enable_prefix_caching,
+            "trust_remote_code": True,
+            "seed": seed,
+        }
+        if max_model_len is not None:
+            kwargs["max_model_len"] = max_model_len
+        self.llm = LLM(**kwargs)
+        self.tokenizer = self.llm.get_tokenizer()
+        self.seed = seed
+
+    def _eval_mc(self, spec: BenchmarkSpec) -> dict[str, Any]:
+        from vllm import SamplingParams
+
+        prompts = [item["prompt"] for item in spec.items]
+        sp = SamplingParams(max_tokens=1, temperature=0.0, logprobs=20, seed=self.seed)
+        outputs = self.llm.generate(prompts, sp, use_tqdm=True)
+
+        correct: list[int] = []
+        by_domain: dict[str, list[int]] = {}
+        for item, out in zip(spec.items, outputs):
+            letters = item["choice_letters"]
+            top_lp = out.outputs[0].logprobs[0] if out.outputs[0].logprobs else {}
+            best_idx = 0
+            best_score = -1e9
+            for idx, L in enumerate(letters):
+                # Match either " A" or "A" token ID
+                ids_sp = self.tokenizer.encode(" " + L, add_special_tokens=False)
+                ids_raw = self.tokenizer.encode(L, add_special_tokens=False)
+                cand_ids = {ids_sp[-1] if ids_sp else -1, ids_raw[-1] if ids_raw else -1}
+                score = max((top_lp[cid].logprob for cid in cand_ids if cid in top_lp), default=-1e9)
+                if score > best_score:
+                    best_score = score
+                    best_idx = idx
+            ok = int(best_idx == int(item["gold_idx"]))
+            correct.append(ok)
+            if "domain" in item:
+                by_domain.setdefault(item["domain"], []).append(ok)
+
+        extra: dict[str, Any] = {"accuracy": round(float(np.mean(correct)), 6)}
+        if by_domain:
+            extra["by_domain"] = {
+                dom: round(float(np.mean(vals)), 6) for dom, vals in sorted(by_domain.items())
+            }
+        return aggregate_problem_outcomes(
+            correct,
+            1,
+            ks=[1],
+            problem_ids=[item["id"] for item in spec.items],
+            extra=extra,
+        )
+
+    def evaluate_suite(
+        self,
+        spec: BenchmarkSpec,
+        *,
+        assert_no_think: bool = False,
+        code_timeout_sec: float = 3.0,
+        code_mem_limit_mb: int = 1024,
+    ) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        if spec.kind == "mc":
+            res = self._eval_mc(spec)
+            res["eval_sec"] = round(time.perf_counter() - t0, 2)
+            return res
+
+        from vllm import SamplingParams
+
+        prompts = [item["prompt"] for item in spec.items]
+        sp = SamplingParams(
+            n=spec.n_samples,
+            temperature=spec.temperature,
+            top_p=spec.top_p,
+            max_tokens=spec.max_new_tokens,
+            seed=self.seed,
+            logprobs=1,
+        )
+        t_gen = time.perf_counter()
+        outputs = self.llm.generate(prompts, sp, use_tqdm=True)
+        gen_sec = round(time.perf_counter() - t_gen, 2)
+
+        generations = [[cand.text for cand in out.outputs] for out in outputs]
+        # Track mean generated token length & chosen-token NLL (negative logprob)
+        tok_lens = [len(cand.token_ids) for out in outputs for cand in out.outputs]
+        chosen_nlls = []
+        for out in outputs:
+            for cand in out.outputs:
+                if cand.logprobs:
+                    for tid, lp_dict in zip(cand.token_ids, cand.logprobs):
+                        if lp_dict and tid in lp_dict:
+                            chosen_nlls.append(-float(lp_dict[tid].logprob))
+
+        t_ver = time.perf_counter()
+        if spec.kind == "math":
+            res = score_math_generations(spec, generations, assert_no_think=assert_no_think)
+        elif spec.kind == "code_exec":
+            res = score_code_exec_generations(
+                spec,
+                generations,
+                timeout_sec=code_timeout_sec,
+                mem_limit_mb=code_mem_limit_mb,
+                assert_no_think=assert_no_think,
+            )
+        elif spec.kind == "code_stdio":
+            res = score_code_stdio_generations(
+                spec,
+                generations,
+                timeout_sec=code_timeout_sec,
+                mem_limit_mb=code_mem_limit_mb,
+                assert_no_think=assert_no_think,
+            )
+        else:
+            raise ValueError(f"Unsupported benchmark kind: {spec.kind}")
+
+        res["gen_sec"] = gen_sec
+        res["verify_sec"] = round(time.perf_counter() - t_ver, 2)
+        res["eval_sec"] = round(time.perf_counter() - t0, 2)
+        res["mean_gen_tokens"] = round(float(np.mean(tok_lens)), 2) if tok_lens else 0.0
+        if chosen_nlls:
+            res["mean_chosen_nll"] = round(float(np.mean(chosen_nlls)), 5)
+        return res
+
+
+def run_evaluation_job(
+    *,
+    model: str,
+    suites: Sequence[str],
+    output_path: str,
+    adapters: Sequence[AdapterSpec] = (),
+    prompt_mode: str = "base",
+    seed: int = 42,
+    tensor_parallel_size: int = 1,
+    gpu_memory_utilization: float = 0.90,
+    max_model_len: int | None = None,
+    n_samples_override: int | None = None,
+    max_new_tokens_override: int | None = None,
+    resume: bool = True,
+) -> dict[str, Any]:
+    """End-to-end evaluation entry point with automatic adapter merging and crash-safe resume."""
+    t_job = time.perf_counter()
+    out_file = Path(output_path)
+
+    if resume and out_file.exists():
+        with open(out_file, "r", encoding="utf-8") as f:
+            report = json.load(f)
+    else:
+        report = {
+            "meta": {
+                "model": model,
+                "adapters": [{"path": a.path, "scale": a.scale} for a in adapters],
+                "prompt_mode": prompt_mode,
+                "seed": seed,
+                "engine": "vllm",
+                "prefix_caching": True,
+            },
+            "benchmarks": {},
+        }
+
+    pending = [s for s in suites if s not in report["benchmarks"]]
+    if not pending:
+        return report
+
+    ctx = MergedModelContext(model, adapters)
+    with ctx as resolved_path:
+        report["meta"]["merge_sec"] = ctx.merge_sec
+        evaluator = VLLMEvaluator(
+            resolved_path,
+            seed=seed,
+            tensor_parallel_size=tensor_parallel_size,
+            gpu_memory_utilization=gpu_memory_utilization,
+            max_model_len=max_model_len,
+        )
+        assert_no_think = prompt_mode == "instruct"
+        for suite_name in pending:
+            spec = load_benchmark(
+                suite_name,
+                prompt_mode=prompt_mode,
+                tokenizer=evaluator.tokenizer,
+                n_samples_override=n_samples_override,
+                max_new_tokens_override=max_new_tokens_override,
+            )
+            res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think)
+            report["benchmarks"][suite_name] = res
+            report["meta"]["total_wall_sec"] = round(time.perf_counter() - t_job, 2)
+            atomic_write_json(out_file, report)
+            print(
+                f"[{suite_name}] n={res['n_problems']} k={res['n_samples']} | "
+                f"avg@k={res['avg_at_k']:.4f} Pass@k={res['pass_at_k']:.4f} | "
+                f"{res['eval_sec']}s",
+                flush=True,
+            )
+
+    return report

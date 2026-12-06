@@ -1,0 +1,126 @@
+"""Fast in-place Rank-k / multi-adapter merging into /dev/shm (RAM) or tempdir for vLLM."""
+
+from __future__ import annotations
+
+import gc
+import hashlib
+import os
+import shutil
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Sequence
+
+
+@dataclass(frozen=True)
+class AdapterSpec:
+    path: str
+    scale: float = 1.0
+
+    @classmethod
+    def parse(cls, raw: str) -> "AdapterSpec":
+        """Parse 'path/to/adapter.pt:1.5' or 'path/to/adapter.pt'."""
+        if ":" in raw and not raw.endswith(":"):
+            p, s = raw.rsplit(":", 1)
+            try:
+                return cls(path=p, scale=float(s))
+            except ValueError:
+                pass
+        return cls(path=raw, scale=1.0)
+
+
+def merge_rank_adapters_into_model(model, adapter_specs: Sequence[AdapterSpec]) -> int:
+    """Merge one or more saved Rank-k .pt adapters into an in-memory PyTorch model in-place.
+
+    Supports arbitrary linear combinations W <- W + sum_i scale_i * (lora_B_i @ lora_A_i),
+    enabling single-adapter evaluation and multi-domain additive composition (Step 17).
+    Returns total number of linear weight matrices updated.
+    """
+    import torch
+
+    named_modules = dict(model.named_modules())
+    n_updated = 0
+    for spec in adapter_specs:
+        state = torch.load(spec.path, map_location="cpu", weights_only=True)
+        for mod_name, tensors in state.items():
+            if mod_name not in named_modules:
+                raise KeyError(f"Adapter module '{mod_name}' not found in base model")
+            mod = named_modules[mod_name]
+            lora_A = tensors["lora_A"].float()  # (r, d_in)
+            lora_B = tensors["lora_B"].float()  # (d_out, r)
+            delta = (lora_B @ lora_A) * float(spec.scale)
+            with torch.no_grad():
+                mod.weight.data.add_(delta.to(device=mod.weight.device, dtype=mod.weight.dtype))
+            n_updated += 1
+    return n_updated
+
+
+def _choose_fast_merge_dir(estimated_bytes: int = 35 * 1024**3) -> str:
+    """Prefer RAM-backed /dev/shm when it has ample free space; otherwise fall back to disk."""
+    shm = Path("/dev/shm")
+    if shm.exists() and os.access(shm, os.W_OK):
+        free = shutil.disk_usage(shm).free
+        if free > estimated_bytes:
+            return tempfile.mkdtemp(prefix="vllm_merged_", dir=str(shm))
+    return tempfile.mkdtemp(prefix="vllm_merged_")
+
+
+class MergedModelContext:
+    """Context manager that returns a model path ready for vLLM.
+
+    - If no adapters are given, yields `base_model` directly (zero I/O).
+    - If adapters are given, merges them in bf16 on CPU, saves to `/dev/shm` (or tempdir),
+      and cleans up automatically on exit.
+    """
+
+    def __init__(
+        self,
+        base_model: str,
+        adapters: Sequence[AdapterSpec] = (),
+        *,
+        keep_merged_dir: str | None = None,
+    ):
+        self.base_model = base_model
+        self.adapters = list(adapters)
+        self.keep_merged_dir = keep_merged_dir
+        self._tmp_dir: str | None = None
+        self.merge_sec: float = 0.0
+
+    def __enter__(self) -> str:
+        if not self.adapters:
+            return self.base_model
+
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        t0 = time.perf_counter()
+        if self.keep_merged_dir:
+            out_dir = self.keep_merged_dir
+            os.makedirs(out_dir, exist_ok=True)
+        else:
+            out_dir = _choose_fast_merge_dir()
+            self._tmp_dir = out_dir
+
+        model = AutoModelForCausalLM.from_pretrained(
+            self.base_model,
+            torch_dtype=torch.bfloat16,
+            device_map="cpu",
+            low_cpu_mem_usage=True,
+            trust_remote_code=True,
+        )
+        merge_rank_adapters_into_model(model, self.adapters)
+        model.save_pretrained(out_dir, safe_serialization=True, max_shard_size="8GB")
+        del model
+        gc.collect()
+
+        tok = AutoTokenizer.from_pretrained(self.base_model, trust_remote_code=True)
+        tok.save_pretrained(out_dir)
+
+        self.merge_sec = round(time.perf_counter() - t0, 2)
+        return out_dir
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self._tmp_dir and os.path.exists(self._tmp_dir):
+            shutil.rmtree(self._tmp_dir, ignore_errors=True)
+        return False
