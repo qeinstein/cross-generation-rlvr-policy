@@ -1,5 +1,6 @@
 """Unified, high-throughput vLLM evaluation harness for cross-generation RLVR research."""
 
+from .accounting import ComputeTracker, detect_hardware_info, load_compute_ledger
 from .metrics import aggregate_problem_outcomes, pass_at_k_unbiased
 from .verifiers import (
     extract_boxed,
@@ -11,6 +12,9 @@ from .verifiers import (
 )
 
 __all__ = [
+    "ComputeTracker",
+    "detect_hardware_info",
+    "load_compute_ledger",
     "aggregate_problem_outcomes",
     "pass_at_k_unbiased",
     "extract_boxed",

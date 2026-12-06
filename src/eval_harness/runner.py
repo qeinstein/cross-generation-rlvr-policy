@@ -10,6 +10,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from .accounting import ComputeTracker
 from .benchmarks import BenchmarkSpec, load_benchmark
 from .metrics import aggregate_problem_outcomes
 from .model_loader import AdapterSpec, MergedModelContext
@@ -361,10 +362,18 @@ def run_evaluation_job(
     n_samples_override: int | None = None,
     max_new_tokens_override: int | None = None,
     resume: bool = True,
+    ledger_path: str | None = "results/compute_ledger.jsonl",
+    hourly_rate_usd: float = 2.50,
 ) -> dict[str, Any]:
     """End-to-end evaluation entry point with automatic adapter merging and crash-safe resume."""
-    t_job = time.perf_counter()
     out_file = Path(output_path)
+    tracker = ComputeTracker(
+        run_id=out_file.stem,
+        scale=model,
+        method="eval",
+        n_gpus=tensor_parallel_size,
+        hourly_rate_usd=hourly_rate_usd,
+    )
 
     if resume and out_file.exists():
         with open(out_file, "r", encoding="utf-8") as f:
@@ -388,6 +397,8 @@ def run_evaluation_job(
 
     ctx = MergedModelContext(model, adapters)
     with ctx as resolved_path:
+        if ctx.merge_sec > 0:
+            tracker.record_stage("merge", ctx.merge_sec)
         report["meta"]["merge_sec"] = ctx.merge_sec
         evaluator = VLLMEvaluator(
             resolved_path,
@@ -405,9 +416,11 @@ def run_evaluation_job(
                 n_samples_override=n_samples_override,
                 max_new_tokens_override=max_new_tokens_override,
             )
-            res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think)
+            with tracker.stage("eval"):
+                res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think)
             report["benchmarks"][suite_name] = res
-            report["meta"]["total_wall_sec"] = round(time.perf_counter() - t_job, 2)
+            report["compute"] = tracker.summary()
+            report["meta"]["total_wall_sec"] = report["compute"]["total_wall_sec"]
             atomic_write_json(out_file, report)
             print(
                 f"[{suite_name}] n={res['n_problems']} k={res['n_samples']} | "
@@ -416,4 +429,6 @@ def run_evaluation_job(
                 flush=True,
             )
 
+    if ledger_path:
+        tracker.append_ledger(ledger_path)
     return report
