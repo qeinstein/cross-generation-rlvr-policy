@@ -209,11 +209,12 @@ class VLLMEvaluator:
         tensor_parallel_size: int = 1,
         gpu_memory_utilization: float = 0.92,
         max_model_len: int | None = None,
-        max_num_seqs: int = 512,
+        max_num_seqs: int = 1024,
+        max_num_batched_tokens: int = 32768,
         enable_prefix_caching: bool = True,
         enable_lora: bool = False,
         max_lora_rank: int = 32,
-        max_loras: int = 4,
+        max_loras: int = 8,
     ):
         from vllm import LLM
 
@@ -223,6 +224,7 @@ class VLLMEvaluator:
             "tensor_parallel_size": tensor_parallel_size,
             "gpu_memory_utilization": gpu_memory_utilization,
             "max_num_seqs": max_num_seqs,
+            "max_num_batched_tokens": max_num_batched_tokens,
             "enable_prefix_caching": enable_prefix_caching,
             "enable_chunked_prefill": True,
             "trust_remote_code": True,
@@ -382,6 +384,93 @@ class VLLMEvaluator:
         return res
 
 
+    def generate_suites_megabatch(
+        self,
+        specs: Sequence[BenchmarkSpec],
+        *,
+        lora_request=None,
+        seed: int | None = None,
+    ) -> tuple[dict[str, tuple[list[list[str]], list[int]]], float]:
+        """Generate ALL generative benchmarks in ONE combined vLLM call (zero pipeline drain!).
+
+        Returns (raw_by_suite, total_gen_sec) so CPU verification can run asynchronously while
+        the GPU immediately starts the next adapter variant.
+        """
+        from vllm import SamplingParams
+
+        eff_seed = self.seed if seed is None else int(seed)
+        all_prompts: list[str] = []
+        all_sps: list[Any] = []
+        slices: list[tuple[str, int, int]] = []
+        for spec in specs:
+            if spec.kind == "mc":
+                continue
+            sp = SamplingParams(
+                n=spec.n_samples,
+                temperature=spec.temperature,
+                top_p=spec.top_p,
+                max_tokens=spec.max_new_tokens,
+                stop=spec.stop or None,
+                seed=eff_seed,
+            )
+            st = len(all_prompts)
+            for item in spec.items:
+                all_prompts.append(item["prompt"])
+                all_sps.append(sp)
+            slices.append((spec.name, st, len(all_prompts)))
+
+        if not all_prompts:
+            return {}, 0.0
+
+        t0 = time.perf_counter()
+        outputs = self.llm.generate(all_prompts, all_sps, lora_request=lora_request, use_tqdm=True)
+        gen_sec = round(time.perf_counter() - t0, 2)
+
+        raw_by_suite: dict[str, tuple[list[list[str]], list[int]]] = {}
+        for name, st, ed in slices:
+            sub = outputs[st:ed]
+            gens = [[cand.text for cand in out.outputs] for out in sub]
+            lens = [len(cand.token_ids) for out in sub for cand in out.outputs]
+            raw_by_suite[name] = (gens, lens)
+        return raw_by_suite, gen_sec
+
+
+def _score_raw_suites_cpu(
+    specs: Sequence[BenchmarkSpec],
+    raw_by_suite: dict[str, tuple[list[list[str]], list[int]]],
+    mc_results: dict[str, dict[str, Any]],
+    total_gen_sec: float,
+    *,
+    assert_no_think: bool = False,
+    code_timeout_sec: float = 3.0,
+    code_mem_limit_mb: int = 1024,
+) -> dict[str, Any]:
+    """Pure-CPU verification of mega-batched vLLM outputs (runs overlapped with next GPU variant!)."""
+    out: dict[str, Any] = dict(mc_results)
+    for spec in specs:
+        if spec.kind == "mc":
+            continue
+        gens, tok_lens = raw_by_suite[spec.name]
+        t_ver = time.perf_counter()
+        if spec.kind == "math":
+            res = score_math_generations(spec, gens, assert_no_think=assert_no_think)
+        elif spec.kind == "code_exec":
+            res = score_code_exec_generations(
+                spec, gens, timeout_sec=code_timeout_sec, mem_limit_mb=code_mem_limit_mb, assert_no_think=assert_no_think
+            )
+        elif spec.kind == "code_stdio":
+            res = score_code_stdio_generations(
+                spec, gens, timeout_sec=code_timeout_sec, mem_limit_mb=code_mem_limit_mb, assert_no_think=assert_no_think
+            )
+        else:
+            raise ValueError(f"Unsupported benchmark kind: {spec.kind}")
+        res["verify_sec"] = round(time.perf_counter() - t_ver, 2)
+        res["megabatch_gen_sec"] = total_gen_sec
+        res["mean_gen_tokens"] = round(float(np.mean(tok_lens)), 2) if tok_lens else 0.0
+        out[spec.name] = res
+    return out
+
+
 def recommend_max_model_len(suites: Sequence[str], max_new_tokens_override: int | None = None) -> int:
     """Choose a tight max_model_len so vLLM allocates maximum KV-cache concurrency on 80GB GPUs."""
     heavy = {"aime_24_26", "olympiadbench"}
@@ -389,7 +478,7 @@ def recommend_max_model_len(suites: Sequence[str], max_new_tokens_override: int 
         return int(max_new_tokens_override) + 1536
     if any(s in heavy for s in suites):
         return 6144
-    return 2560
+    return 2048
 
 
 def evaluate_variants_single_vllm_session(
@@ -407,17 +496,20 @@ def evaluate_variants_single_vllm_session(
     max_new_tokens_override: int | None = None,
     on_variant_done=None,
 ) -> dict[str, dict[str, Any]]:
-    """Evaluate Base + N adapter variants in ONE persistent vLLM session via hot-swap LoRARequest.
+    """Evaluate Base + N adapter variants in ONE persistent vLLM session with mega-batching + async CPU verify.
 
-    Eliminates full-weight merging, safetensors serialization, and vLLM CUDA-graph reloads
-    across arms/seeds (~30-60s saved per adapter!). Automatically falls back to MergedModelContext
-    only if vLLM LoRA initialization fails for an exotic architecture.
+    Combines 4 systems wins:
+      1. Zero-restart native vLLM LoRA hot-swap (1 CUDA-graph compile & shared prefix cache).
+      2. Mega-batched multi-suite generation (single llm.generate() per variant, zero pipeline drain).
+      3. Tight max_model_len + max_num_seqs=1024 for maximum HBM3 decode throughput.
+      4. Background CPU verification overlapped with the next variant's GPU generation (~0s verify overhead).
     """
+    import concurrent.futures
     import shutil
     import tempfile
 
     eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override)
-    has_adapters = any(len(ads) > 0 for _, ads in variants)
+    has_adapters = any(len(v[1]) > 0 for v in variants)
 
     try:
         evaluator = VLLMEvaluator(
@@ -440,8 +532,8 @@ def evaluate_variants_single_vllm_session(
 
     if lora_mode and evaluator is not None:
         tmp_root = Path(tempfile.mkdtemp(prefix="vllm_peft_"))
+        pending_futs: list[tuple[str, Any]] = []
         try:
-            # Load benchmark specs once and reuse across all variants!
             specs = [
                 load_benchmark(
                     s,
@@ -452,54 +544,86 @@ def evaluate_variants_single_vllm_session(
                 )
                 for s in suites
             ]
-            for vname, ad_specs in variants:
-                lora_req = None
-                if ad_specs:
-                    peft_dir, _ = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
-                    lora_req = evaluator._make_lora_request(peft_dir, name=vname)
-                v_bench: dict[str, Any] = {}
-                for spec in specs:
-                    res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think, lora_request=lora_req)
-                    v_bench[spec.name] = res
-                    print(
-                        f"[{vname} | {spec.name}] avg@k={res['avg_at_k']:.4f} "
-                        f"Pass@k={res['pass_at_k']:.4f} ({res['eval_sec']}s)",
-                        flush=True,
+            mc_specs = [sp for sp in specs if sp.kind == "mc"]
+            gen_specs = [sp for sp in specs if sp.kind != "mc"]
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as verify_pool:
+                for item in variants:
+                    vname = item[0]
+                    ad_specs = item[1]
+                    v_seed = item[2] if len(item) >= 3 else seed
+                    lora_req = None
+                    if ad_specs:
+                        peft_dir, _ = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
+                        lora_req = evaluator._make_lora_request(peft_dir, name=vname)
+
+                    mc_res: dict[str, dict[str, Any]] = {}
+                    for msp in mc_specs:
+                        mc_res[msp.name] = evaluator.evaluate_suite(msp, lora_request=lora_req)
+
+                    raw_by_suite, gen_sec = evaluator.generate_suites_megabatch(
+                        gen_specs, lora_request=lora_req, seed=v_seed
                     )
-                results[vname] = v_bench
-                if on_variant_done is not None:
-                    on_variant_done(vname, v_bench)
+
+                    def _verify_and_cb(vn=vname, raw=raw_by_suite, mcr=mc_res, gs=gen_sec):
+                        v_bench = _score_raw_suites_cpu(
+                            specs, raw, mcr, gs, assert_no_think=assert_no_think
+                        )
+                        for sname, sres in v_bench.items():
+                            print(
+                                f"[{vn} | {sname}] avg@k={sres['avg_at_k']:.4f} "
+                                f"Pass@k={sres['pass_at_k']:.4f} (gen={gs}s, ver={sres.get('verify_sec', 0)}s)",
+                                flush=True,
+                            )
+                        results[vn] = v_bench
+                        if on_variant_done is not None:
+                            on_variant_done(vn, v_bench)
+                        return v_bench
+
+                    # Dispatch CPU verification in background while GPU immediately begins next variant!
+                    pending_futs.append((vname, verify_pool.submit(_verify_and_cb)))
+
+                for _, fut in pending_futs:
+                    fut.result()
         finally:
             evaluator.close()
             shutil.rmtree(tmp_root, ignore_errors=True)
         return results
 
     # Fallback path: merge each variant cleanly if architecture does not support vLLM LoRA
-    for vname, ad_specs in variants:
+    for item in variants:
+        vname = item[0]
+        ad_specs = item[1]
+        v_seed = item[2] if len(item) >= 3 else seed
         ctx = MergedModelContext(base_model, ad_specs)
         with ctx as resolved_path:
             ev = VLLMEvaluator(
                 resolved_path,
-                seed=seed,
+                seed=v_seed,
                 tensor_parallel_size=tensor_parallel_size,
                 gpu_memory_utilization=gpu_memory_utilization,
                 max_model_len=eff_max_len,
             )
             try:
-                v_bench = {}
-                for s in suites:
-                    spec = load_benchmark(
+                specs = [
+                    load_benchmark(
                         s,
                         prompt_mode=prompt_mode,
                         tokenizer=ev.tokenizer,
                         n_samples_override=n_samples_override,
                         max_new_tokens_override=max_new_tokens_override,
                     )
-                    res = ev.evaluate_suite(spec, assert_no_think=assert_no_think)
-                    v_bench[spec.name] = res
+                    for s in suites
+                ]
+                mc_res = {sp.name: ev.evaluate_suite(sp) for sp in specs if sp.kind == "mc"}
+                raw_by_suite, gen_sec = ev.generate_suites_megabatch(
+                    [sp for sp in specs if sp.kind != "mc"], seed=v_seed
+                )
+                v_bench = _score_raw_suites_cpu(specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think)
+                for sname, sres in v_bench.items():
                     print(
-                        f"[{vname} | {spec.name}] avg@k={res['avg_at_k']:.4f} "
-                        f"Pass@k={res['pass_at_k']:.4f} ({res['eval_sec']}s)",
+                        f"[{vname} | {sname}] avg@k={sres['avg_at_k']:.4f} "
+                        f"Pass@k={sres['pass_at_k']:.4f} (gen={gen_sec}s)",
                         flush=True,
                     )
             finally:

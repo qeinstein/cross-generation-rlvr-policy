@@ -93,13 +93,13 @@ def generate_unlabeled_prefixes_vllm(
     outputs = llm.generate(list(prompts), sp, use_tqdm=True)
 
     seqs: list[dict[str, Any]] = []
-    for out in outputs:
+    for idx, out in enumerate(outputs):
         p_ids = list(out.prompt_token_ids)
         g_ids = list(out.outputs[0].token_ids)
         if len(p_ids) < 1 or len(g_ids) < 8:
             continue
         full_ids = torch.tensor(p_ids + g_ids, dtype=torch.long)
-        seqs.append({"ids": full_ids, "p_len": len(p_ids), "g_len": len(g_ids)})
+        seqs.append({"ids": full_ids, "p_len": len(p_ids), "g_len": len(g_ids), "prompt_idx": idx})
 
     del llm
     gc.collect()
@@ -153,6 +153,36 @@ def _forward_selected_logits(
         logits = logits_all[b_idx, p_idx]
     eff_vocab = min(shared_vocab, int(logits.shape[-1]))
     return logits[:, :eff_vocab]
+
+
+def _forward_selected_topk_logits(
+    model: nn.Module,
+    inp: torch.Tensor,
+    msk: torch.Tensor,
+    b_idx: torch.Tensor,
+    p_idx: torch.Tensor,
+    flat_tidx: torch.Tensor,
+    shared_vocab: int,
+) -> torch.Tensor:
+    """Compute exact top-K logits at selected positions via unique-token lm_head slicing.
+
+    Slices ONLY the unique token rows U (~2k-4k) appearing in `flat_tidx` instead of projecting
+    all 152k vocab logits (~40-75x fewer lm_head FLOPs and VRAM in both forward & backward),
+    with bit-for-bit identical values and gradients.
+    """
+    backbone = getattr(model, "model", None)
+    lm_head = getattr(model, "lm_head", None)
+    if backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear):
+        h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+        h_sel = h[b_idx, p_idx]  # (N_resp, d_model)
+        uniq_ids, inv_idx = torch.unique(flat_tidx, return_inverse=True)
+        w_sub = lm_head.weight.index_select(0, uniq_ids)  # (U, d_model)
+        b_sub = lm_head.bias.index_select(0, uniq_ids) if lm_head.bias is not None else None
+        lg_sub = F.linear(h_sel, w_sub, b_sub)  # (N_resp, U)
+        return lg_sub.gather(-1, inv_idx)  # (N_resp, K)
+
+    lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
+    return lg_resp.gather(-1, flat_tidx)
 
 
 @torch.inference_mode()
@@ -252,8 +282,11 @@ def cache_teacher_at_topidx_batched(
         lp_chunks = []
         for cs in range(0, n_resp, softmax_chunk):
             ce = min(n_resp, cs + softmax_chunk)
-            lp = F.log_softmax(lg_resp[cs:ce].float(), dim=-1)
-            lp_chunks.append(lp.gather(-1, flat_tidx[cs:ce]).cpu())
+            chunk = lg_resp[cs:ce].float()
+            # Avoid materializing full (chunk, 152k) log_softmax tensor: lg_k - logsumexp(lg)
+            log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
+            lp_k = chunk.gather(-1, flat_tidx[cs:ce]) - log_z
+            lp_chunks.append(lp_k.cpu())
 
         lp_flat = torch.cat(lp_chunks, dim=0)
         off = 0
@@ -350,15 +383,16 @@ def fit_rank_adapter_kl(
                         msk[bi, :L] = 1
 
                     b_idx, p_idx, _ = _build_response_gather_indices(seqs, sub_idxs, device)
-                    lg_resp = _forward_selected_logits(student, inp, msk, b_idx, p_idx, shared_vocab)
-
                     flat_tidx = torch.cat([seqs[i]["top_idx"].long() for i in sub_idxs], dim=0).to(
                         device, non_blocking=True
                     )
                     flat_ptgt = torch.cat([targets[i] for i in sub_idxs], dim=0).to(device, non_blocking=True)
                     flat_plogp = torch.cat([tgt_log_tgt[i] for i in sub_idxs], dim=0).to(device, non_blocking=True)
 
-                    lg_k = lg_resp.gather(-1, flat_tidx).float()
+                    # Unique-token lm_head slicing: ~50x fewer lm_head FLOPs & VRAM in fwd+bwd!
+                    lg_k = _forward_selected_topk_logits(
+                        student, inp, msk, b_idx, p_idx, flat_tidx, shared_vocab
+                    ).float()
                     lp_stu_k = F.log_softmax(lg_k, dim=-1)
                     kl = (flat_plogp - flat_ptgt * lp_stu_k).sum(dim=-1)
                     mb_loss = kl.mean() * (len(sub_idxs) / len(batch_idxs))

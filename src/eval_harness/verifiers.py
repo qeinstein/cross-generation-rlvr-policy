@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import functools
 import math
 import os
 import re
@@ -178,43 +179,56 @@ def _split_top_level_commas(s: str) -> list[str]:
     return parts
 
 
+@functools.lru_cache(maxsize=65536)
+def _math_answers_match_scalar(pred_norm: str, gold_norm: str, use_sympy: bool) -> bool:
+    if not pred_norm or not gold_norm:
+        return False
+    if pred_norm == gold_norm:
+        return True
+
+    # Strip matching outer equation prefix like "x=5" vs "5"
+    if "=" in pred_norm and "=" not in gold_norm:
+        p_rhs = pred_norm.split("=")[-1]
+        if _math_answers_match_scalar(p_rhs, gold_norm, use_sympy):
+            return True
+
+    # Tuple / interval / comma-separated list matching: e.g. "(1/2, 3)" vs "(\frac{1}{2}, 3)"
+    for lbr, rbr in (("(", ")"), ("[", "]"), ("(", "]"), ("[", ")")):
+        if (
+            pred_norm.startswith(lbr)
+            and pred_norm.endswith(rbr)
+            and gold_norm.startswith(lbr)
+            and gold_norm.endswith(rbr)
+        ):
+            p_elems = _split_top_level_commas(pred_norm[1:-1])
+            g_elems = _split_top_level_commas(gold_norm[1:-1])
+            if len(p_elems) == len(g_elems) and len(p_elems) > 1:
+                return all(
+                    _math_answers_match_scalar(normalize_math_answer(pe), normalize_math_answer(ge), use_sympy)
+                    for pe, ge in zip(p_elems, g_elems)
+                )
+
+    pf, gf = _to_float(pred_norm), _to_float(gold_norm)
+    if pf is not None and gf is not None:
+        return math.isclose(pf, gf, rel_tol=1e-4, abs_tol=1e-4)
+
+    if use_sympy:
+        return _sympy_equal(pred_norm, gold_norm)
+    return False
+
+
 def math_answers_match(pred: str | None, gold: str | Sequence[str], *, use_sympy: bool = True) -> bool:
     """Compare predicted math answer against gold (or list of acceptable golds).
 
-    Handles exact match, float/fraction tolerance, AIME zero-padding, tuples/intervals,
-    and symbolic equivalence via SymPy.
+    Uses an LRU cache over normalized pairs so repeated answers across k=8/64 rollouts
+    never re-run SymPy symbolic simplification.
     """
     if isinstance(gold, (list, tuple)):
         return any(math_answers_match(pred, g, use_sympy=use_sympy) for g in gold)
 
     p = normalize_math_answer(pred)
     g = normalize_math_answer(gold)
-    if not p or not g:
-        return False
-    if p == g:
-        return True
-
-    # Strip matching outer equation prefix like "x=5" vs "5"
-    if "=" in p and "=" not in g:
-        p_rhs = p.split("=")[-1]
-        if math_answers_match(p_rhs, g, use_sympy=use_sympy):
-            return True
-
-    # Tuple / interval / comma-separated list matching: e.g. "(1/2, 3)" vs "(\frac{1}{2}, 3)"
-    for lbr, rbr in (("(", ")"), ("[", "]"), ("(", "]"), ("[", ")")):
-        if p.startswith(lbr) and p.endswith(rbr) and g.startswith(lbr) and g.endswith(rbr):
-            p_elems = _split_top_level_commas(p[1:-1])
-            g_elems = _split_top_level_commas(g[1:-1])
-            if len(p_elems) == len(g_elems) and len(p_elems) > 1:
-                return all(math_answers_match(pe, ge, use_sympy=use_sympy) for pe, ge in zip(p_elems, g_elems))
-
-    pf, gf = _to_float(p), _to_float(g)
-    if pf is not None and gf is not None:
-        return math.isclose(pf, gf, rel_tol=1e-4, abs_tol=1e-4)
-
-    if use_sympy:
-        return _sympy_equal(p, g)
-    return False
+    return _math_answers_match_scalar(p, g, use_sympy)
 
 
 # Code extraction & hardened parallel sandboxed execution

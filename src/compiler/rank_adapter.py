@@ -42,8 +42,12 @@ class RankKLinear(nn.Module):
         out = self.base(x)
         if self.scale == 0.0:
             return out
-        delta = F.linear(F.linear(x.float(), self.lora_A), self.lora_B) * self.scale
-        return out + delta.to(out.dtype)
+        # Cast tiny (r, d) adapter factors to x.dtype instead of copying huge (B, L, d) activations to fp32.
+        # Keeps fp32 master parameters for AdamW while running on native BF16 Tensor Cores.
+        a = self.lora_A.to(dtype=x.dtype)
+        b = self.lora_B.to(dtype=x.dtype)
+        delta = F.linear(F.linear(x, a), b) * self.scale
+        return out + delta
 
 
 def attach_rank_adapters(

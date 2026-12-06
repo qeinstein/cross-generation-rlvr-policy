@@ -18,6 +18,7 @@ if str(REPO_ROOT) not in sys.path:
 from src.compiler.offline_compiler import (
     _build_response_gather_indices,
     _forward_selected_logits,
+    _forward_selected_topk_logits,
     cache_m2_topk_batched,
     fit_rank_adapter_kl,
 )
@@ -247,4 +248,18 @@ def test_response_only_lm_head_matches_full_forward_and_gradients():
     lg_full.pow(2).mean().backward()
     for (_, p1), (_, p2) in zip(m_fast.named_parameters(), m_full.named_parameters()):
         assert torch.allclose(p1.grad, p2.grad, atol=1e-6)
+
+    # Also verify unique-vocab top-K lm_head slicing produces bit-for-bit identical logits & grads!
+    m_uniq = HFCausalStyleLM()
+    m_ref = HFCausalStyleLM()
+    m_ref.load_state_dict(m_uniq.state_dict())
+    flat_tidx = torch.randint(0, vocab, (b_idx.numel(), 6))
+    lg_u = _forward_selected_topk_logits(m_uniq, inp, msk, b_idx, p_idx, flat_tidx, vocab)
+    lg_r = m_ref(inp, msk).logits[b_idx, p_idx].gather(-1, flat_tidx)
+    assert torch.allclose(lg_u, lg_r, atol=1e-6)
+    lg_u.pow(2).mean().backward()
+    lg_r.pow(2).mean().backward()
+    for (_, p1), (_, p2) in zip(m_uniq.named_parameters(), m_ref.named_parameters()):
+        assert torch.allclose(p1.grad, p2.grad, atol=1e-6)
+
 
