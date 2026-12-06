@@ -52,12 +52,14 @@ def main() -> None:
     parser.add_argument("--m1-rl", required=True)
     parser.add_argument("--m2-base", required=True)
     parser.add_argument("--scale", required=True, help="Human-readable student scale (e.g. 1.7B, 4B)")
-    parser.add_argument("--shared-vocab", type=int, default=151665)
+    parser.add_argument("--shared-vocab", type=int, default=None, help="Auto-detected from tokenizers if omitted")
     parser.add_argument("--n-calib", type=int, default=256)
     parser.add_argument("--top-k", type=int, default=32)
     parser.add_argument("--rank", type=int, default=1)
     parser.add_argument("--epochs", type=int, default=6)
     parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--micro-batch-size", type=int, default=4)
+    parser.add_argument("--grad-checkpointing", action="store_true", help="Enable grad checkpointing (recommended for 8B-14B)")
     parser.add_argument("--cache-batch-size", type=int, default=8)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
@@ -109,6 +111,13 @@ def main() -> None:
     if tok.pad_token_id is None:
         tok.pad_token_id = tok.eos_token_id
 
+    if args.shared_vocab is None:
+        tok_m1 = AutoTokenizer.from_pretrained(args.m1_base, trust_remote_code=True)
+        shared_vocab = min(len(tok), len(tok_m1))
+    else:
+        shared_vocab = int(args.shared_vocab)
+    report["meta"]["shared_vocab"] = shared_vocab
+
     # Step A: Build or reuse the exact shared prefix + top-K logit cache once
     if cache_file.exists():
         print(f"[Gate A] Loading cached prefixes & logits from {cache_file}", flush=True)
@@ -127,7 +136,7 @@ def main() -> None:
             cache_m2_topk_batched(
                 m2,
                 seqs,
-                shared_vocab=args.shared_vocab,
+                shared_vocab=shared_vocab,
                 top_k=args.top_k,
                 pad_token_id=tok.pad_token_id,
                 batch_size=args.cache_batch_size,
@@ -140,7 +149,7 @@ def main() -> None:
                 args.m1_base,
                 seqs,
                 key="lp_m1_base",
-                shared_vocab=args.shared_vocab,
+                shared_vocab=shared_vocab,
                 eos_token_id=tok.eos_token_id,
                 pad_token_id=tok.pad_token_id,
                 batch_size=args.cache_batch_size,
@@ -149,7 +158,7 @@ def main() -> None:
                 args.m1_rl,
                 seqs,
                 key="lp_m1_rl",
-                shared_vocab=args.shared_vocab,
+                shared_vocab=shared_vocab,
                 eos_token_id=tok.eos_token_id,
                 pad_token_id=tok.pad_token_id,
                 batch_size=args.cache_batch_size,
@@ -170,7 +179,8 @@ def main() -> None:
     arms_to_fit = []
     for arm in selected_arms:
         ad_path = adapter_dir / f"{args.scale}_{arm.name}_r{args.rank}_s{args.seed}.pt"
-        if arm.name not in report["arms"] or not ad_path.exists():
+        existing = report["arms"].get(arm.name, {})
+        if not existing or ("eval" not in existing and not ad_path.exists()):
             arms_to_fit.append((arm, ad_path))
 
     if arms_to_fit:
@@ -202,10 +212,12 @@ def main() -> None:
                 adapters,
                 seqs,
                 targets,
-                shared_vocab=args.shared_vocab,
+                shared_vocab=shared_vocab,
                 pad_token_id=tok.pad_token_id,
                 epochs=args.epochs,
+                micro_batch_size=args.micro_batch_size,
                 lr=args.lr,
+                grad_checkpointing=args.grad_checkpointing,
                 seed=args.seed,
                 save_path=ad_path,
                 tracker=arm_tracker,

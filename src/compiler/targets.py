@@ -169,17 +169,24 @@ def compute_shift_diagnostics(
     all_ent = torch.cat([s["ent_m2"].float() for s in seqs], dim=0)
     fork_mask, tau = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
-    d_rl_list, d_af_list = [], []
+    d_rl_top1, d_af_top1 = [], []
+    d_rl_exp, d_af_exp = [], []
     for s in seqs:
+        lp_m2 = s["lp_m2"].float()
+        p_m2 = F.softmax(lp_m2, dim=-1)
         d_rl, _, d_af = compute_delta_af(
-            s["lp_m2"].float(), s["lp_m1_base"].float(), s["lp_m1_rl"].float(), clip_val=clip_val
+            lp_m2, s["lp_m1_base"].float(), s["lp_m1_rl"].float(), clip_val=clip_val
         )
-        # Measure on top-1 student token (index 0) and mean over top-K
-        d_rl_list.append(d_rl[:, 0])
-        d_af_list.append(d_af[:, 0])
+        d_rl_top1.append(d_rl[:, 0].abs())
+        d_af_top1.append(d_af[:, 0].abs())
+        # Probability-weighted expected |shift| over top-K under M2_base
+        d_rl_exp.append((p_m2 * d_rl.abs()).sum(dim=-1))
+        d_af_exp.append((p_m2 * d_af.abs()).sum(dim=-1))
 
-    flat_rl = torch.cat(d_rl_list, dim=0).abs()
-    flat_af = torch.cat(d_af_list, dim=0).abs()
+    flat_rl = torch.cat(d_rl_exp, dim=0)
+    flat_af = torch.cat(d_af_exp, dim=0)
+    flat_rl_top1 = torch.cat(d_rl_top1, dim=0)
+    flat_af_top1 = torch.cat(d_af_top1, dim=0)
 
     fork_rl = flat_rl[fork_mask]
     fork_af = flat_af[fork_mask]
@@ -188,6 +195,9 @@ def compute_shift_diagnostics(
 
     fork_abs = 1.0 - float(fork_af.sum().item()) / max(float(fork_rl.sum().item()), 1e-12)
     rout_abs = 1.0 - float(rout_af.sum().item()) / max(float(rout_rl.sum().item()), 1e-12)
+    fork_abs_top1 = 1.0 - float(flat_af_top1[fork_mask].sum().item()) / max(
+        float(flat_rl_top1[fork_mask].sum().item()), 1e-12
+    )
 
     return {
         "n_seqs": len(seqs),
@@ -197,5 +207,6 @@ def compute_shift_diagnostics(
         "median_abs_delta_rl_forks": round(float(fork_rl.median().item()), 5),
         "mean_abs_delta_rl_forks": round(float(fork_rl.mean().item()), 5),
         "raw_absorbed_frac_forks": round(fork_abs, 5),
+        "raw_absorbed_frac_forks_top1": round(fork_abs_top1, 5),
         "raw_absorbed_frac_routine": round(rout_abs, 5),
     }

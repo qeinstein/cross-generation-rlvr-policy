@@ -57,6 +57,7 @@ def generate_unlabeled_prefixes_vllm(
     max_new_tokens: int = 640,
     temperature: float = 1.0,
     top_p: float = 0.95,
+    stop: Sequence[str] | None = ("\n\nProblem:", "\nProblem:"),
     gpu_memory_utilization: float = 0.90,
 ) -> list[dict[str, Any]]:
     """Fast batched unlabeled prefix generation via vLLM, then clean GPU teardown."""
@@ -70,12 +71,12 @@ def generate_unlabeled_prefixes_vllm(
         trust_remote_code=True,
         seed=seed,
     )
-    tok = llm.get_tokenizer()
     sp = SamplingParams(
         n=1,
         temperature=temperature,
         top_p=top_p,
         max_tokens=max_new_tokens,
+        stop=list(stop) if stop else None,
         seed=seed,
     )
     outputs = llm.generate(list(prompts), sp, use_tqdm=True)
@@ -84,7 +85,7 @@ def generate_unlabeled_prefixes_vllm(
     for out in outputs:
         p_ids = list(out.prompt_token_ids)
         g_ids = list(out.outputs[0].token_ids)
-        if len(g_ids) < 8:
+        if len(p_ids) < 1 or len(g_ids) < 8:
             continue
         full_ids = torch.tensor(p_ids + g_ids, dtype=torch.long)
         seqs.append({"ids": full_ids, "p_len": len(p_ids), "g_len": len(g_ids)})
@@ -124,9 +125,10 @@ def cache_m2_topk_batched(
             msk[bi, :L] = 1
 
         logits_all = model(input_ids=inp, attention_mask=msk).logits
+        eff_vocab = min(shared_vocab, int(logits_all.shape[-1]))
         for bi, i in enumerate(idxs):
             p_len, g_len = seqs[i]["p_len"], seqs[i]["g_len"]
-            lg = logits_all[bi, p_len - 1 : p_len + g_len - 1, :shared_vocab].float()
+            lg = logits_all[bi, p_len - 1 : p_len + g_len - 1, :eff_vocab].float()
             lp = F.log_softmax(lg, dim=-1)
             ent = -(lp.exp() * lp).sum(dim=-1)
             top_lp, top_idx = torch.topk(lp, k=top_k, dim=-1)
@@ -172,9 +174,10 @@ def cache_teacher_at_topidx_batched(
             msk[bi, :L] = 1
 
         logits_all = mdl(input_ids=inp, attention_mask=msk).logits
+        eff_vocab = min(shared_vocab, int(logits_all.shape[-1]))
         for bi, i in enumerate(idxs):
             p_len, g_len = seqs[i]["p_len"], seqs[i]["g_len"]
-            lg = logits_all[bi, p_len - 1 : p_len + g_len - 1, :shared_vocab].float()
+            lg = logits_all[bi, p_len - 1 : p_len + g_len - 1, :eff_vocab].float()
             lp = F.log_softmax(lg, dim=-1)
             t_idx = seqs[i]["top_idx"].long().to(device)
             seqs[i][key] = lp.gather(-1, t_idx).cpu()
@@ -199,6 +202,7 @@ def fit_rank_adapter_kl(
     lr: float = 1e-3,
     eta_min: float = 1e-4,
     grad_clip: float = 1.0,
+    grad_checkpointing: bool = False,
     seed: int = 42,
     device: str = "cuda",
     save_path: str | Path | None = None,
@@ -221,6 +225,10 @@ def fit_rank_adapter_kl(
     student.train()
     if hasattr(student, "config") and hasattr(student.config, "use_cache"):
         student.config.use_cache = False
+    if grad_checkpointing and hasattr(student, "gradient_checkpointing_enable"):
+        student.gradient_checkpointing_enable()
+        if hasattr(student, "enable_input_require_grads"):
+            student.enable_input_require_grads()
 
     order = list(range(len(seqs)))
     rng = random.Random(seed)
@@ -248,13 +256,14 @@ def fit_rank_adapter_kl(
 
                     out = student(input_ids=inp, attention_mask=msk)
                     logits_all = out.logits if hasattr(out, "logits") else out
+                    eff_vocab = min(shared_vocab, int(logits_all.shape[-1]))
 
                     mb_loss = torch.tensor(0.0, device=device)
                     tot_toks = 0
                     for bi, i in enumerate(sub_idxs):
                         p_len, g_len = seqs[i]["p_len"], seqs[i]["g_len"]
                         t_idx = seqs[i]["top_idx"].long().to(device)
-                        lg_k = logits_all[bi, p_len - 1 : p_len + g_len - 1, :shared_vocab].gather(-1, t_idx).float()
+                        lg_k = logits_all[bi, p_len - 1 : p_len + g_len - 1, :eff_vocab].gather(-1, t_idx).float()
                         lp_stu_k = F.log_softmax(lg_k, dim=-1)
                         p_tgt = targets[i].to(device)
                         kl = (p_tgt * (torch.log(p_tgt.clamp_min(1e-8)) - lp_stu_k)).sum(dim=-1)
