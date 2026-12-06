@@ -45,6 +45,7 @@ class BenchmarkSpec:
     max_new_tokens: int
     temperature: float = 0.7
     top_p: float = 0.95
+    stop: list[str] = field(default_factory=list)
     items: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -156,6 +157,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 768,
+            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -176,6 +178,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 32,
             max_new_tokens=max_new_tokens_override or 768,
+            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -194,6 +197,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 4,
             max_new_tokens=max_new_tokens_override or 512,
+            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -212,6 +216,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 64,
             max_new_tokens=max_new_tokens_override or 768,
+            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -246,6 +251,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 4096,
+            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -271,6 +277,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 4096,
+            stop=["\n\nProblem:", "\nProblem:"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -291,6 +298,7 @@ def load_benchmark(
             kind="code_exec",
             n_samples=n_samples_override or 64,
             max_new_tokens=max_new_tokens_override or 512,
+            stop=["\n```"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -317,6 +325,7 @@ def load_benchmark(
             kind="code_exec",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 512,
+            stop=["\n```"] if prompt_mode == "base" else [],
             items=items,
         )
 
@@ -360,6 +369,7 @@ def load_benchmark(
             kind="code_stdio",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 1024,
+            stop=["\n```"] if prompt_mode == "base" else [],
             items=items,
         )
 

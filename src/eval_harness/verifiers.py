@@ -130,6 +130,9 @@ def _sympy_equal(p: str, g: str) -> bool:
     """Timeout-safe symbolic equivalence check via SymPy."""
     if len(p) > 200 or len(g) > 200:
         return False
+    # Reject huge explicit exponents (e.g. 2^99999) that can hang SymPy evaluation
+    if re.search(r"(\^|\*\*)\s*\{?\d{4,}\}?", p) or re.search(r"(\^|\*\*)\s*\{?\d{4,}\}?", g):
+        return False
     try:
         import sympy as sp
 
@@ -149,8 +152,10 @@ def _sympy_equal(p: str, g: str) -> bool:
                     return True
             except Exception:
                 pass
-        diff = sp.simplify(ep - eg)
-        return diff == 0
+        diff = ep - eg
+        if sp.count_ops(diff) > 50:
+            return False
+        return sp.simplify(diff) == 0
     except Exception:
         return False
 

@@ -87,6 +87,8 @@ def test_math_verifier_exact_numeric_and_sympy():
     assert not math_answers_match("x^2 + 1", "(x-1)(x+1)")
     # List of acceptable golds (OlympiadBench)
     assert math_answers_match("0.5", ["\\frac{1}{3}", "\\frac{1}{2}"])
+    # Pathological huge exponents must fail fast without hanging SymPy
+    assert not math_answers_match("2^{9999999}", "4")
 
 
 def test_code_extraction_and_hardened_sandbox():

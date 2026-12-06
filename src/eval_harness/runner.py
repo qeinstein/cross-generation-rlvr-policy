@@ -234,6 +234,15 @@ class VLLMEvaluator:
         sp = SamplingParams(max_tokens=1, temperature=0.0, logprobs=20, seed=self.seed)
         outputs = self.llm.generate(prompts, sp, use_tqdm=True)
 
+        # Precompute choice-letter token IDs once instead of encoding per question
+        letter_id_cache: dict[str, set[int]] = {}
+        for item in spec.items:
+            for L in item["choice_letters"]:
+                if L not in letter_id_cache:
+                    ids_sp = self.tokenizer.encode(" " + L, add_special_tokens=False)
+                    ids_raw = self.tokenizer.encode(L, add_special_tokens=False)
+                    letter_id_cache[L] = {ids_sp[-1] if ids_sp else -1, ids_raw[-1] if ids_raw else -1}
+
         correct: list[int] = []
         by_domain: dict[str, list[int]] = {}
         for item, out in zip(spec.items, outputs):
@@ -242,10 +251,7 @@ class VLLMEvaluator:
             best_idx = 0
             best_score = -1e9
             for idx, L in enumerate(letters):
-                # Match either " A" or "A" token ID
-                ids_sp = self.tokenizer.encode(" " + L, add_special_tokens=False)
-                ids_raw = self.tokenizer.encode(L, add_special_tokens=False)
-                cand_ids = {ids_sp[-1] if ids_sp else -1, ids_raw[-1] if ids_raw else -1}
+                cand_ids = letter_id_cache[L]
                 score = max((top_lp[cid].logprob for cid in cand_ids if cid in top_lp), default=-1e9)
                 if score > best_score:
                     best_score = score
@@ -275,6 +281,7 @@ class VLLMEvaluator:
         assert_no_think: bool = False,
         code_timeout_sec: float = 3.0,
         code_mem_limit_mb: int = 1024,
+        return_logprobs: bool = False,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         if spec.kind == "mc":
@@ -290,23 +297,24 @@ class VLLMEvaluator:
             temperature=spec.temperature,
             top_p=spec.top_p,
             max_tokens=spec.max_new_tokens,
+            stop=spec.stop or None,
             seed=self.seed,
-            logprobs=1,
+            logprobs=1 if return_logprobs else None,
         )
         t_gen = time.perf_counter()
         outputs = self.llm.generate(prompts, sp, use_tqdm=True)
         gen_sec = round(time.perf_counter() - t_gen, 2)
 
         generations = [[cand.text for cand in out.outputs] for out in outputs]
-        # Track mean generated token length & chosen-token NLL (negative logprob)
         tok_lens = [len(cand.token_ids) for out in outputs for cand in out.outputs]
         chosen_nlls = []
-        for out in outputs:
-            for cand in out.outputs:
-                if cand.logprobs:
-                    for tid, lp_dict in zip(cand.token_ids, cand.logprobs):
-                        if lp_dict and tid in lp_dict:
-                            chosen_nlls.append(-float(lp_dict[tid].logprob))
+        if return_logprobs:
+            for out in outputs:
+                for cand in out.outputs:
+                    if cand.logprobs:
+                        for tid, lp_dict in zip(cand.token_ids, cand.logprobs):
+                            if lp_dict and tid in lp_dict:
+                                chosen_nlls.append(-float(lp_dict[tid].logprob))
 
         t_ver = time.perf_counter()
         if spec.kind == "math":
