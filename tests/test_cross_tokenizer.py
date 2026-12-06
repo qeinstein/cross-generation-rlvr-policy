@@ -71,6 +71,15 @@ def test_byte_boundary_alignment_disjoint_tokenizers():
     # Prefix byte offsets: [4 (aligned u=0), 6 (MISALIGNED -> -1), 7 (aligned u=1), 8 (aligned u=2)]
     assert al2["teacher_pos"].tolist() == [0, -1, 1, 2]
 
+    # Also test cross-family BOS handling (e.g. Llama <|begin_of_text|> -> Qwen without BOS)
+    tok_llama = MockGreedyTokenizer(["<|begin_of_text|>", "Let ", "x=", "2", "+", "3"])
+    tok_llama.bos_token_id = 0
+    tok_qwen = MockGreedyTokenizer(["Le", "t ", "x", "=", "2", "+", "3"])
+    tok_qwen.bos_token_id = None
+    llama_ids = [0] + tok_llama.encode("Let x=2+3")  # p_len=2 (BOS + "Let "), g_len=4
+    al_bos = align_sequence_byte_boundaries(tok_llama, tok_qwen, llama_ids, p_len=2, g_len=4)
+    assert al_bos["teacher_pos"].tolist() == [1, 3, 4, 5]
+
 
 def test_proposition2_exact_vocab_size_invariance():
     """Renormalizing onto S_t must be strictly invariant to arbitrary partition shifts (|V_1| != |V_2|)."""
@@ -89,11 +98,12 @@ def test_proposition2_exact_vocab_size_invariance():
     )
     assert torch.allclose(p_ref, p_shifted, atol=1e-6)
 
-    # Non-shared coordinates preserve exact relative ratios of M2_base (Delta = 0 outside S_t)
+    # Non-shared coordinates must preserve EXACT untouched M2_base probabilities (zero mass distortion!)
     non_shared = ~shared
     p_m2 = F.softmax(lp_m2, dim=-1)
-    ratios = p_ref[non_shared] / p_m2[non_shared]
-    assert torch.allclose(ratios, ratios[0].expand_as(ratios), atol=1e-6)
+    assert torch.allclose(p_ref[non_shared], p_m2[non_shared], atol=1e-6)
+    assert math.isclose(float(p_ref.sum().item()), 1.0, abs_tol=1e-6)
+    assert math.isclose(float(p_ref[shared].sum().item()), float(p_m2[shared].sum().item()), abs_tol=1e-6)
 
 
 def test_variant_b_multitoken_bpm_exact_chain_rule():
@@ -104,7 +114,7 @@ def test_variant_b_multitoken_bpm_exact_chain_rule():
     head = nn.Linear(8, vocab, bias=False)
 
     class ToyTea(nn.Module):
-        def forward(self, input_ids):
+        def forward(self, input_ids, attention_mask=None):
             return head(emb(input_ids))
 
     tea = ToyTea()

@@ -212,6 +212,16 @@ def main() -> None:
     if args.skip_eval:
         return
 
+    if "base_eval" not in report:
+        base_res = run_evaluation_job(
+            model=args.m2_base,
+            suites=args.suites,
+            output_path=str(out_file.with_name(f"{out_file.stem}_base.json")),
+            seed=args.seed,
+        )
+        report["base_eval"] = base_res["benchmarks"]
+        atomic_write_json(out_file, report)
+
     for p in args.fork_fracs:
         key = f"p{int(round(p * 100)):03d}"
         entry = report["points"][key]

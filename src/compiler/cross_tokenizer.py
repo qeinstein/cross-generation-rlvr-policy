@@ -23,10 +23,13 @@ from .targets import build_token_mask, compute_delta_af
 
 
 def build_teacher_bytes_to_id(teacher_tokenizer) -> dict[bytes, int]:
-    """Map every single teacher token's decoded UTF-8 bytes to its canonical token ID."""
+    """Map every non-special teacher token's decoded UTF-8 bytes to its canonical token ID."""
     vocab_size = len(teacher_tokenizer)
+    special_ids = set(getattr(teacher_tokenizer, "all_special_ids", []) or [])
     mapping: dict[bytes, int] = {}
     for tid in range(vocab_size):
+        if tid in special_ids:
+            continue
         try:
             text = teacher_tokenizer.decode([tid], skip_special_tokens=False, clean_up_tokenization_spaces=False)
         except TypeError:
@@ -106,25 +109,39 @@ def align_sequence_byte_boundaries(
     same string has a token ending at that exact same UTF-8 byte offset `u`, so teacher logits
     at index `u` condition on the exact same prefix string.
     """
-    full_text, stu_ends = compute_cumulative_byte_offsets(student_tokenizer, student_ids)
-    tea_ids = teacher_tokenizer.encode(full_text, add_special_tokens=False)
-    _, tea_ends = compute_cumulative_byte_offsets(teacher_tokenizer, tea_ids)
+    # Strip leading BOS token so cross-family special token strings (e.g. <|begin_of_text|>)
+    # do not get re-tokenized as literal text by the teacher tokenizer.
+    stu_list = [int(t) for t in student_ids]
+    stu_bos = getattr(student_tokenizer, "bos_token_id", None)
+    bos_shift = 1 if (stu_bos is not None and stu_list and stu_list[0] == stu_bos and p_len > 1) else 0
+    text_stu_ids = stu_list[bos_shift:]
+    adj_p_len = p_len - bos_shift
+
+    full_text, stu_ends = compute_cumulative_byte_offsets(student_tokenizer, text_stu_ids)
+    tea_text_ids = teacher_tokenizer.encode(full_text, add_special_tokens=False)
+    _, tea_ends = compute_cumulative_byte_offsets(teacher_tokenizer, tea_text_ids)
+
+    tea_bos = getattr(teacher_tokenizer, "bos_token_id", None)
+    if tea_bos is not None and (not tea_text_ids or tea_text_ids[0] != tea_bos):
+        tea_ids = [int(tea_bos)] + tea_text_ids
+        tea_offset = 1
+    else:
+        tea_ids = tea_text_ids
+        tea_offset = 0
 
     tea_byte_to_pos: dict[int, int] = {}
     for u, b_end in enumerate(tea_ends):
-        # Keep the last teacher token ending at b_end (handles zero-width tokens safely)
-        tea_byte_to_pos[b_end] = u
+        tea_byte_to_pos[b_end] = u + tea_offset
 
     # teacher_pos[t] = u (>=0) if student response step t is byte-aligned, else -1
     teacher_pos: list[int] = []
     for t in range(g_len):
-        pref_idx = p_len + t - 1
+        pref_idx = adj_p_len + t - 1
         if pref_idx < 0 or pref_idx >= len(stu_ends):
             teacher_pos.append(-1)
             continue
         b_off = stu_ends[pref_idx]
         u = tea_byte_to_pos.get(b_off, -1)
-        # Ensure u is a valid index into teacher logits
         if u < 0 or u >= len(tea_ids):
             teacher_pos.append(-1)
         else:
@@ -243,9 +260,65 @@ def compute_shared_support_fork_target(
     )
     shift_s = d_af.squeeze(0) if shift_mode == "af" else d_rl.squeeze(0)
 
-    full_shift = torch.zeros_like(lp_m2_row, dtype=torch.float32)
-    full_shift[shared_mask_row] = shift_s
-    return F.softmax(lp_m2_row.float() + full_shift, dim=-1)
+    # Exact mass-preserving conditional update:
+    #   p_tgt(v) = P_2(S_t) * p_tilde_tgt(v | S_t)  for v in S_t
+    #   p_tgt(v) = p_2(v)                           for v not in S_t
+    # Keeps non-shared token probabilities strictly untouched and sums to 1 identically.
+    p_cond_tgt = F.softmax(s_lp_m2 + shift_s, dim=-1)
+    p_tgt = p_m2.clone()
+    p_tgt[shared_mask_row] = shared_mass * p_cond_tgt
+    return p_tgt / p_tgt.sum().clamp_min(1e-12)
+
+
+@torch.inference_mode()
+def score_multitoken_candidates_bpm_batched(
+    teacher_model: nn.Module,
+    prefix_teacher_ids: torch.Tensor,
+    first_step_logprobs: torch.Tensor,
+    cand_teacher_ids_list: Sequence[Sequence[int]],
+    *,
+    pad_token_id: int = 0,
+    device: str = "cuda",
+) -> list[float]:
+    """Variant B (batched): Exact offline chain-rule log-probs for multiple multi-subword candidates.
+
+    Runs a single batched forward pass for all candidates with length >= 2 at fork position u.
+    """
+    results: list[float] = [-1e9] * len(cand_teacher_ids_list)
+    multi_items: list[tuple[int, Sequence[int]]] = []
+    for idx, cids in enumerate(cand_teacher_ids_list):
+        if not cids:
+            continue
+        lp0 = float(first_step_logprobs[int(cids[0])].item())
+        results[idx] = lp0
+        if len(cids) >= 2:
+            multi_items.append((idx, cids))
+
+    if not multi_items:
+        return results
+
+    base_len = int(prefix_teacher_ids.numel())
+    pref_cpu = prefix_teacher_ids.cpu()
+    max_l = max(base_len + len(cids) - 1 for _, cids in multi_items)
+    inp = torch.full((len(multi_items), max_l), pad_token_id, dtype=torch.long, device=device)
+    msk = torch.zeros((len(multi_items), max_l), dtype=torch.long, device=device)
+    for bi, (_, cids) in enumerate(multi_items):
+        cont = torch.tensor(list(cids[:-1]), dtype=torch.long)
+        seq = torch.cat([pref_cpu, cont], dim=0)
+        L = int(seq.numel())
+        inp[bi, :L] = seq.to(device)
+        msk[bi, :L] = 1
+
+    out = teacher_model(input_ids=inp, attention_mask=msk)
+    logits = out.logits if hasattr(out, "logits") else out
+    for bi, (orig_idx, cids) in enumerate(multi_items):
+        lp_total = results[orig_idx]
+        for j in range(1, len(cids)):
+            pos = base_len + j - 1
+            lp_j = F.log_softmax(logits[bi, pos].float(), dim=-1)
+            lp_total += float(lp_j[int(cids[j])].item())
+        results[orig_idx] = lp_total
+    return results
 
 
 @torch.inference_mode()
@@ -257,27 +330,10 @@ def score_multitoken_candidate_bpm(
     *,
     device: str = "cuda",
 ) -> float:
-    """Variant B: Exact offline chain-rule log-probability for a multi-subword candidate [w_1..w_m].
-
-    Uses already-computed `first_step_logprobs` for w_1 and only runs a short forward pass
-    when m >= 2 (strictly on cached high-entropy fork positions).
-    """
-    if not cand_teacher_ids:
-        return -1e9
-    lp_total = float(first_step_logprobs[int(cand_teacher_ids[0])].item())
-    if len(cand_teacher_ids) == 1:
-        return lp_total
-
-    cont = torch.tensor(list(cand_teacher_ids[:-1]), dtype=torch.long)
-    full_inp = torch.cat([prefix_teacher_ids.cpu(), cont], dim=0).unsqueeze(0).to(device)
-    out = teacher_model(input_ids=full_inp)
-    logits = out.logits if hasattr(out, "logits") else out
-    base_len = int(prefix_teacher_ids.numel())
-    for j in range(1, len(cand_teacher_ids)):
-        pos = base_len + j - 1
-        lp_j = F.log_softmax(logits[0, pos].float(), dim=-1)
-        lp_total += float(lp_j[int(cand_teacher_ids[j])].item())
-    return lp_total
+    """Single-candidate wrapper around batched Variant B chain-rule scorer."""
+    return score_multitoken_candidates_bpm_batched(
+        teacher_model, prefix_teacher_ids, first_step_logprobs, [cand_teacher_ids], device=device
+    )[0]
 
 
 @torch.inference_mode()
@@ -290,6 +346,7 @@ def cache_cross_tokenizer_teacher_on_forks(
     key: str,
     fork_frac: float = 0.20,
     use_bpm: bool = False,
+    bpm_min_prob: float = 0.01,
     device: str = "cuda",
 ) -> None:
     """Load ONE cross-tokenizer teacher in bf16 and score all byte-aligned fork positions.
@@ -353,8 +410,12 @@ def cache_cross_tokenizer_teacher_on_forks(
                 continue
             lp_u = F.log_softmax(logits[u].float(), dim=-1)
             row_ids = top_idx[t].tolist()
+            row_p = F.softmax(s["lp_m2"][t].float(), dim=-1).tolist()
 
-            for k_i, vid in enumerate(row_ids):
+            bpm_indices: list[int] = []
+            bpm_cands: list[list[int]] = []
+
+            for k_i, (vid, prob) in enumerate(zip(row_ids, row_p)):
                 if vid not in stu_bytes_cache:
                     stu_bytes_cache[vid] = decode_token_bytes(student_tokenizer, vid)
                 b_v = stu_bytes_cache[vid]
@@ -363,16 +424,23 @@ def cache_cross_tokenizer_teacher_on_forks(
                 if b_v in t_map:
                     lp_out[t, k_i] = float(lp_u[t_map[b_v]].item())
                     valid_mask[t, k_i] = True
-                elif use_bpm:
+                elif use_bpm and prob >= bpm_min_prob:
                     if vid not in stu_tids_cache:
                         txt = b_v.decode("utf-8", errors="ignore")
                         stu_tids_cache[vid] = teacher_tokenizer.encode(txt, add_special_tokens=False) if txt else []
                     cand_tids = stu_tids_cache[vid]
                     if cand_tids:
-                        lp_out[t, k_i] = score_multitoken_candidate_bpm(
-                            mdl, t_ids[: u + 1], lp_u, cand_tids, device=device
-                        )
-                        valid_mask[t, k_i] = True
+                        bpm_indices.append(k_i)
+                        bpm_cands.append(cand_tids)
+
+            if bpm_cands:
+                tea_pad = teacher_tokenizer.pad_token_id if teacher_tokenizer.pad_token_id is not None else 0
+                bpm_scores = score_multitoken_candidates_bpm_batched(
+                    mdl, t_ids[: u + 1], lp_u, bpm_cands, pad_token_id=tea_pad, device=device
+                )
+                for k_i, sc in zip(bpm_indices, bpm_scores):
+                    lp_out[t, k_i] = sc
+                    valid_mask[t, k_i] = True
 
         s[key] = lp_out
         if "shared_mask" not in s:
