@@ -1,0 +1,76 @@
+"""General Rank-r LoRA adapter wrapper compatible with eval_harness.model_loader."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+TARGET_SUFFIXES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+
+
+class RankKLinear(nn.Module):
+    """Frozen linear base layer plus trainable fp32 Rank-r factor B @ A (zero-initialized B)."""
+
+    def __init__(self, base: nn.Linear, rank: int = 1):
+        super().__init__()
+        if rank < 1:
+            raise ValueError(f"rank must be >= 1, got {rank}")
+        self.base = base
+        for p in self.base.parameters():
+            p.requires_grad = False
+        self.in_features = base.in_features
+        self.out_features = base.out_features
+        self.rank = int(rank)
+        self.lora_A = nn.Parameter(
+            torch.empty(self.rank, self.in_features, dtype=torch.float32, device=base.weight.device)
+        )
+        self.lora_B = nn.Parameter(
+            torch.zeros(self.out_features, self.rank, dtype=torch.float32, device=base.weight.device)
+        )
+        self.scale = 1.0
+        self.reset_adapter()
+
+    def reset_adapter(self) -> None:
+        nn.init.normal_(self.lora_A, mean=0.0, std=1.0 / math.sqrt(self.in_features))
+        nn.init.zeros_(self.lora_B)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.base(x)
+        if self.scale == 0.0:
+            return out
+        delta = F.linear(F.linear(x.float(), self.lora_A), self.lora_B) * self.scale
+        return out + delta.to(out.dtype)
+
+
+def attach_rank_adapters(
+    model: nn.Module,
+    *,
+    rank: int = 1,
+    target_suffixes: tuple[str, ...] = TARGET_SUFFIXES,
+) -> dict[str, RankKLinear]:
+    """Attach RankKLinear wrappers to all matching linear projections in-place."""
+    adapters: dict[str, RankKLinear] = {}
+    for name, module in list(model.named_modules()):
+        for child_name, child in list(module.named_children()):
+            if isinstance(child, nn.Linear) and child_name in target_suffixes:
+                wrapped = RankKLinear(child, rank=rank)
+                setattr(module, child_name, wrapped)
+                full_name = f"{name}.{child_name}" if name else child_name
+                adapters[full_name] = wrapped
+    return adapters
+
+
+def save_rank_adapters(adapters: dict[str, RankKLinear], path: str | Path) -> int:
+    """Save adapter factors in the canonical .pt format expected by MergedModelContext."""
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    state = {
+        k: {"lora_A": v.lora_A.detach().cpu(), "lora_B": v.lora_B.detach().cpu()}
+        for k, v in adapters.items()
+    }
+    torch.save(state, out_path)
+    return int(out_path.stat().st_size)
