@@ -1,0 +1,161 @@
+"""CPU unit tests for Cross-Tokenizer Fork Alignment, Proposition 2 Invariance & BPM (Steps 6-8)."""
+
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.compiler.cross_tokenizer import (
+    align_sequence_byte_boundaries,
+    audit_tokenizer_invariance,
+    build_cross_tokenizer_targets,
+    build_teacher_bytes_to_id,
+    compute_shared_support_fork_target,
+    score_multitoken_candidate_bpm,
+)
+
+
+class MockGreedyTokenizer:
+    """Deterministic greedy longest-match tokenizer for testing disjoint vocabularies."""
+
+    def __init__(self, vocab: list[str]):
+        self.id_to_str = list(vocab)
+        self.str_to_id = {s: i for i, s in enumerate(vocab)}
+
+    def __len__(self) -> int:
+        return len(self.id_to_str)
+
+    def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+        ids = []
+        i = 0
+        while i < len(text):
+            matched = None
+            for length in range(min(8, len(text) - i), 0, -1):
+                sub = text[i : i + length]
+                if sub in self.str_to_id:
+                    matched = (self.str_to_id[sub], length)
+                    break
+            assert matched is not None, f"Unencodable char at {i}: {text[i:]!r}"
+            ids.append(matched[0])
+            i += matched[1]
+        return ids
+
+    def decode(self, token_ids, skip_special_tokens: bool = False, clean_up_tokenization_spaces: bool = False) -> str:
+        return "".join(self.id_to_str[int(t)] for t in token_ids)
+
+
+def test_byte_boundary_alignment_disjoint_tokenizers():
+    # Student merges "Let " and "x=" into coarse tokens; teacher splits "Le"+"t " and "x"+"="
+    tok_stu = MockGreedyTokenizer(["Let ", "x=", "2", "+", "3", " ", "x", "="])
+    tok_tea = MockGreedyTokenizer(["Le", "t ", "x", "=", "2", "+", "3", " "])
+
+    text = "Let x=2+3"
+    stu_ids = tok_stu.encode(text)  # ["Let ", "x=", "2", "+", "3"] -> ends at bytes [4, 6, 7, 8, 9]
+    # Teacher encodes: ["Le", "t ", "x", "=", "2", "+", "3"] -> ends at bytes [2, 4, 5, 6, 7, 8, 9]
+    al = align_sequence_byte_boundaries(tok_stu, tok_tea, stu_ids, p_len=1, g_len=4)
+    # Response steps t=0..3 condition on prefixes ending at bytes [4, 6, 7, 8] -> teacher indices [1, 3, 4, 5]
+    assert al["teacher_pos"].tolist() == [1, 3, 4, 5]
+
+    # Now reverse: teacher merges "x=2" into one token so byte offset 6 is NOT a teacher boundary
+    tok_tea2 = MockGreedyTokenizer(["Let ", "x=2", "+", "3", "x", "=", "2"])
+    al2 = align_sequence_byte_boundaries(tok_stu, tok_tea2, stu_ids, p_len=1, g_len=4)
+    # Prefix byte offsets: [4 (aligned u=0), 6 (MISALIGNED -> -1), 7 (aligned u=1), 8 (aligned u=2)]
+    assert al2["teacher_pos"].tolist() == [0, -1, 1, 2]
+
+
+def test_proposition2_exact_vocab_size_invariance():
+    """Renormalizing onto S_t must be strictly invariant to arbitrary partition shifts (|V_1| != |V_2|)."""
+    torch.manual_seed(7)
+    K = 16
+    lp_m2 = F.log_softmax(torch.randn(K), dim=-1)
+    lp_m1b = F.log_softmax(torch.randn(K), dim=-1)
+    lp_m1r = F.log_softmax(torch.randn(K), dim=-1)
+    shared = torch.tensor([True, True, False, True, True, False, True, True] + [False] * 8)
+
+    p_ref = compute_shared_support_fork_target(lp_m2, lp_m1b, lp_m1r, shared, shift_mode="af")
+
+    # Simulate a larger teacher vocab shifting all teacher log-probs by -2.35 nats
+    p_shifted = compute_shared_support_fork_target(
+        lp_m2, lp_m1b - 2.35, lp_m1r - 2.35, shared, shift_mode="af"
+    )
+    assert torch.allclose(p_ref, p_shifted, atol=1e-6)
+
+    # Non-shared coordinates preserve exact relative ratios of M2_base (Delta = 0 outside S_t)
+    non_shared = ~shared
+    p_m2 = F.softmax(lp_m2, dim=-1)
+    ratios = p_ref[non_shared] / p_m2[non_shared]
+    assert torch.allclose(ratios, ratios[0].expand_as(ratios), atol=1e-6)
+
+
+def test_variant_b_multitoken_bpm_exact_chain_rule():
+    torch.manual_seed(3)
+    vocab = 12
+    lm = nn.Sequential()
+    emb = nn.Embedding(vocab, 8)
+    head = nn.Linear(8, vocab, bias=False)
+
+    class ToyTea(nn.Module):
+        def forward(self, input_ids):
+            return head(emb(input_ids))
+
+    tea = ToyTea()
+    prefix = torch.tensor([1, 2, 3], dtype=torch.long)
+    with torch.no_grad():
+        lp_first = F.log_softmax(tea(prefix.unsqueeze(0))[0, -1], dim=-1)
+        cand = [4, 5, 6]
+        bpm_lp = score_multitoken_candidate_bpm(tea, prefix, lp_first, cand, device="cpu")
+
+        # Manual chain rule: log p(4|1,2,3) + log p(5|1,2,3,4) + log p(6|1,2,3,4,5)
+        full = torch.tensor([[1, 2, 3, 4, 5]], dtype=torch.long)
+        lg = tea(full)[0]
+        manual = (
+            float(F.log_softmax(lg[2], dim=-1)[4].item())
+            + float(F.log_softmax(lg[3], dim=-1)[5].item())
+            + float(F.log_softmax(lg[4], dim=-1)[6].item())
+        )
+    assert math.isclose(bpm_lp, manual, abs_tol=1e-5)
+
+
+def test_audit_tokenizer_invariance_and_routine_anchoring():
+    tok_stu = MockGreedyTokenizer(["Let ", "x=", "2", "+", "3", "foo"])
+    tok_tea = MockGreedyTokenizer(["Let ", "x", "=", "2", "+", "3"])
+    t_map = build_teacher_bytes_to_id(tok_tea)
+    assert b"Let " in t_map and b"foo" not in t_map
+
+    # 1 sequence with 5 response tokens; top-1 (20%) is token 4 ("3", highest entropy)
+    ids = torch.tensor([0, 1, 2, 3, 4, 2], dtype=torch.long)
+    seqs = [
+        {
+            "ids": ids,
+            "p_len": 1,
+            "g_len": 5,
+            "ent_m2": torch.tensor([0.1, 0.2, 0.3, 0.4, 1.8]),
+            "top_idx": torch.tensor([[0, 2, 3], [2, 3, 5], [0, 4, 5], [2, 3, 4], [0, 2, 4]], dtype=torch.int32),
+            "lp_m2": F.log_softmax(torch.randn(5, 3), dim=-1),
+            "lp_m1_base": F.log_softmax(torch.randn(5, 3), dim=-1),
+            "lp_m1_rl": F.log_softmax(torch.randn(5, 3), dim=-1),
+            "shared_mask": torch.ones((5, 3), dtype=torch.bool),
+            "teacher_pos": torch.tensor([0, -1, 2, 3, 4], dtype=torch.int32),
+        }
+    ]
+
+    audit = audit_tokenizer_invariance(seqs, tok_stu, tok_tea, fork_frac=0.20, teacher_bytes_to_id=t_map)
+    assert audit["total_tokens"] == 5
+    assert audit["byte_alignment_rate_forks"] == 1.0
+    assert audit["byte_alignment_rate_routine"] == 0.75
+
+    targets, stats = build_cross_tokenizer_targets(seqs, shift_mode="af", fork_frac=0.20)
+    assert stats["n_forks_total"] == 1
+    assert stats["n_forks_shifted"] == 1
+    # Routine tokens (0..3) stay strictly anchored to M2_base
+    p_m2 = F.softmax(seqs[0]["lp_m2"], dim=-1)
+    assert torch.allclose(targets[0][:4], p_m2[:4], atol=1e-6)
