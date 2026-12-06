@@ -88,3 +88,58 @@ def test_direct_opd_and_s2d_opd_optimization():
     # Exactly 10 of 50 tokens (20%) received non-zero gradients!
     nonzero_rows = int((lg2.grad.abs().sum(dim=-1) > 0).sum().item())
     assert nonzero_rows == 10
+
+
+def test_batched_online_scorers_and_unwrap_equivalence():
+    import torch.nn as nn
+    from scripts.run_online_baselines import score_chosen_logprobs_batched, score_topk_logprobs_batched
+    from src.compiler.rank_adapter import attach_rank_adapters, merge_and_unwrap_rank_adapters
+
+    torch.manual_seed(12)
+    vocab, d = 24, 12
+
+    class MiniLM(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.emb = nn.Embedding(vocab, d)
+            self.q_proj = nn.Linear(d, d, bias=False)
+            self.lm_head = nn.Linear(d, vocab, bias=False)
+
+        def forward(self, input_ids, attention_mask=None):
+            class Out:
+                pass
+            o = Out()
+            o.logits = self.lm_head(self.q_proj(self.emb(input_ids)))
+            return o
+
+    m = MiniLM()
+    rollouts = [
+        {"ids": torch.randint(0, vocab, (10,)), "p_len": 3, "g_len": 7},
+        {"ids": torch.randint(0, vocab, (14,)), "p_len": 5, "g_len": 9},
+    ]
+    lps = score_chosen_logprobs_batched(m, rollouts, shared_vocab=vocab, pad_token_id=0, batch_size=2, device="cpu")
+    # Cross-check against manual single-sequence log_softmax
+    for i, r in enumerate(rollouts):
+        with torch.no_grad():
+            lg = m(r["ids"].unsqueeze(0)).logits[0, r["p_len"] - 1 : r["p_len"] + r["g_len"] - 1]
+            tgt = r["ids"][r["p_len"] : r["p_len"] + r["g_len"]]
+            ref = F.log_softmax(lg, dim=-1).gather(-1, tgt.unsqueeze(-1)).squeeze(-1)
+        assert torch.allclose(lps[i], ref, atol=1e-5)
+
+    tlps, tidx = score_topk_logprobs_batched(m, rollouts, shared_vocab=vocab, top_k=6, pad_token_id=0, device="cpu")
+    tlps2, _ = score_topk_logprobs_batched(m, rollouts, shared_vocab=vocab, top_k=6, pad_token_id=0, top_idx_list=tidx, device="cpu")
+    for a, b in zip(tlps, tlps2):
+        assert torch.allclose(a, b, atol=1e-5)
+
+    # Verify merge_and_unwrap_rank_adapters produces identical logits and clean nn.Linear modules
+    ads = attach_rank_adapters(m, rank=4)
+    with torch.no_grad():
+        ads["q_proj"].lora_B.normal_(0, 0.1)
+        test_inp = torch.randint(0, vocab, (2, 8))
+        lg_wrapped = m(test_inp).logits
+    n_unw = merge_and_unwrap_rank_adapters(m)
+    assert n_unw == 1 and isinstance(m.q_proj, nn.Linear)
+    with torch.no_grad():
+        lg_unwrapped = m(test_inp).logits
+    assert torch.allclose(lg_wrapped, lg_unwrapped, atol=1e-5)
+
