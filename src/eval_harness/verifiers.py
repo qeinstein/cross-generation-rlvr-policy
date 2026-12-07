@@ -124,16 +124,37 @@ def _latex_to_sympy_expr(expr: str):
     s = re.sub(r"(\d)(pi|sqrt|sin|cos|tan|log|ln|exp|[a-zA-Z]|\()", r"\1*\2", s)
     s = re.sub(r"(\))(\d|[a-zA-Z]|\()", r"\1*\2", s)
     s = re.sub(r"(pi)(\d|[a-zA-Z]|\()", r"\1*\2", s)
-    return sp.sympify(s, locals={"ln": sp.log, "pi": sp.pi, "oo": sp.oo, "sqrt": sp.sqrt, "e": sp.E})
+    # Parse with evaluate=False so nested powers like 10**(10**10) never trigger Python big-int hangs
+    expr_obj = sp.sympify(
+        s,
+        locals={"ln": sp.log, "pi": sp.pi, "oo": sp.oo, "sqrt": sp.sqrt, "e": sp.E},
+        evaluate=False,
+    )
+    # Reject unsafe power towers or huge exponents before any numerical/symbolic evaluation
+    for node in sp.preorder_traversal(expr_obj):
+        if isinstance(node, sp.Pow):
+            exp_node = node.exp
+            if any(isinstance(sub, sp.Pow) for sub in sp.preorder_traversal(exp_node)):
+                return None
+            if exp_node.is_Number:
+                try:
+                    if abs(float(exp_node)) > 100.0:
+                        return None
+                except Exception:
+                    return None
+    return expr_obj
 
 
 def _sympy_equal(p: str, g: str) -> bool:
     """Timeout-safe symbolic equivalence check via SymPy."""
     if len(p) > 200 or len(g) > 200:
         return False
-    # Reject huge explicit exponents (e.g. 2^99999) that can hang SymPy evaluation
-    if re.search(r"(\^|\*\*)\s*\{?\d{4,}\}?", p) or re.search(r"(\^|\*\*)\s*\{?\d{4,}\}?", g):
-        return False
+    # Reject huge explicit exponents (e.g. 2^999) or factorials that can hang SymPy evaluation
+    for s in (p, g):
+        if "!" in s or "factorial" in s:
+            return False
+        if re.search(r"(\^|\*\*)\s*\{?\d{3,}\}?", s):
+            return False
     try:
         import sympy as sp
 
@@ -141,21 +162,37 @@ def _sympy_equal(p: str, g: str) -> bool:
         eg = _latex_to_sympy_expr(g)
         if ep is None or eg is None:
             return False
-        # Fast numeric check if expression has no free symbols
+        # Fast numeric check if expression has no free symbols: return immediately on finite values
         if not ep.free_symbols and not eg.free_symbols:
             try:
                 vp = complex(ep.evalf(15))
                 vg = complex(eg.evalf(15))
-                if abs(vp.imag) < 1e-7 and abs(vg.imag) < 1e-7:
-                    if math.isclose(vp.real, vg.real, rel_tol=1e-4, abs_tol=1e-4):
-                        return True
-                elif abs(vp - vg) <= 1e-4 * max(1.0, abs(vp), abs(vg)):
-                    return True
+                if all(math.isfinite(x) for x in (vp.real, vp.imag, vg.real, vg.imag)):
+                    if abs(vp.imag) < 1e-7 and abs(vg.imag) < 1e-7:
+                        return math.isclose(vp.real, vg.real, rel_tol=1e-4, abs_tol=1e-4)
+                    return abs(vp - vg) <= 1e-4 * max(1.0, abs(vp), abs(vg))
             except Exception:
                 pass
+        # Fast randomized point-evaluation screen for symbolic expressions before simplify()
+        syms = sorted(ep.free_symbols | eg.free_symbols, key=lambda s: s.name)
+        if syms:
+            if len(syms) > 6:
+                return False
+            for trial in (1.371, 2.719, 4.123):
+                subs = {sym: trial + 0.31 * i for i, sym in enumerate(syms)}
+                try:
+                    vp = complex(ep.subs(subs).evalf(12))
+                    vg = complex(eg.subs(subs).evalf(12))
+                    if all(math.isfinite(x) for x in (vp.real, vp.imag, vg.real, vg.imag)):
+                        if abs(vp - vg) > 1e-3 * max(1.0, abs(vp), abs(vg)):
+                            return False
+                except Exception:
+                    pass
         diff = ep - eg
-        if sp.count_ops(diff) > 50:
+        if sp.count_ops(diff) > 30 or len(str(diff)) > 120:
             return False
+        if sp.expand(diff) == 0:
+            return True
         return sp.simplify(diff) == 0
     except Exception:
         return False

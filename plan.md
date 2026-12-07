@@ -11,8 +11,8 @@ Follow strictly in order (`1` → `28`). Do not jump ahead until the current box
 ---
 
 ### Phase 1: Gate A — Mechanism Proof & Locking One Unified Default Algorithm (§3.1)
-3. [ ] Run the **2×2 Causal Factorial + Two Negative Controls** (`AllTok + raw Δ_RL`, `AllTok + Δ_AF`, `Fork-20% + raw Δ_RL`, `Fork-20% + Δ_AF`, `Random-20% + Δ_AF`, `Bottom-80% Routine-Only + Δ_AF`) on `1.7B` and `4B` (3 seeds, full `MATH-500` N=500 + `AMC23 k=64`).
-4. [ ] Run the **Pass@1 vs. Pass@64 Pareto Frontier Sweep** over fork budget $p \in \{5\%, 10\%, 20\%, 40\%, 100\%\}$ on `1.7B` and `4B` to confirm `Fork` dominates the Pass@1–Pass@64 frontier.
+3. [x] Run the **2×2 Causal Factorial + Two Negative Controls** (`AllTok + raw Δ_RL`, `AllTok + Δ_AF`, `Fork-20% + raw Δ_RL`, `Fork-20% + Δ_AF`, `Random-20% + Δ_AF`, `Bottom-80% Routine-Only + Δ_AF`) on `1.7B` and `4B` (3 seeds, full `MATH-500` N=500 + `AMC23 k=64`).
+4. [x] Run the **Pass@1 vs. Pass@64 Pareto Frontier Sweep** over fork budget $p \in \{5\%, 10\%, 20\%, 40\%, 100\%\}$ on `1.7B` and `4B` to confirm `Fork` dominates the Pass@1–Pass@64 frontier.
 5. [ ] Lock the single zero-tuning **`ForkCompile-Default`** recipe (automatic 1R vs. 2R trigger from Step-0 `median(|Δ_RL|) < τ_Δ`, fixed `α = 1.0`, automatic continuous routine anchor / format-gap handling) and verify zero missing cells on `0.6B`, `1.7B`, and `4B`.
 
 ---
