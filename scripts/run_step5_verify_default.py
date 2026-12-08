@@ -99,7 +99,7 @@ def main() -> None:
                 f"[Step5 {args.scale} s{seed}] rounds={comp['rounds_executed']} "
                 f"(med_d_rl={comp['shift_diagnostics']['median_abs_delta_rl_forks']:.4f}, "
                 f"auto_r2={comp['auto_triggered_round2']}) | "
-                f"e2e={comp['compute']['e2e_offline_compile_sec']:.1f}s",
+                f"e2e={comp['compute']['offline_e2e_sec']:.1f}s",
                 flush=True,
             )
 
