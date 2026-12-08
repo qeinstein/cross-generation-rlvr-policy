@@ -27,7 +27,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.eval_harness.accounting import ComputeTracker
-from src.eval_harness.model_loader import export_adapters_as_peft_dir
+from src.eval_harness.model_loader import AdapterSpec, export_adapters_as_peft_dir
 from .offline_compiler import (
     cache_m2_topk_batched,
     cache_student_at_topidx_batched,
@@ -434,7 +434,10 @@ def compile_fork_default(
         r1_tmp_dir = Path(tempfile.mkdtemp(prefix="fork_r1_"))
         r1_tmp_pt = r1_tmp_dir / "r1_adapter.pt"
         save_rank_adapters(adapters, r1_tmp_pt)
-        r1_peft_dir = export_adapters_as_peft_dir([r1_tmp_pt], scales=[config.alpha])
+        r1_peft_dir, _ = export_adapters_as_peft_dir(
+            [AdapterSpec(path=str(r1_tmp_pt), scale=config.alpha)],
+            r1_tmp_dir / "peft",
+        )
 
         student.to("cpu")
         gc.collect()

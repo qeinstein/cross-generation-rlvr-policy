@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -19,9 +18,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.compiler.default_recipe import DEFAULT_CONFIG, compile_fork_default
-from src.eval_harness.benchmarks import load_benchmark
-from src.eval_harness.model_loader import export_adapters_as_peft_dir
-from src.eval_harness.runner import VLLMEvaluator, atomic_write_json
+from src.eval_harness.model_loader import AdapterSpec
+from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
 
 
 def main() -> None:
@@ -39,7 +37,7 @@ def main() -> None:
     parser.add_argument("--reuse-r1-cache-dir", default="", help="Optional dir containing cache_{scale}_s{seed}.pt")
     parser.add_argument("--out-dir", default="results/evals")
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
-    parser.add_argument("--gpu-mem-util", type=float, default=0.92)
+    parser.add_argument("--gpu-mem-util", type=float, default=0.88)
     args = parser.parse_args()
 
     adapter_dir = Path(args.adapter_dir)
@@ -105,59 +103,54 @@ def main() -> None:
                 flush=True,
             )
 
-    # Stage 2: Single vLLM session evaluating Base + all compiled seeds with zero missing cells
-    specs = [load_benchmark(b, prompt_mode="base") for b in args.benchmarks]
-    need_base = any("base_eval" not in reports[s] or any(b not in reports[s]["base_eval"] for b in args.benchmarks) for s in args.seeds)
-    need_seeds = [
-        s for s in args.seeds
-        if "eval" not in reports[s] or any(b not in reports[s]["eval"] for b in args.benchmarks)
-    ]
+    # Stage 2: Single persistent vLLM session evaluating Base + all compiled seeds with zero missing cells
+    pending_variants: list[tuple[str, list[AdapterSpec], int]] = []
+    any_base = next(
+        (
+            reports[s]["base_eval"]
+            for s in args.seeds
+            if "base_eval" in reports[s] and all(b in reports[s]["base_eval"] for b in args.benchmarks)
+        ),
+        None,
+    )
+    if any_base is None:
+        pending_variants.append(("__base__", [], args.seeds[0]))
+    else:
+        for s in args.seeds:
+            reports[s]["base_eval"] = any_base
+            atomic_write_json(out_dir / f"step5_default_{args.scale.lower()}_s{s}.json", reports[s])
 
-    if not need_base and not need_seeds:
+    seed_by_vname: dict[str, int] = {}
+    for s in args.seeds:
+        if "eval" not in reports[s] or any(b not in reports[s]["eval"] for b in args.benchmarks):
+            vname = f"s{s}_default"
+            seed_by_vname[vname] = s
+            pending_variants.append((vname, [AdapterSpec(path=str(adapter_paths[s]), scale=DEFAULT_CONFIG.alpha)], s))
+
+    if not pending_variants:
         print(f"[Step5 {args.scale}] All evaluations already complete!", flush=True)
         return
 
-    peft_dirs: dict[int, Path] = {}
-    try:
-        for s in need_seeds:
-            peft_dirs[s] = export_adapters_as_peft_dir([adapter_paths[s]], scales=[DEFAULT_CONFIG.alpha])
+    def _on_done(vname: str, v_bench: dict) -> None:
+        if vname == "__base__":
+            for s in args.seeds:
+                reports[s]["base_eval"] = v_bench
+                atomic_write_json(out_dir / f"step5_default_{args.scale.lower()}_s{s}.json", reports[s])
+        else:
+            s = seed_by_vname[vname]
+            reports[s]["eval"] = v_bench
+            atomic_write_json(out_dir / f"step5_default_{args.scale.lower()}_s{s}.json", reports[s])
 
-        evaluator = VLLMEvaluator(
-            args.m2_base,
-            enable_lora=bool(need_seeds),
-            max_loras=max(1, min(8, len(need_seeds))),
-            max_lora_rank=max(8, DEFAULT_CONFIG.rank),
-            max_model_len=2048,
-            gpu_memory_utilization=args.gpu_mem_util,
-            seed=args.seeds[0],
-        )
-        try:
-            if need_base:
-                base_res = evaluator.evaluate_benchmarks(specs, lora_request=None)
-                for s in args.seeds:
-                    reports[s]["base_eval"] = base_res
-                    atomic_write_json(out_dir / f"step5_default_{args.scale.lower()}_s{s}.json", reports[s])
-                for b, m in base_res.items():
-                    print(f"[{args.scale} Base | {b}] avg@k={m['avg_at_k']:.4f} Pass@k={m['pass_at_k']:.4f}", flush=True)
-
-            if need_seeds:
-                lora_items = [(f"s{s}_default", peft_dirs[s]) for s in need_seeds]
-                all_res = evaluator.evaluate_multi_lora_batched(specs, lora_items, max_loras=min(8, len(lora_items)))
-                for s in need_seeds:
-                    res = all_res[f"s{s}_default"]
-                    reports[s]["eval"] = res
-                    atomic_write_json(out_dir / f"step5_default_{args.scale.lower()}_s{s}.json", reports[s])
-                    for b, m in res.items():
-                        print(
-                            f"[{args.scale} ForkCompile-Default s{s} | {b}] "
-                            f"avg@k={m['avg_at_k']:.4f} Pass@k={m['pass_at_k']:.4f}",
-                            flush=True,
-                        )
-        finally:
-            evaluator.close()
-    finally:
-        for d in peft_dirs.values():
-            shutil.rmtree(d, ignore_errors=True)
+    evaluate_variants_single_vllm_session(
+        base_model=args.m2_base,
+        variants=pending_variants,
+        suites=args.benchmarks,
+        seed=args.seeds[0],
+        max_lora_rank=max(8, DEFAULT_CONFIG.rank),
+        max_loras=max(1, min(8, len(seed_by_vname))),
+        gpu_memory_utilization=args.gpu_mem_util,
+        on_variant_done=_on_done,
+    )
 
 
 if __name__ == "__main__":
