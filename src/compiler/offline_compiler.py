@@ -68,21 +68,33 @@ def generate_unlabeled_prefixes_vllm(
     top_p: float = 0.95,
     stop: Sequence[str] | None = ("\n\nProblem:", "\nProblem:"),
     gpu_memory_utilization: float = 0.92,
+    lora_path: str | Path | None = None,
+    max_lora_rank: int = 16,
 ) -> list[dict[str, Any]]:
     """Fast batched unlabeled prefix generation via vLLM with tight KV-cache sizing."""
     from vllm import LLM, SamplingParams
 
-    llm = LLM(
-        model=model_path,
-        dtype="bfloat16",
-        gpu_memory_utilization=gpu_memory_utilization,
-        max_model_len=max_new_tokens + 1536,
-        max_num_seqs=512,
-        enable_prefix_caching=True,
-        enable_chunked_prefill=True,
-        trust_remote_code=True,
-        seed=seed,
-    )
+    llm_kwargs: dict[str, Any] = {
+        "model": model_path,
+        "dtype": "bfloat16",
+        "gpu_memory_utilization": gpu_memory_utilization,
+        "max_model_len": max_new_tokens + 1536,
+        "max_num_seqs": 512,
+        "enable_prefix_caching": True,
+        "enable_chunked_prefill": True,
+        "trust_remote_code": True,
+        "seed": seed,
+    }
+    lora_request = None
+    if lora_path is not None:
+        from vllm.lora.request import LoRARequest
+
+        llm_kwargs["enable_lora"] = True
+        llm_kwargs["max_loras"] = 1
+        llm_kwargs["max_lora_rank"] = max_lora_rank
+        lora_request = LoRARequest("round1_adapter", 1, str(lora_path))
+
+    llm = LLM(**llm_kwargs)
     stop_list = list(stop) if stop else None
     if per_prompt_seeds is not None:
         if len(per_prompt_seeds) != len(prompts):
@@ -97,7 +109,10 @@ def generate_unlabeled_prefixes_vllm(
         sp_arg = SamplingParams(
             n=1, temperature=temperature, top_p=top_p, max_tokens=max_new_tokens, stop=stop_list, seed=seed
         )
-    outputs = llm.generate(list(prompts), sp_arg, use_tqdm=True)
+    if lora_request is not None:
+        outputs = llm.generate(list(prompts), sp_arg, lora_request=lora_request, use_tqdm=True)
+    else:
+        outputs = llm.generate(list(prompts), sp_arg, use_tqdm=True)
 
     seqs: list[dict[str, Any]] = []
     for idx, out in enumerate(outputs):
@@ -307,6 +322,94 @@ def cache_teacher_at_topidx_batched(
         torch.cuda.empty_cache()
 
 
+@torch.inference_mode()
+def cache_student_at_topidx_batched(
+    model: nn.Module,
+    seqs: list[dict[str, Any]],
+    *,
+    lp_key: str = "lp_pi1",
+    ent_key: str = "ent_pi1",
+    shared_vocab: int,
+    pad_token_id: int = 0,
+    batch_size: int = 24,
+    softmax_chunk: int = 2048,
+    device: str = "cuda",
+) -> None:
+    """Cache an in-VRAM adapted student's full-vocab entropy and log-probs at existing `top_idx`."""
+    model.eval()
+    order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]))
+
+    for st in range(0, len(order), batch_size):
+        idxs = order[st : st + batch_size]
+        max_l = max(int(seqs[i]["ids"].shape[0]) for i in idxs)
+        inp = torch.full((len(idxs), max_l), pad_token_id, dtype=torch.long, device=device)
+        msk = torch.zeros((len(idxs), max_l), dtype=torch.long, device=device)
+        for bi, i in enumerate(idxs):
+            ids = seqs[i]["ids"]
+            L = int(ids.shape[0])
+            inp[bi, :L] = ids.to(device, non_blocking=True)
+            msk[bi, :L] = 1
+
+        b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, idxs, device)
+        lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
+        flat_tidx = torch.cat([seqs[i]["top_idx"].long() for i in idxs], dim=0).to(device, non_blocking=True)
+
+        n_resp = int(lg_resp.shape[0])
+        ent_chunks, lp_chunks = [], []
+        for cs in range(0, n_resp, softmax_chunk):
+            ce = min(n_resp, cs + softmax_chunk)
+            lp = F.log_softmax(lg_resp[cs:ce].float(), dim=-1)
+            ent_chunks.append(-(lp.exp() * lp).sum(dim=-1).cpu())
+            lp_chunks.append(lp.gather(-1, flat_tidx[cs:ce]).cpu())
+
+        ent_flat = torch.cat(ent_chunks, dim=0)
+        lp_flat = torch.cat(lp_chunks, dim=0)
+        off = 0
+        for i, g_len in zip(idxs, g_lens):
+            seqs[i][ent_key] = ent_flat[off : off + g_len]
+            seqs[i][lp_key] = lp_flat[off : off + g_len]
+            off += g_len
+
+
+def compute_initial_kl(
+    seqs: Sequence[dict[str, Any]],
+    targets: Sequence[torch.Tensor],
+    *,
+    ref_key: str = "lp_m2",
+) -> float:
+    """Compute exact full-buffer initial forward KL D_KL(p_tgt || p_ref) on CPU in < 1 ms."""
+    kl_sum = 0.0
+    tok_count = 0
+    for s, p_tgt in zip(seqs, targets):
+        p_t = p_tgt.float()
+        lp_ref = F.log_softmax(s[ref_key].float(), dim=-1)
+        kl = (p_t * (torch.log(p_t.clamp_min(1e-8)) - lp_ref)).sum(dim=-1)
+        kl_sum += float(kl.sum().item())
+        tok_count += int(kl.numel())
+    return kl_sum / max(1, tok_count)
+
+
+def compute_auto_lr(
+    student: nn.Module,
+    kl_init: float,
+    *,
+    base_lr: float = 1e-3,
+    min_lr: float = 1e-4,
+    max_lr: float = 1e-3,
+    ref_hidden_size: int = 2048,
+    ref_num_layers: int = 28,
+    ref_kl: float = 0.020,
+) -> float:
+    """Width/depth (muP-consistent) + KL_0 self-calibrated peak learning rate anchored at 1.7B."""
+    cfg = getattr(student, "config", None)
+    d_model = int(getattr(cfg, "hidden_size", ref_hidden_size) or ref_hidden_size)
+    n_layers = int(getattr(cfg, "num_hidden_layers", ref_num_layers) or ref_num_layers)
+    arch_scale = math.sqrt((ref_hidden_size * ref_num_layers) / max(1.0, float(d_model * n_layers)))
+    kl_scale = math.sqrt(max(kl_init, 1e-6) / max(ref_kl, 1e-6))
+    lr_eff = base_lr * arch_scale * kl_scale
+    return float(max(min_lr, min(max_lr, lr_eff)))
+
+
 def fit_rank_adapter_kl(
     student: nn.Module,
     adapters: dict[str, RankKLinear],
@@ -326,6 +429,12 @@ def fit_rank_adapter_kl(
     device: str = "cuda",
     save_path: str | Path | None = None,
     tracker: ComputeTracker | None = None,
+    warm_start: bool = False,
+    auto_lr: bool = False,
+    ref_key: str = "lp_m2",
+    warmup_frac: float = 0.0,
+    restore_best_epoch: bool = False,
+    stage_name: str = "adapter_fit",
 ) -> dict[str, Any]:
     """Fit attached RankKLinear adapters via vectorized response-only forward KL on top-K targets."""
     if len(seqs) != len(targets):
@@ -337,22 +446,40 @@ def fit_rank_adapter_kl(
 
     torch.manual_seed(seed)
     for ad in adapters.values():
-        ad.reset_adapter()
+        if not warm_start:
+            ad.reset_adapter()
         ad.scale = 1.0
+
+    kl_init = compute_initial_kl(seqs, targets, ref_key=ref_key) if all(ref_key in s for s in seqs) else None
+    eff_lr = compute_auto_lr(student, kl_init, base_lr=lr, max_lr=lr) if (auto_lr and kl_init is not None) else lr
+    eff_eta_min = min(eta_min, eff_lr * 0.1)
 
     trainable = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
     use_fused = device.startswith("cuda") and torch.cuda.is_available()
     try:
-        opt = torch.optim.AdamW(trainable, lr=lr, weight_decay=0.0, fused=use_fused)
+        opt = torch.optim.AdamW(trainable, lr=eff_lr, weight_decay=0.0, fused=use_fused)
     except (TypeError, RuntimeError):
-        opt = torch.optim.AdamW(trainable, lr=lr, weight_decay=0.0)
+        opt = torch.optim.AdamW(trainable, lr=eff_lr, weight_decay=0.0)
 
     # Length-bucketed batches cut padding waste from ~45% to <5% while shuffling batch order each epoch
     sorted_order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]))
     buckets = [sorted_order[st : st + batch_size] for st in range(0, len(sorted_order), batch_size)]
 
-    total_steps = epochs * len(buckets)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, total_steps), eta_min=eta_min)
+    total_steps = max(1, epochs * len(buckets))
+    warmup_steps = int(round(total_steps * warmup_frac)) if warmup_frac > 0.0 else 0
+    if warmup_steps > 0 and warmup_steps < total_steps:
+        min_ratio = eff_eta_min / max(eff_lr, 1e-12)
+
+        def _lr_lambda(step: int) -> float:
+            if step < warmup_steps:
+                return float(step + 1) / float(warmup_steps)
+            prog = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
+            cos_val = 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+            return min_ratio + (1.0 - min_ratio) * cos_val
+
+        sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda=_lr_lambda)
+    else:
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=total_steps, eta_min=eff_eta_min)
 
     student.train()
     if hasattr(student, "config") and hasattr(student.config, "use_cache"):
@@ -402,16 +529,52 @@ def fit_rank_adapter_kl(
     lm_head = getattr(student, "lm_head", None)
     use_unique_lm_head = backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear)
 
+    def _snapshot_adapters() -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
+        return {k: (ad.lora_A.detach().clone(), ad.lora_B.detach().clone()) for k, ad in adapters.items()}
+
+    def _restore_adapters(snap: dict[str, tuple[torch.Tensor, torch.Tensor]]) -> None:
+        with torch.no_grad():
+            for k, (a_t, b_t) in snap.items():
+                adapters[k].lora_A.copy_(a_t)
+                adapters[k].lora_B.copy_(b_t)
+
+    @torch.inference_mode()
+    def _eval_full_kl() -> float:
+        kl_acc = 0.0
+        n_tok = 0
+        for micro_list in packed_buckets:
+            for mb in micro_list:
+                if use_unique_lm_head:
+                    h = backbone(input_ids=mb["inp"], attention_mask=mb["msk"]).last_hidden_state
+                    h_sel = h[mb["b_idx"], mb["p_idx"]]
+                    w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
+                    b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None
+                    lg_k = F.linear(h_sel, w_sub, b_sub).gather(-1, mb["inv_idx"]).float()
+                else:
+                    lg_resp = _forward_selected_logits(
+                        student, mb["inp"], mb["msk"], mb["b_idx"], mb["p_idx"], shared_vocab
+                    )
+                    lg_k = lg_resp.gather(-1, mb["flat_tidx"]).float()
+                lp_stu_k = F.log_softmax(lg_k, dim=-1)
+                kl = (mb["flat_plogp"] - mb["flat_ptgt"] * lp_stu_k).sum(dim=-1)
+                kl_acc += float(kl.sum().item())
+                n_tok += int(kl.numel())
+        return kl_acc / max(1, n_tok)
+
     rng = random.Random(seed)
     first_loss: float | None = None
     last_loss: float | None = None
+    init_snap: dict[str, tuple[torch.Tensor, torch.Tensor]] | None = _snapshot_adapters() if restore_best_epoch else None
+    best_epoch_kl: float | None = kl_init if restore_best_epoch else None
+    best_snap: dict[str, tuple[torch.Tensor, torch.Tensor]] | None = init_snap
     step_idx = 0
 
     def _run_fit() -> None:
-        nonlocal first_loss, last_loss, step_idx
+        nonlocal first_loss, last_loss, best_epoch_kl, best_snap, step_idx
         bucket_order = list(range(len(packed_buckets)))
         for _ in range(epochs):
             rng.shuffle(bucket_order)
+            epoch_loss_sum = 0.0
             for bi_grp in bucket_order:
                 opt.zero_grad(set_to_none=True)
                 bloss = 0.0
@@ -438,12 +601,34 @@ def fit_rank_adapter_kl(
                 opt.step()
                 sched.step()
                 step_idx += 1
+                epoch_loss_sum += bloss
                 if first_loss is None:
                     first_loss = bloss
                 last_loss = bloss
 
+            if restore_best_epoch:
+                ep_kl = epoch_loss_sum / max(1, len(bucket_order))
+                if best_epoch_kl is None or ep_kl < best_epoch_kl:
+                    best_epoch_kl = ep_kl
+                    best_snap = _snapshot_adapters()
+
+        if restore_best_epoch and best_snap is not None:
+            # Verify exact full-buffer KL across final, best-epoch, and initial weights
+            final_snap = _snapshot_adapters()
+            final_full = _eval_full_kl()
+            _restore_adapters(best_snap)
+            best_full = _eval_full_kl()
+            best_val = best_full
+            if final_full < best_val:
+                _restore_adapters(final_snap)
+                best_val = final_full
+            if kl_init is not None and init_snap is not None and kl_init < best_val:
+                _restore_adapters(init_snap)
+                best_val = kl_init
+            last_loss = best_val
+
     if tracker is not None:
-        with tracker.stage("adapter_fit"):
+        with tracker.stage(stage_name):
             _run_fit()
     else:
         _run_fit()
@@ -455,6 +640,8 @@ def fit_rank_adapter_kl(
     return {
         "n_seqs": len(seqs),
         "steps": step_idx,
+        "lr_used": round(eff_lr, 7),
+        "kl_init": round(kl_init, 6) if kl_init is not None else None,
         "first_kl": round(first_loss or 0.0, 6),
         "last_kl": round(last_loss or 0.0, 6),
         "n_trainable_params": int(sum(p.numel() for p in trainable)),
