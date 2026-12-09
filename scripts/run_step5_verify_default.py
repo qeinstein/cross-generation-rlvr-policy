@@ -30,6 +30,13 @@ def main() -> None:
     parser.add_argument("--scale", required=True, help="e.g. 0.6B, 1.7B, 4B")
     parser.add_argument("--seeds", type=int, nargs="+", default=[42])
     parser.add_argument("--benchmarks", nargs="+", default=["math500", "math500_hard_p32", "amc23"])
+    parser.add_argument("--domain", default="math", choices=["math", "code"])
+    parser.add_argument("--prompt-mode", default="base", choices=["base", "instruct", "math_4shot"])
+    parser.add_argument("--m1-revision", default=None)
+    parser.add_argument("--m2-revision", default=None)
+    parser.add_argument("--m1-rl-adapter", default=None)
+    parser.add_argument("--out-prefix", default="step5_default")
+    parser.add_argument("--max-model-len", type=int, default=None)
     parser.add_argument("--micro-batch-size", type=int, default=16)
     parser.add_argument("--cache-batch-size", type=int, default=24)
     parser.add_argument("--grad-checkpointing", action="store_true")
@@ -50,7 +57,7 @@ def main() -> None:
 
     # Stage 1: Compile ForkCompile-Default for every missing seed
     for seed in args.seeds:
-        out_path = out_dir / f"step5_default_{args.scale.lower()}_s{seed}.json"
+        out_path = out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{seed}.json"
         if out_path.exists():
             rep = json.loads(out_path.read_text(encoding="utf-8"))
         else:
@@ -58,9 +65,14 @@ def main() -> None:
                 "meta": {
                     "scale": args.scale,
                     "seed": seed,
+                    "domain": args.domain,
+                    "prompt_mode": args.prompt_mode,
                     "m1_base": args.m1_base,
                     "m1_rl": args.m1_rl,
                     "m2_base": args.m2_base,
+                    "m1_revision": args.m1_revision,
+                    "m2_revision": args.m2_revision,
+                    "m1_rl_adapter": args.m1_rl_adapter,
                     "config": DEFAULT_CONFIG.to_dict(),
                 },
             }
@@ -86,6 +98,11 @@ def main() -> None:
                 scale=args.scale,
                 seed=seed,
                 config=DEFAULT_CONFIG,
+                domain=args.domain,
+                m1_revision=args.m1_revision,
+                m2_revision=args.m2_revision,
+                m1_rl_adapter_path=args.m1_rl_adapter,
+                prompt_mode=args.prompt_mode,
                 cache_r1_path=cache_r1,
                 cache_r2_path=cache_r2,
                 micro_batch_size=args.micro_batch_size,
@@ -118,7 +135,7 @@ def main() -> None:
     else:
         for s in args.seeds:
             reports[s]["base_eval"] = any_base
-            atomic_write_json(out_dir / f"step5_default_{args.scale.lower()}_s{s}.json", reports[s])
+            atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
 
     seed_by_vname: dict[str, int] = {}
     for s in args.seeds:
@@ -135,17 +152,20 @@ def main() -> None:
         if vname == "__base__":
             for s in args.seeds:
                 reports[s]["base_eval"] = v_bench
-                atomic_write_json(out_dir / f"step5_default_{args.scale.lower()}_s{s}.json", reports[s])
+                atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
         else:
             s = seed_by_vname[vname]
             reports[s]["eval"] = v_bench
-            atomic_write_json(out_dir / f"step5_default_{args.scale.lower()}_s{s}.json", reports[s])
+            atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
 
     evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
+        revision=args.m2_revision,
         variants=pending_variants,
         suites=args.benchmarks,
+        prompt_mode=args.prompt_mode,
         seed=args.seeds[0],
+        max_model_len=args.max_model_len,
         max_lora_rank=max(8, DEFAULT_CONFIG.rank),
         max_loras=max(1, min(8, len(seed_by_vname))),
         gpu_memory_utilization=args.gpu_mem_util,

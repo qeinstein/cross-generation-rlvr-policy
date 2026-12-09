@@ -573,11 +573,14 @@ def evaluate_variants_single_vllm_session(
     base_model: str,
     variants: Sequence[tuple[str, Sequence[AdapterSpec]]],
     suites: Sequence[str],
+    revision: str | None = None,
     prompt_mode: str = "base",
     seed: int = 42,
     tensor_parallel_size: int = 1,
     gpu_memory_utilization: float = 0.92,
     max_model_len: int | None = None,
+    max_num_seqs: int | None = None,
+    max_num_batched_tokens: int | None = None,
     max_lora_rank: int = 32,
     max_loras: int = 8,
     kv_cache_dtype: str = "auto",
@@ -603,6 +606,9 @@ def evaluate_variants_single_vllm_session(
     import tempfile
 
     eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override)
+    is_14b = any(tok in base_model.lower() for tok in ("14b", "32b", "70b"))
+    eff_max_seqs = max_num_seqs if max_num_seqs is not None else (64 if is_14b else 1024)
+    eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else (4096 if is_14b else 32768)
     has_adapters = any(len(v[1]) > 0 for v in variants)
 
     use_merged = bool(prefer_merged)
@@ -618,10 +624,13 @@ def evaluate_variants_single_vllm_session(
         try:
             evaluator = VLLMEvaluator(
                 base_model,
+                revision=revision,
                 seed=seed,
                 tensor_parallel_size=tensor_parallel_size,
                 gpu_memory_utilization=gpu_memory_utilization,
                 max_model_len=eff_max_len,
+                max_num_seqs=eff_max_seqs,
+                max_num_batched_tokens=eff_max_batched,
                 enable_lora=has_adapters,
                 max_lora_rank=max_lora_rank,
                 max_loras=max_loras,
@@ -745,14 +754,17 @@ def evaluate_variants_single_vllm_session(
         vname = item[0]
         ad_specs = item[1]
         v_seed = item[2] if len(item) >= 3 else seed
-        ctx = MergedModelContext(base_model, ad_specs)
+        ctx = MergedModelContext(base_model, ad_specs, revision=revision)
         with ctx as resolved_path:
             ev = VLLMEvaluator(
                 resolved_path,
+                revision=None if ad_specs else revision,
                 seed=v_seed,
                 tensor_parallel_size=tensor_parallel_size,
                 gpu_memory_utilization=gpu_memory_utilization,
                 max_model_len=eff_max_len,
+                max_num_seqs=eff_max_seqs,
+                max_num_batched_tokens=eff_max_batched,
             )
             try:
                 specs = [

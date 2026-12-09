@@ -34,6 +34,8 @@ from .offline_compiler import (
     cache_teacher_at_topidx_batched,
     fit_rank_adapter_kl,
     generate_unlabeled_prefixes_vllm,
+    load_text_causal_lm,
+    load_unlabeled_code_calibration_prompts,
     load_unlabeled_math_calibration_prompts,
 )
 from .rank_adapter import RankKLinear, attach_rank_adapters, save_rank_adapters
@@ -251,6 +253,10 @@ def compile_fork_default(
     scale: str = "",
     seed: int = 42,
     config: ForkCompileDefaultConfig = DEFAULT_CONFIG,
+    domain: str = "math",
+    m1_revision: str | None = None,
+    m2_revision: str | None = None,
+    m1_rl_adapter_path: str | Path | None = None,
     prompts_r1: Sequence[str] | None = None,
     prompts_r2: Sequence[str] | None = None,
     prompt_mode: str = "base",
@@ -263,7 +269,7 @@ def compile_fork_default(
     ledger_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """End-to-end zero-tuning ForkCompile-Default compiler with full ComputeTracker logging."""
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
 
     tracker = ComputeTracker(
         run_id=f"fork_default_{scale.lower() or 'run'}_s{seed}",
@@ -271,15 +277,33 @@ def compile_fork_default(
         method="fork_compile_default",
     )
 
-    tok_m1 = AutoTokenizer.from_pretrained(m1_base, trust_remote_code=True)
-    tok_m2 = AutoTokenizer.from_pretrained(m2_base, trust_remote_code=True)
+    tok_m1_kw: dict[str, Any] = {"trust_remote_code": True}
+    if m1_revision is not None:
+        tok_m1_kw["revision"] = m1_revision
+    tok_m2_kw: dict[str, Any] = {"trust_remote_code": True}
+    if m2_revision is not None:
+        tok_m2_kw["revision"] = m2_revision
+    tok_m1 = AutoTokenizer.from_pretrained(m1_base, **tok_m1_kw)
+    tok_m2 = AutoTokenizer.from_pretrained(m2_base, **tok_m2_kw)
     if tok_m2.pad_token_id is None:
         tok_m2.pad_token_id = tok_m2.eos_token_id
     shared_vocab = min(len(tok_m1), len(tok_m2))
 
+    is_14b_m2 = any(x in m2_base.lower() for x in ("14b", "32b", "70b"))
+    is_14b_m1 = any(x in m1_base.lower() for x in ("14b", "32b", "70b"))
+    vllm_max_num_seqs = 64 if is_14b_m2 else 512
+    eff_cache_bs_m2 = min(cache_batch_size, 4) if is_14b_m2 else cache_batch_size
+    eff_cache_bs_m1 = min(cache_batch_size, 4) if is_14b_m1 else min(16, cache_batch_size)
+    eff_softmax_chunk = 512 if (is_14b_m2 or is_14b_m1) else 2048
+
     # Load or build calibration prompt pool (R1 = first 256, R2 = next 256, strictly disjoint)
     if prompts_r1 is None or prompts_r2 is None:
-        all_prompts = load_unlabeled_math_calibration_prompts(
+        loader_fn = (
+            load_unlabeled_code_calibration_prompts
+            if domain.lower() == "code"
+            else load_unlabeled_math_calibration_prompts
+        )
+        all_prompts = loader_fn(
             config.n_prefixes_r1 + config.n_prefixes_r2,
             seed=seed,
             prompt_mode=prompt_mode,
@@ -314,20 +338,23 @@ def compile_fork_default(
             seqs_r1 = generate_unlabeled_prefixes_vllm(
                 m2_base,
                 prompts_r1,
+                revision=m2_revision,
                 seed=seed,
                 max_new_tokens=config.max_new_tokens,
+                max_num_seqs=vllm_max_num_seqs,
             )
         with tracker.stage("logit_cache"):
-            m2_mdl = AutoModelForCausalLM.from_pretrained(
-                m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-            ).to(device)
+            m2_mdl = load_text_causal_lm(
+                m2_base, revision=m2_revision, device=device, dtype=torch.bfloat16, attn_implementation="sdpa"
+            )
             cache_m2_topk_batched(
                 m2_mdl,
                 seqs_r1,
                 shared_vocab=shared_vocab,
                 top_k=config.top_k,
                 pad_token_id=tok_m2.pad_token_id,
-                batch_size=cache_batch_size,
+                batch_size=eff_cache_bs_m2,
+                softmax_chunk=eff_softmax_chunk,
                 device=device,
             )
             m2_cpu = m2_mdl.to("cpu")
@@ -342,7 +369,9 @@ def compile_fork_default(
                 shared_vocab=shared_vocab,
                 eos_token_id=tok_m2.eos_token_id,
                 pad_token_id=tok_m2.pad_token_id,
-                batch_size=min(16, cache_batch_size),
+                revision=m1_revision,
+                batch_size=eff_cache_bs_m1,
+                softmax_chunk=eff_softmax_chunk,
                 device=device,
             )
             cache_teacher_at_topidx_batched(
@@ -352,7 +381,10 @@ def compile_fork_default(
                 shared_vocab=shared_vocab,
                 eos_token_id=tok_m2.eos_token_id,
                 pad_token_id=tok_m2.pad_token_id,
-                batch_size=min(16, cache_batch_size),
+                revision=m1_revision if m1_rl_adapter_path is not None else None,
+                adapter_path=m1_rl_adapter_path,
+                batch_size=eff_cache_bs_m1,
+                softmax_chunk=eff_softmax_chunk,
                 device=device,
             )
         if r1_cached_file is not None:
@@ -378,9 +410,9 @@ def compile_fork_default(
         student = m2_cpu.to(device)
         m2_cpu = None
     else:
-        student = AutoModelForCausalLM.from_pretrained(
-            m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-        ).to(device)
+        student = load_text_causal_lm(
+            m2_base, revision=m2_revision, device=device, dtype=torch.bfloat16, attn_implementation="sdpa"
+        )
     for p in student.parameters():
         p.requires_grad = False
     adapters = attach_rank_adapters(student, rank=config.rank)
@@ -453,10 +485,12 @@ def compile_fork_default(
                     seqs_r2 = generate_unlabeled_prefixes_vllm(
                         m2_base,
                         prompts_r2,
+                        revision=m2_revision,
                         seed=seed + 1000,
                         max_new_tokens=config.max_new_tokens,
                         lora_path=r1_peft_dir,
                         max_lora_rank=max(8, config.rank),
+                        max_num_seqs=vllm_max_num_seqs,
                     )
                 # Bring student back to GPU to cache frozen M2_base (scale=0.0) on P_2 and pi_1 (scale=1.0) on B_2
                 student.to(device)
@@ -469,7 +503,8 @@ def compile_fork_default(
                         shared_vocab=shared_vocab,
                         top_k=config.top_k,
                         pad_token_id=tok_m2.pad_token_id,
-                        batch_size=cache_batch_size,
+                        batch_size=eff_cache_bs_m2,
+                        softmax_chunk=eff_softmax_chunk,
                         device=device,
                     )
                     for ad in adapters.values():
@@ -482,7 +517,8 @@ def compile_fork_default(
                         ent_key="ent_pi1",
                         shared_vocab=shared_vocab,
                         pad_token_id=tok_m2.pad_token_id,
-                        batch_size=cache_batch_size,
+                        batch_size=eff_cache_bs_m2,
+                        softmax_chunk=eff_softmax_chunk,
                         device=device,
                     )
                     student.to("cpu")
@@ -496,7 +532,9 @@ def compile_fork_default(
                         shared_vocab=shared_vocab,
                         eos_token_id=tok_m2.eos_token_id,
                         pad_token_id=tok_m2.pad_token_id,
-                        batch_size=min(16, cache_batch_size),
+                        revision=m1_revision,
+                        batch_size=eff_cache_bs_m1,
+                        softmax_chunk=eff_softmax_chunk,
                         device=device,
                     )
                     cache_teacher_at_topidx_batched(
@@ -506,7 +544,10 @@ def compile_fork_default(
                         shared_vocab=shared_vocab,
                         eos_token_id=tok_m2.eos_token_id,
                         pad_token_id=tok_m2.pad_token_id,
-                        batch_size=min(16, cache_batch_size),
+                        revision=m1_revision if m1_rl_adapter_path is not None else None,
+                        adapter_path=m1_rl_adapter_path,
+                        batch_size=eff_cache_bs_m1,
+                        softmax_chunk=eff_softmax_chunk,
                         device=device,
                     )
                 if r2_cached_file is not None:

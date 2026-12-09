@@ -22,7 +22,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.eval_harness.accounting import ComputeTracker
-from src.eval_harness.benchmarks import format_math_prompt
+from src.eval_harness.benchmarks import format_math_prompt, format_mbpp_prompt
+from src.eval_harness.model_loader import AdapterSpec, merge_rank_adapters_into_model
 from .rank_adapter import RankKLinear, save_rank_adapters
 
 
@@ -51,6 +52,62 @@ def load_unlabeled_math_calibration_prompts(
         if lvl < 2:
             continue
         prompts.append(format_math_prompt(row["problem"], prompt_mode=prompt_mode, tokenizer=tokenizer))
+
+    rng = random.Random(seed)
+    rng.shuffle(prompts)
+    return prompts[:n_prompts]
+
+
+def load_unlabeled_code_calibration_prompts(
+    n_prompts: int = 256,
+    *,
+    seed: int = 42,
+    prompt_mode: str = "base",
+    tokenizer=None,
+) -> list[str]:
+    """Load leak-free unlabeled Python coding calibration prompts (disjoint from HE+/MBPP+ test)."""
+    from datasets import load_dataset
+
+    test_texts: set[str] = set()
+    try:
+        mbpp_test = load_dataset("evalplus/mbppplus", split="test")
+        for r in mbpp_test:
+            test_texts.add(re.sub(r"\s+", " ", str(r.get("prompt", "")).strip().lower()))
+    except Exception:
+        pass
+
+    prompts: list[str] = []
+    # 1. MBPP train + validation splits (strictly disjoint from MBPP+ test)
+    for sp in ("train", "validation"):
+        try:
+            ds = load_dataset("google-research-datasets/mbpp", "full", split=sp)
+            for row in ds:
+                txt = str(row.get("text", "")).strip()
+                if not txt or re.sub(r"\s+", " ", txt.lower()) in test_texts:
+                    continue
+                tlist = row.get("test_list") or []
+                first_t = str(tlist[0]) if tlist else ""
+                prompts.append(format_mbpp_prompt(txt, first_t, prompt_mode=prompt_mode, tokenizer=tokenizer))
+        except Exception:
+            pass
+
+    # 2. Supplement with iamtarun/python_code_instructions_18k_alpaca if more prompts are needed (e.g. 512 for 2R)
+    if len(prompts) < n_prompts:
+        try:
+            ds2 = load_dataset("iamtarun/python_code_instructions_18k_alpaca", split="train")
+            for row in ds2:
+                inst = str(row.get("instruction", "")).strip()
+                if not inst or len(inst) > 600:
+                    continue
+                if re.sub(r"\s+", " ", inst.lower()) in test_texts:
+                    continue
+                inp_txt = str(row.get("input", "")).strip()
+                full_task = f"{inst}\nInput: {inp_txt}" if inp_txt else inst
+                prompts.append(format_mbpp_prompt(full_task, "write a clean, self-contained Python function", prompt_mode=prompt_mode, tokenizer=tokenizer))
+                if len(prompts) >= max(n_prompts * 2, 1024):
+                    break
+        except Exception:
+            pass
 
     rng = random.Random(seed)
     rng.shuffle(prompts)
@@ -356,19 +413,22 @@ def cache_teacher_at_topidx_batched(
     shared_vocab: int,
     eos_token_id: int,
     pad_token_id: int = 0,
+    revision: str | None = None,
+    adapter_path: str | Path | None = None,
     batch_size: int = 16,
     softmax_chunk: int = 2048,
     device: str = "cuda",
 ) -> None:
-    """Load ONE teacher in bf16, gather top-K log-probs via response-only batched prefill, then free VRAM."""
-    from transformers import AutoModelForCausalLM
-
-    mdl = AutoModelForCausalLM.from_pretrained(
+    """Load ONE teacher in bf16 (with optional revision/adapter merge), gather top-K log-probs, then free VRAM."""
+    mdl = load_text_causal_lm(
         model_id,
-        torch_dtype=torch.bfloat16,
+        revision=revision,
+        device=device,
+        dtype=torch.bfloat16,
         attn_implementation="sdpa",
-        trust_remote_code=True,
-    ).to(device)
+    )
+    if adapter_path is not None:
+        merge_rank_adapters_into_model(mdl, [AdapterSpec(path=str(adapter_path), scale=1.0)])
     mdl.eval()
 
     order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]))

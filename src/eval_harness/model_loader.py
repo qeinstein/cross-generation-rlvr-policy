@@ -162,10 +162,12 @@ class MergedModelContext:
         base_model: str,
         adapters: Sequence[AdapterSpec] = (),
         *,
+        revision: str | None = None,
         keep_merged_dir: str | None = None,
     ):
         self.base_model = base_model
         self.adapters = list(adapters)
+        self.revision = revision
         self.keep_merged_dir = keep_merged_dir
         self._tmp_dir: str | None = None
         self.merge_sec: float = 0.0
@@ -191,6 +193,8 @@ class MergedModelContext:
             low_cpu_mem_usage=True,
             trust_remote_code=True,
         )
+        if self.revision is not None:
+            load_kwargs["revision"] = self.revision
         try:
             model = AutoModelForCausalLM.from_pretrained(self.base_model, **load_kwargs)
         except (ValueError, KeyError):
@@ -207,7 +211,10 @@ class MergedModelContext:
         del model
         gc.collect()
 
-        tok = AutoTokenizer.from_pretrained(self.base_model, trust_remote_code=True)
+        tok_kw = {"trust_remote_code": True}
+        if self.revision is not None:
+            tok_kw["revision"] = self.revision
+        tok = AutoTokenizer.from_pretrained(self.base_model, **tok_kw)
         tok.save_pretrained(out_dir)
 
         self.merge_sec = round(time.perf_counter() - t0, 2)
