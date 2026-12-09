@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Matched-Data Offline Rank-1 Baselines Runner: Rank-1 LoRA SFT & Rank-1 Offline DPO (Step 15).
+
+Trains strong, zero-verifier Rank-1 LoRA SFT and Rank-1 Offline DPO baselines on the EXACT same
+256 unlabeled calibration prompts and EXACT same Rank-1 LoRA parameterization as ForkCompile-Default,
+then evaluates all variants in a single hot-swap multi-LoRA vLLM session.
+
+Usage:
+  python3 scripts/run_offline_baselines.py \
+      --m1-rl hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo \
+      --m2-base Qwen/Qwen3-1.7B-Base \
+      --scale 1.7B --seed 42 \
+      --suites math500 amc23 \
+      --output results/evals/step15_offline_baselines_1.7b_s42.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+import torch
+from transformers import AutoTokenizer
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.compiler.offline_baselines import fit_rank1_offline_dpo, fit_rank1_offline_sft
+from src.compiler.offline_compiler import (
+    generate_unlabeled_prefixes_vllm,
+    load_text_causal_lm,
+    load_unlabeled_math_calibration_prompts,
+)
+from src.compiler.rank_adapter import attach_rank_adapters
+from src.eval_harness.accounting import ComputeTracker
+from src.eval_harness.model_loader import AdapterSpec
+from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
+
+
+def _cleanup_gpu() -> None:
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def _is_large_model(model_id: str) -> bool:
+    low = model_id.lower()
+    return any(tok in low for tok in ("14b", "32b", "70b"))
+
+
+def _is_mid_or_large_model(model_id: str) -> bool:
+    low = model_id.lower()
+    return any(tok in low for tok in ("7b", "8b", "9b", "14b", "32b", "70b"))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run matched-data Rank-1 LoRA SFT & Offline DPO baselines.")
+    parser.add_argument("--m1-rl", required=True, help="Donor RLVR model (e.g. hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo)")
+    parser.add_argument("--m2-base", required=True, help="Target student base model (e.g. Qwen/Qwen3-1.7B-Base)")
+    parser.add_argument("--scale", required=True, help="Scale label for ledger (e.g. 0.6B, 1.7B, 4B, 8B)")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--n-prefixes", type=int, default=256)
+    parser.add_argument("--max-new-tokens", type=int, default=640)
+    parser.add_argument("--prompt-mode", default="base", choices=["base", "instruct", "math_4shot"])
+    parser.add_argument("--epochs", type=int, default=6)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--micro-batch-size", type=int, default=4)
+    parser.add_argument("--sft-lr", type=float, default=3e-4)
+    parser.add_argument("--dpo-lr", type=float, default=1e-4)
+    parser.add_argument("--dpo-beta", type=float, default=0.1)
+    parser.add_argument("--grad-checkpointing", action="store_true")
+    parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
+    parser.add_argument("--adapter-dir", default="results/adapters/offline_baselines")
+    parser.add_argument("--cache-dir", default="results/evals/offline_baselines_cache")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
+    parser.add_argument("--device", default="cuda")
+    args = parser.parse_args()
+
+    os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
+    adapter_dir = Path(args.adapter_dir)
+    adapter_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = Path(args.cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    tok_m2 = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
+    if tok_m2.pad_token_id is None:
+        tok_m2.pad_token_id = tok_m2.eos_token_id
+    pad_id = int(tok_m2.pad_token_id)
+
+    prompts = load_unlabeled_math_calibration_prompts(
+        n_prompts=args.n_prefixes,
+        seed=args.seed,
+        prompt_mode=args.prompt_mode,
+        tokenizer=tok_m2,
+    )
+
+    tag = f"{args.scale.lower().replace('.', '')}_s{args.seed}"
+    chosen_cache = cache_dir / f"chosen_m1rl_{tag}.pt"
+    rejected_cache = cache_dir / f"rejected_m2base_{tag}.pt"
+
+    tracker_sft = ComputeTracker(
+        run_id=f"rank1_offline_sft_{tag}",
+        method="rank1_offline_sft",
+        scale=args.scale,
+    )
+    tracker_dpo = ComputeTracker(
+        run_id=f"rank1_offline_dpo_{tag}",
+        method="rank1_offline_dpo",
+        scale=args.scale,
+    )
+
+    # 1. Generate (or load cached) chosen rollouts y_w ~ M1_RL on the exact 256 calibration prompts
+    if chosen_cache.exists():
+        chosen_seqs = torch.load(chosen_cache, map_location="cpu", weights_only=False)
+    else:
+        with tracker_sft.stage("prefix_gen"):
+            chosen_seqs = generate_unlabeled_prefixes_vllm(
+                args.m1_rl,
+                prompts,
+                seed=args.seed,
+                max_new_tokens=args.max_new_tokens,
+                temperature=1.0,
+                top_p=0.95,
+                max_num_seqs=64 if _is_large_model(args.m1_rl) else 512,
+            )
+        torch.save(chosen_seqs, chosen_cache)
+        _cleanup_gpu()
+
+    # Retokenize chosen text with student tokenizer if vocabs differ, indexing by exact prompt_idx!
+    tok_m1 = AutoTokenizer.from_pretrained(args.m1_rl, trust_remote_code=True)
+    if tok_m1.get_vocab() != tok_m2.get_vocab():
+        retok_chosen: list[dict[str, Any]] = []
+        for idx_fallback, seq in enumerate(chosen_seqs):
+            pidx = int(seq.get("prompt_idx", idx_fallback))
+            prompt_str = prompts[pidx]
+            gen_ids = seq["ids"][int(seq["p_len"]) :].tolist()
+            gen_text = tok_m1.decode(gen_ids, skip_special_tokens=True)
+            p_ids = tok_m2.encode(prompt_str, add_special_tokens=True)
+            g_ids = tok_m2.encode(gen_text, add_special_tokens=False) or [tok_m2.eos_token_id]
+            retok_chosen.append(
+                {
+                    "prompt_idx": pidx,
+                    "ids": torch.tensor(p_ids + g_ids, dtype=torch.long),
+                    "p_len": len(p_ids),
+                    "g_len": len(g_ids),
+                }
+            )
+        chosen_seqs = retok_chosen
+
+    # 2. Generate (or load cached) rejected rollouts y_l ~ M2_base on the exact same 256 prompts
+    if rejected_cache.exists():
+        rejected_seqs = torch.load(rejected_cache, map_location="cpu", weights_only=False)
+    else:
+        with tracker_dpo.stage("prefix_gen"):
+            rejected_seqs = generate_unlabeled_prefixes_vllm(
+                args.m2_base,
+                prompts,
+                seed=args.seed,
+                max_new_tokens=args.max_new_tokens,
+                temperature=1.0,
+                top_p=0.95,
+                max_num_seqs=64 if _is_large_model(args.m2_base) else 512,
+            )
+        torch.save(rejected_seqs, rejected_cache)
+        _cleanup_gpu()
+
+    # Align chosen & rejected pairs strictly by prompt_idx (handles any <8-token skipped rollouts!)
+    chosen_by_pidx = {int(s.get("prompt_idx", i)): s for i, s in enumerate(chosen_seqs)}
+    rejected_by_pidx = {int(s.get("prompt_idx", i)): s for i, s in enumerate(rejected_seqs)}
+    common_pidxs = sorted(set(chosen_by_pidx.keys()) & set(rejected_by_pidx.keys()))
+    if not common_pidxs:
+        raise ValueError("No overlapping prompt_idx between chosen and rejected rollouts for DPO.")
+    dpo_chosen = [chosen_by_pidx[i] for i in common_pidxs]
+    dpo_rejected = [rejected_by_pidx[i] for i in common_pidxs]
+    print(f"[Step 15] Aligned {len(common_pidxs)} DPO (chosen, rejected) pairs by exact prompt_idx.", flush=True)
+
+    # 3. Fit Rank-1 LoRA SFT and Rank-1 Offline DPO in ONE student model load (all base params frozen!)
+    sft_pt = adapter_dir / f"rank1_sft_{tag}.pt"
+    dpo_pt = adapter_dir / f"rank1_dpo_{tag}.pt"
+    use_grad_ckpt = bool(args.grad_checkpointing or _is_mid_or_large_model(args.m2_base))
+
+    student = load_text_causal_lm(args.m2_base, device=args.device, dtype=torch.bfloat16)
+    for p in student.parameters():
+        p.requires_grad = False
+    adapters = attach_rank_adapters(student, rank=1)
+
+    sft_summary = fit_rank1_offline_sft(
+        student,
+        adapters,
+        chosen_seqs,
+        pad_token_id=pad_id,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        micro_batch_size=args.micro_batch_size,
+        lr=args.sft_lr,
+        grad_checkpointing=use_grad_ckpt,
+        seed=args.seed,
+        device=args.device,
+        save_path=sft_pt,
+        tracker=tracker_sft,
+    )
+    print(f"[Step 15] Rank-1 SFT fit done: {sft_summary}", flush=True)
+
+    dpo_summary = fit_rank1_offline_dpo(
+        student,
+        adapters,
+        dpo_chosen,
+        dpo_rejected,
+        pad_token_id=pad_id,
+        beta=args.dpo_beta,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        micro_batch_size=max(1, args.micro_batch_size // 2),
+        lr=args.dpo_lr,
+        grad_checkpointing=use_grad_ckpt,
+        seed=args.seed,
+        device=args.device,
+        save_path=dpo_pt,
+        tracker=tracker_dpo,
+    )
+    print(f"[Step 15] Rank-1 DPO fit done: {dpo_summary}", flush=True)
+
+    del student, adapters
+    _cleanup_gpu()
+
+    # 4. Evaluate both Rank-1 baselines in ONE single-session multi-LoRA vLLM call
+    variants = [
+        ("rank1_offline_sft", [AdapterSpec(path=str(sft_pt), scale=1.0)]),
+        ("rank1_offline_dpo", [AdapterSpec(path=str(dpo_pt), scale=1.0)]),
+    ]
+    eval_res = evaluate_variants_single_vllm_session(
+        base_model=args.m2_base,
+        variants=variants,
+        suites=args.suites,
+        prompt_mode=args.prompt_mode,
+        seed=args.seed,
+        max_lora_rank=8,
+        max_loras=2,
+    )
+
+    payload: dict[str, Any] = {
+        "m1_rl": args.m1_rl,
+        "m2_base": args.m2_base,
+        "scale": args.scale,
+        "seed": args.seed,
+        "n_prefixes": args.n_prefixes,
+        "n_dpo_pairs_aligned": len(common_pidxs),
+        "prompt_mode": args.prompt_mode,
+        "train": {
+            "rank1_offline_sft": sft_summary,
+            "rank1_offline_dpo": dpo_summary,
+        },
+        "compute": {
+            "rank1_offline_sft": tracker_sft.summary(),
+            "rank1_offline_dpo": tracker_dpo.summary(),
+        },
+        "variants": eval_res,
+    }
+    atomic_write_json(args.output, payload)
+    tracker_sft.append_ledger(args.ledger)
+    tracker_dpo.append_ledger(args.ledger)
+    print(f"[Step 15] Saved matched-data offline Rank-1 baselines -> {args.output}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

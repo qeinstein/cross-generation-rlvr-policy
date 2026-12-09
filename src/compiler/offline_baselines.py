@@ -1,0 +1,340 @@
+"""Matched-Data Offline Rank-1 Baselines: Rank-1 LoRA SFT & Rank-1 Offline DPO (Step 15).
+
+Implements strong, properly tuned, zero-verifier offline baselines trained on the EXACT same
+256 unlabeled calibration prompts and EXACT same Rank-1 adapter parameterization (r=1, alpha=1.0,
+7 attention/MLP projections) as ForkCompile-Default:
+  1. Rank-1 LoRA SFT: supervised cross-entropy on donor M1_RL rollouts y_w ~ M1_RL(.|x).
+  2. Rank-1 Offline DPO (Rafailov et al., 2023): preference optimization on paired
+     (y_w ~ M1_RL, y_l ~ M2_base) with precomputed zero-copy reference log-probs (adapter scale=0).
+
+Speed & correctness optimizations:
+  - Response-only lm_head projection via `_forward_selected_logits` (zero wasted prompt/pad FLOPs).
+  - Precomputed reference log-probs for DPO -> zero reference model VRAM and 2x faster epochs.
+  - Length-sorted micro-batching + exact token/pair averaging + cosine LR with 10% linear warmup.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import time
+from pathlib import Path
+from typing import Any, Sequence
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from src.eval_harness.accounting import ComputeTracker
+from .offline_compiler import _build_response_gather_indices, _forward_selected_logits
+from .rank_adapter import RankKLinear, save_rank_adapters
+
+
+def _make_warmup_cosine_lambda(total_steps: int, warmup_steps: int, lr: float, eta_min: float):
+    min_ratio = eta_min / max(lr, 1e-12)
+
+    def lr_lambda(step: int) -> float:
+        if warmup_steps > 0 and step < warmup_steps:
+            return float(step + 1) / float(warmup_steps)
+        progress = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
+        progress = min(max(progress, 0.0), 1.0)
+        return min_ratio + 0.5 * (1.0 - min_ratio) * (1.0 + math.cos(math.pi * progress))
+
+    return lr_lambda
+
+
+def _batch_sequence_logps(
+    model: nn.Module,
+    seqs: Sequence[dict[str, Any]],
+    *,
+    pad_token_id: int,
+    device: str,
+    return_mean_per_token: bool = False,
+) -> tuple[torch.Tensor, list[int]]:
+    """Compute exact per-sequence summed (or mean) response log-probs using response-only lm_head."""
+    max_len = max(int(s["ids"].shape[0]) if isinstance(s["ids"], torch.Tensor) else len(s["ids"]) for s in seqs)
+    inp_cpu = torch.full((len(seqs), max_len), pad_token_id, dtype=torch.long)
+    msk_cpu = torch.zeros((len(seqs), max_len), dtype=torch.long)
+    for bi, s in enumerate(seqs):
+        ids = s["ids"]
+        t = ids.cpu().to(torch.long) if isinstance(ids, torch.Tensor) else torch.tensor(ids, dtype=torch.long)
+        l = int(t.shape[0])
+        inp_cpu[bi, :l] = t
+        msk_cpu[bi, :l] = 1
+
+    inp = inp_cpu.to(device, non_blocking=True)
+    msk = msk_cpu.to(device, non_blocking=True)
+    b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, list(range(len(seqs))), device)
+    t_ids = inp[b_idx, p_idx + 1]
+    logits = _forward_selected_logits(model, inp, msk, b_idx, p_idx).float()
+    tok_lp = logits.gather(-1, t_ids.unsqueeze(-1)).squeeze(-1) - torch.logsumexp(logits, dim=-1)
+
+    seq_lps: list[torch.Tensor] = []
+    off = 0
+    for gl in g_lens:
+        seg = tok_lp[off : off + gl]
+        seq_lps.append(seg.mean() if return_mean_per_token else seg.sum())
+        off += gl
+    return torch.stack(seq_lps, dim=0), g_lens
+
+
+def fit_rank1_offline_sft(
+    student: nn.Module,
+    adapters: dict[str, RankKLinear],
+    teacher_seqs: Sequence[dict[str, Any]],
+    *,
+    pad_token_id: int = 0,
+    epochs: int = 6,
+    batch_size: int = 16,
+    micro_batch_size: int = 4,
+    lr: float = 3e-4,
+    eta_min: float = 1e-5,
+    warmup_frac: float = 0.10,
+    grad_clip: float = 1.0,
+    grad_checkpointing: bool = False,
+    seed: int = 42,
+    device: str = "cuda",
+    save_path: str | Path | None = None,
+    tracker: ComputeTracker | None = None,
+) -> dict[str, Any]:
+    """Fit a Rank-1 LoRA adapter via response-only NLL SFT on donor M1_RL rollouts."""
+    torch.manual_seed(seed)
+    rng = random.Random(seed)
+
+    for ad in adapters.values():
+        ad.reset_adapter()
+        ad.scale = 1.0
+
+    params = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
+    opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
+
+    n = len(teacher_seqs)
+    steps_per_epoch = max(1, math.ceil(n / batch_size))
+    total_steps = epochs * steps_per_epoch
+    warmup_steps = max(1, int(total_steps * warmup_frac)) if total_steps > 2 else 0
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, _make_warmup_cosine_lambda(total_steps, warmup_steps, lr, eta_min)
+    )
+
+    if grad_checkpointing:
+        student.enable_input_require_grads()
+        student.gradient_checkpointing_enable()
+    student.train()
+    if hasattr(student, "config"):
+        student.config.use_cache = False
+
+    t0 = time.time()
+    epoch_losses: list[float] = []
+    order = list(range(n))
+
+    for _ep in range(epochs):
+        rng.shuffle(order)
+        ep_loss_sum = 0.0
+        ep_batches = 0
+        for st in range(0, n, batch_size):
+            b_idxs = order[st : st + batch_size]
+            b_idxs.sort(key=lambda i: int(len(teacher_seqs[i]["ids"])), reverse=True)
+            total_toks = max(1, sum(int(teacher_seqs[i]["g_len"]) for i in b_idxs))
+
+            opt.zero_grad(set_to_none=True)
+            step_loss = 0.0
+            for mst in range(0, len(b_idxs), micro_batch_size):
+                mb_seqs = [teacher_seqs[i] for i in b_idxs[mst : mst + micro_batch_size]]
+                seq_sum_lps, g_lens = _batch_sequence_logps(
+                    student, mb_seqs, pad_token_id=pad_token_id, device=device, return_mean_per_token=False
+                )
+                mb_loss = -seq_sum_lps.sum() / float(total_toks)
+                mb_loss.backward()
+                step_loss += float(mb_loss.item())
+                del seq_sum_lps, mb_loss
+
+            torch.nn.utils.clip_grad_norm_(params, grad_clip)
+            opt.step()
+            sched.step()
+            ep_loss_sum += step_loss
+            ep_batches += 1
+        epoch_losses.append(round(ep_loss_sum / max(1, ep_batches), 5))
+
+    fit_sec = round(time.time() - t0, 2)
+    if tracker is not None:
+        tracker.record_stage("adapter_fit", fit_sec)
+
+    student.eval()
+    if hasattr(student, "config"):
+        student.config.use_cache = True
+    if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+        student.gradient_checkpointing_disable()
+
+    summary = {
+        "method": "rank1_offline_sft",
+        "n_seqs": n,
+        "epochs": epochs,
+        "lr": lr,
+        "first_epoch_nll": epoch_losses[0] if epoch_losses else 0.0,
+        "last_epoch_nll": epoch_losses[-1] if epoch_losses else 0.0,
+        "epoch_nlls": epoch_losses,
+        "fit_sec": fit_sec,
+    }
+    if save_path is not None:
+        save_rank_adapters(adapters, save_path)
+    return summary
+
+
+def fit_rank1_offline_dpo(
+    student: nn.Module,
+    adapters: dict[str, RankKLinear],
+    chosen_seqs: Sequence[dict[str, Any]],
+    rejected_seqs: Sequence[dict[str, Any]],
+    *,
+    pad_token_id: int = 0,
+    beta: float = 0.1,
+    epochs: int = 6,
+    batch_size: int = 16,
+    micro_batch_size: int = 2,
+    lr: float = 1e-4,
+    eta_min: float = 1e-5,
+    warmup_frac: float = 0.10,
+    grad_clip: float = 1.0,
+    grad_checkpointing: bool = False,
+    length_normalize: bool = False,
+    seed: int = 42,
+    device: str = "cuda",
+    save_path: str | Path | None = None,
+    tracker: ComputeTracker | None = None,
+) -> dict[str, Any]:
+    """Fit a Rank-1 LoRA adapter via offline DPO on paired (M1_RL chosen, M2_base rejected) rollouts."""
+    if len(chosen_seqs) != len(rejected_seqs):
+        raise ValueError(f"Mismatched DPO pairs: {len(chosen_seqs)} chosen vs {len(rejected_seqs)} rejected")
+    n = len(chosen_seqs)
+    torch.manual_seed(seed)
+    rng = random.Random(seed)
+
+    # 1. Precompute exact zero-copy reference log-probs once (adapter scale = 0.0)
+    t0 = time.time()
+    for ad in adapters.values():
+        ad.reset_adapter()
+        ad.scale = 0.0
+    student.eval()
+    if hasattr(student, "config"):
+        student.config.use_cache = False
+
+    ref_lp_w = torch.empty(n, dtype=torch.float32)
+    ref_lp_l = torch.empty(n, dtype=torch.float32)
+    ref_bs = max(4, micro_batch_size * 2)
+    w_order = sorted(range(n), key=lambda i: int(len(chosen_seqs[i]["ids"])), reverse=True)
+    l_order = sorted(range(n), key=lambda i: int(len(rejected_seqs[i]["ids"])), reverse=True)
+    with torch.inference_mode():
+        for st in range(0, n, ref_bs):
+            sub_w = w_order[st : st + ref_bs]
+            lw, _ = _batch_sequence_logps(
+                student,
+                [chosen_seqs[i] for i in sub_w],
+                pad_token_id=pad_token_id,
+                device=device,
+                return_mean_per_token=length_normalize,
+            )
+            ref_lp_w[sub_w] = lw.cpu()
+        for st in range(0, n, ref_bs):
+            sub_l = l_order[st : st + ref_bs]
+            ll, _ = _batch_sequence_logps(
+                student,
+                [rejected_seqs[i] for i in sub_l],
+                pad_token_id=pad_token_id,
+                device=device,
+                return_mean_per_token=length_normalize,
+            )
+            ref_lp_l[sub_l] = ll.cpu()
+
+    # 2. Train Rank-1 LoRA with exact DPO objective
+    for ad in adapters.values():
+        ad.scale = 1.0
+    params = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
+    opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
+
+    steps_per_epoch = max(1, math.ceil(n / batch_size))
+    total_steps = epochs * steps_per_epoch
+    warmup_steps = max(1, int(total_steps * warmup_frac)) if total_steps > 2 else 0
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, _make_warmup_cosine_lambda(total_steps, warmup_steps, lr, eta_min)
+    )
+
+    if grad_checkpointing:
+        student.enable_input_require_grads()
+        student.gradient_checkpointing_enable()
+    student.train()
+
+    epoch_losses: list[float] = []
+    epoch_margins: list[float] = []
+    order = list(range(n))
+
+    for _ep in range(epochs):
+        rng.shuffle(order)
+        ep_loss_sum = 0.0
+        ep_margin_sum = 0.0
+        ep_batches = 0
+        for st in range(0, n, batch_size):
+            b_idxs = order[st : st + batch_size]
+            b_len = len(b_idxs)
+            opt.zero_grad(set_to_none=True)
+            step_loss = 0.0
+            step_margin = 0.0
+
+            for mst in range(0, b_len, micro_batch_size):
+                sub_idxs = b_idxs[mst : mst + micro_batch_size]
+                mb_w = [chosen_seqs[i] for i in sub_idxs]
+                mb_l = [rejected_seqs[i] for i in sub_idxs]
+
+                pi_w, _ = _batch_sequence_logps(
+                    student, mb_w, pad_token_id=pad_token_id, device=device, return_mean_per_token=length_normalize
+                )
+                pi_l, _ = _batch_sequence_logps(
+                    student, mb_l, pad_token_id=pad_token_id, device=device, return_mean_per_token=length_normalize
+                )
+                rw = ref_lp_w[sub_idxs].to(device)
+                rl = ref_lp_l[sub_idxs].to(device)
+
+                margin = beta * ((pi_w - rw) - (pi_l - rl))
+                mb_loss = (-F.logsigmoid(margin)).sum() / float(b_len)
+                mb_loss.backward()
+
+                step_loss += float(mb_loss.item())
+                step_margin += float(margin.detach().sum().item()) / float(b_len)
+                del pi_w, pi_l, rw, rl, margin, mb_loss
+
+            torch.nn.utils.clip_grad_norm_(params, grad_clip)
+            opt.step()
+            sched.step()
+            ep_loss_sum += step_loss
+            ep_margin_sum += step_margin
+            ep_batches += 1
+
+        epoch_losses.append(round(ep_loss_sum / max(1, ep_batches), 5))
+        epoch_margins.append(round(ep_margin_sum / max(1, ep_batches), 5))
+
+    fit_sec = round(time.time() - t0, 2)
+    if tracker is not None:
+        tracker.record_stage("adapter_fit", fit_sec)
+
+    student.eval()
+    if hasattr(student, "config"):
+        student.config.use_cache = True
+    if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+        student.gradient_checkpointing_disable()
+
+    summary = {
+        "method": "rank1_offline_dpo",
+        "n_pairs": n,
+        "beta": beta,
+        "length_normalize": length_normalize,
+        "epochs": epochs,
+        "lr": lr,
+        "first_epoch_loss": epoch_losses[0] if epoch_losses else 0.0,
+        "last_epoch_loss": epoch_losses[-1] if epoch_losses else 0.0,
+        "last_epoch_margin": epoch_margins[-1] if epoch_margins else 0.0,
+        "epoch_losses": epoch_losses,
+        "epoch_margins": epoch_margins,
+        "fit_sec": fit_sec,
+    }
+    if save_path is not None:
+        save_rank_adapters(adapters, save_path)
+    return summary

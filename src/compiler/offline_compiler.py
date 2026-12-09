@@ -61,6 +61,7 @@ def generate_unlabeled_prefixes_vllm(
     model_path: str,
     prompts: Sequence[str],
     *,
+    revision: str | None = None,
     seed: int = 42,
     per_prompt_seeds: Sequence[int] | None = None,
     max_new_tokens: int = 640,
@@ -70,6 +71,7 @@ def generate_unlabeled_prefixes_vllm(
     gpu_memory_utilization: float = 0.92,
     lora_path: str | Path | None = None,
     max_lora_rank: int = 16,
+    max_num_seqs: int = 512,
 ) -> list[dict[str, Any]]:
     """Fast batched unlabeled prefix generation via vLLM with tight KV-cache sizing."""
     from vllm import LLM, SamplingParams
@@ -79,17 +81,20 @@ def generate_unlabeled_prefixes_vllm(
         "dtype": "bfloat16",
         "gpu_memory_utilization": gpu_memory_utilization,
         "max_model_len": max_new_tokens + 1536,
-        "max_num_seqs": 512,
+        "max_num_seqs": max_num_seqs,
         "enable_prefix_caching": True,
         "enable_chunked_prefill": True,
         "trust_remote_code": True,
         "seed": seed,
     }
+    if revision is not None:
+        llm_kwargs["revision"] = revision
+        llm_kwargs["tokenizer_revision"] = revision
     # Skip unused vision encoder memory when running text-only rollouts on multimodal models (e.g. Qwen3.5-9B-Base)
     try:
         from transformers import AutoConfig
 
-        hf_cfg = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
+        hf_cfg = AutoConfig.from_pretrained(model_path, revision=revision, trust_remote_code=True)
         if getattr(hf_cfg, "vision_config", None) is not None:
             llm_kwargs["language_model_only"] = True
     except Exception:
@@ -188,6 +193,7 @@ def resolve_text_backbone_and_lm_head(model: nn.Module) -> tuple[nn.Module | Non
 def load_text_causal_lm(
     model_id: str,
     *,
+    revision: str | None = None,
     device: str = "cuda",
     dtype: torch.dtype = torch.bfloat16,
     attn_implementation: str = "sdpa",
@@ -205,6 +211,8 @@ def load_text_causal_lm(
         "attn_implementation": attn_implementation,
         "trust_remote_code": True,
     }
+    if revision is not None:
+        kwargs["revision"] = revision
     try:
         mdl = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)
     except (ValueError, KeyError):
@@ -235,7 +243,7 @@ def _forward_selected_logits(
     msk: torch.Tensor,
     b_idx: torch.Tensor,
     p_idx: torch.Tensor,
-    shared_vocab: int,
+    shared_vocab: int | None = None,
 ) -> torch.Tensor:
     """Run backbone once and apply lm_head ONLY on selected (b_idx, p_idx) positions.
 
@@ -251,8 +259,10 @@ def _forward_selected_logits(
         out = model(input_ids=inp, attention_mask=msk)
         logits_all = out.logits if hasattr(out, "logits") else out
         logits = logits_all[b_idx, p_idx]
-    eff_vocab = min(shared_vocab, int(logits.shape[-1]))
-    return logits[:, :eff_vocab]
+    if shared_vocab is not None:
+        eff_vocab = min(shared_vocab, int(logits.shape[-1]))
+        return logits[:, :eff_vocab]
+    return logits
 
 
 def _forward_selected_topk_logits(

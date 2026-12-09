@@ -206,6 +206,7 @@ class VLLMEvaluator:
         self,
         model_path: str,
         *,
+        revision: str | None = None,
         seed: int = 42,
         tensor_parallel_size: int = 1,
         gpu_memory_utilization: float = 0.92,
@@ -233,6 +234,9 @@ class VLLMEvaluator:
             "trust_remote_code": True,
             "seed": seed,
         }
+        if revision is not None:
+            kwargs["revision"] = revision
+            kwargs["tokenizer_revision"] = revision
         if max_model_len is not None:
             kwargs["max_model_len"] = max_model_len
         if enable_lora:
@@ -243,7 +247,7 @@ class VLLMEvaluator:
         try:
             from transformers import AutoConfig
 
-            hf_cfg = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
+            hf_cfg = AutoConfig.from_pretrained(model_path, revision=revision, trust_remote_code=True)
             mtype = str(getattr(hf_cfg, "model_type", "")).lower()
             if getattr(hf_cfg, "vision_config", None) is not None:
                 kwargs["language_model_only"] = True

@@ -51,6 +51,29 @@ class BenchmarkSpec:
 
 # Prompt formatters (base completion & instruct chat template)
 
+MATH_4SHOT_PREFIX = (
+    "Solve the following math problem step by step. "
+    "Put your final answer within \\boxed{}.\n\n"
+    "Problem: A train travels at a constant speed of 60 miles per hour. "
+    "How many miles does it travel in 2 hours and 30 minutes?\n\n"
+    "Solution: First convert 2 hours and 30 minutes to hours: 30 minutes is 0.5 hours, "
+    "so the total time is 2.5 hours. Multiplying speed by time gives 60 * 2.5 = 150 miles. "
+    "Therefore, the final answer is \\boxed{150}.\n\n"
+    "Problem: If 3x + 7 = 22, what is the value of 2x - 1?\n\n"
+    "Solution: Subtract 7 from both sides of 3x + 7 = 22 to get 3x = 15. "
+    "Divide by 3 to get x = 5. Substituting x = 5 into 2x - 1 gives 2(5) - 1 = 9. "
+    "Therefore, the final answer is \\boxed{9}.\n\n"
+    "Problem: What is the area of a right triangle with legs of length 6 and 8?\n\n"
+    "Solution: The area of a right triangle is (1/2) * leg_1 * leg_2 = (1/2) * 6 * 8 = 24. "
+    "Therefore, the final answer is \\boxed{24}.\n\n"
+    "Problem: A bag contains 3 red marbles and 5 blue marbles. "
+    "If one marble is drawn at random, what is the probability that it is red?\n\n"
+    "Solution: There are 3 + 5 = 8 total marbles, and 3 of them are red. "
+    "Thus the probability is \\frac{3}{8}. "
+    "Therefore, the final answer is \\boxed{\\frac{3}{8}}.\n\n"
+)
+
+
 def format_math_prompt(problem: str, *, prompt_mode: str = "base", tokenizer=None) -> str:
     user_msg = (
         "Solve the following math problem step by step. "
@@ -59,6 +82,8 @@ def format_math_prompt(problem: str, *, prompt_mode: str = "base", tokenizer=Non
     )
     if prompt_mode == "instruct":
         return _apply_chat_no_think(tokenizer, user_msg)
+    if prompt_mode == "math_4shot":
+        return f"{MATH_4SHOT_PREFIX}Problem: {problem}\n\nSolution:"
     return f"{user_msg}\n\nSolution:"
 
 
@@ -157,7 +182,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 768,
-            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode in ("base", "math_4shot") else [],
             items=items,
         )
 
@@ -178,7 +203,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 32,
             max_new_tokens=max_new_tokens_override or 768,
-            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode in ("base", "math_4shot") else [],
             items=items,
         )
 
@@ -197,7 +222,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 4,
             max_new_tokens=max_new_tokens_override or 512,
-            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode in ("base", "math_4shot") else [],
             items=items,
         )
 
@@ -216,7 +241,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 64,
             max_new_tokens=max_new_tokens_override or 768,
-            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode in ("base", "math_4shot") else [],
             items=items,
         )
 
@@ -251,7 +276,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 4096,
-            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode in ("base", "math_4shot") else [],
             items=items,
         )
 
@@ -277,7 +302,7 @@ def load_benchmark(
             kind="math",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 4096,
-            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode == "base" else [],
+            stop=["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"] if prompt_mode in ("base", "math_4shot") else [],
             items=items,
         )
 
