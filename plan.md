@@ -13,13 +13,13 @@ Follow strictly in order (`1` → `28`). Do not jump ahead until the current box
 ### Phase 1: Gate A — Mechanism Proof & Locking One Unified Default Algorithm (§3.1)
 3. [x] Run the **2×2 Causal Factorial + Two Negative Controls** (`AllTok + raw Δ_RL`, `AllTok + Δ_AF`, `Fork-20% + raw Δ_RL`, `Fork-20% + Δ_AF`, `Random-20% + Δ_AF`, `Bottom-80% Routine-Only + Δ_AF`) on `1.7B` and `4B` (3 seeds, full `MATH-500` N=500 + `AMC23 k=64`).
 4. [x] Run the **Pass@1 vs. Pass@64 Pareto Frontier Sweep** over fork budget $p \in \{5\%, 10\%, 20\%, 40\%, 100\%\}$ on `1.7B` and `4B` to confirm `Fork` dominates the Pass@1–Pass@64 frontier.
-5. [ ] Lock the single zero-tuning **`ForkCompile-Default`** recipe (automatic 1R vs. 2R trigger from Step-0 `median(|Δ_RL|) < τ_Δ`, fixed `α = 1.0`, automatic continuous routine anchor / format-gap handling) and verify zero missing cells on `0.6B`, `1.7B`, and `4B`.
+5. [x] Lock the single zero-tuning **`ForkCompile-Default`** recipe (automatic 1R vs. 2R trigger from Step-0 `median(|Δ_RL|) < τ_Δ`, fixed `α = 1.0`, automatic continuous routine anchor / format-gap handling) and verify zero missing cells on `0.6B`, `1.7B`, and `4B`.
 
 ---
 
 ### Phase 2: Gate B — Cross-Tokenizer & Cross-Architecture Proof-of-Concept (§3.4)
-6. [ ] Run the Step-0 **Tokenizer Invariance of Decision Forks** audit across `Qwen2.5 (151k)` ↔ `Llama-3.1 (128k)` ↔ `OLMo 3 (100k)` ↔ `Qwen3.5 (248k)`, measuring UTF-8 byte-boundary alignment and shared top-$K$ probability mass on top-20% forks vs. routine-80% tokens.
-7. [ ] Implement **Cross-Tokenizer Offline Fork Compilation** (Variant A: Exact Shared-Support Fork Projection; Variant B: Offline Byte-Prefix Marginalization on Forks) with zero learned projections and zero verifiers.
+6. [x] Run the Step-0 **Tokenizer Invariance of Decision Forks** audit across `Qwen2.5 (151k)` ↔ `Llama-3.1 (128k)` ↔ `OLMo 3 (100k)` ↔ `Qwen3.5 (248k)`, measuring UTF-8 byte-boundary alignment and shared top-$K$ probability mass on top-20% forks vs. routine-80% tokens.
+7. [x] Implement **Cross-Tokenizer Offline Fork Compilation** (Variant A: Exact Shared-Support Fork Projection; Variant B: Offline Byte-Prefix Marginalization on Forks) with zero learned projections and zero verifiers.
 8. [ ] Run Gate B prototype compiles on **`Qwen2.5-14B-SimpleRL → Llama-3.1-8B-Base`** and **`Qwen2.5-14B-SimpleRL → Qwen3.5-9B-Base`** (Transformer → Gated DeltaNet) to verify offline cross-tokenizer / cross-architecture transfer works before full scaling.
 
 ---
