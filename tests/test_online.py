@@ -143,3 +143,50 @@ def test_batched_online_scorers_and_unwrap_equivalence():
         lg_unwrapped = m(test_inp).logits
     assert torch.allclose(lg_wrapped, lg_unwrapped, atol=1e-5)
 
+
+def test_direct_opd_and_s2d_opd_kl_anchor_and_exact_linear_lora_relex():
+    from src.online.relex import extrapolate_relex_lora_into_base_sd
+
+    torch.manual_seed(19)
+    T, K = 32, 12
+    lp_m2 = F.log_softmax(torch.randn(T, K), dim=-1)
+    lp_m1b = F.log_softmax(torch.randn(T, K), dim=-1)
+    lp_m1r = F.log_softmax(lp_m1b + 0.6 * torch.randn(T, K), dim=-1)
+    rmask = torch.ones(T)
+
+    # At initialization (lg == lp_m2), base_kl must be identically 0.0
+    loss0, m0 = compute_direct_opd_loss(lp_m2, lp_m2, lp_m1b, lp_m1r, rmask, kl_coef=0.10)
+    assert math.isclose(m0["base_kl"], 0.0, abs_tol=1e-6)
+    assert math.isclose(m0["total_loss"], m0["opd_kl"], abs_tol=1e-6)
+
+    # Away from M2_base, kl_coef > 0 strictly adds kl_coef * base_kl
+    lg_moved = lp_m2 + 0.5 * torch.randn(T, K)
+    l_no_kl, m_no = compute_direct_opd_loss(lg_moved, lp_m2, lp_m1b, lp_m1r, rmask, kl_coef=0.0)
+    l_with_kl, m_with = compute_direct_opd_loss(lg_moved, lp_m2, lp_m1b, lp_m1r, rmask, kl_coef=0.25)
+    assert m_with["base_kl"] > 0.01
+    assert math.isclose(float(l_with_kl.item()), float(l_no_kl.item()) + 0.25 * m_with["base_kl"], abs_tol=1e-5)
+
+    # Verify S2D-OPD kl_coef anchor behaves identically
+    s_no, _ = compute_s2d_opd_loss(lg_moved, lp_m2, lp_m1b, lp_m1r, rmask, keep_frac=0.25, kl_coef=0.0)
+    s_with, sm = compute_s2d_opd_loss(lg_moved, lp_m2, lp_m1b, lp_m1r, rmask, keep_frac=0.25, kl_coef=0.25)
+    assert math.isclose(float(s_with.item()), float(s_no.item()) + 0.25 * sm["base_kl"], abs_tol=1e-5)
+
+    # Verify exact linear LoRA RELEX has ZERO quadratic B(T)@A(T) blow-up even when BOTH A and B drift!
+    w0 = {"layer.q_proj.weight": torch.randn(8, 6)}
+    # Construct a true linear trajectory in merged delta space: Delta_W(t) = t * V (rank-1 in weight space)
+    u = torch.randn(8, 1)
+    v = torch.randn(1, 6)
+    a15 = v * 1.5
+    b15 = (15.0 / 1.5) * u  # b15 @ a15 == 15 * (u @ v)
+    a20 = v * 2.5           # Notice A ALSO drifted (1.5 -> 2.5)!
+    b20 = (20.0 / 2.5) * u  # b20 @ a20 == 20 * (u @ v)
+    snaps = [
+        (15, {"layer.q_proj": {"lora_A": a15, "lora_B": b15}}),
+        (20, {"layer.q_proj": {"lora_A": a20, "lora_B": b20}}),
+    ]
+    out_sd, stats = extrapolate_relex_lora_into_base_sd(w0, snaps, target_step=80, out_dtype=torch.float32)
+    expected = w0["layer.q_proj.weight"] + 80.0 * (u @ v)
+    assert torch.allclose(out_sd["layer.q_proj.weight"], expected, atol=1e-4)
+    assert math.isclose(stats["mean_rank1_explained_var"], 1.0, abs_tol=1e-5)
+
+

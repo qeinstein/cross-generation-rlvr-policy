@@ -6,10 +6,12 @@ Speed & correctness optimizations (matching compiler/eval_harness standards):
      with exact token-level batch weighting (Dr. GRPO) and zero-tensor logsumexp gather.
   2. Unique-vocab lm_head slicing (~50x less lm_head FLOPs/VRAM) in batched Online Direct-OPD / S2D-OPD.
   3. Zero-copy reference model for LoRA-GRPO/Compile->RELEX (toggle adapter scale=0.0 -> 0 extra VRAM!).
-  4. Automatic GPU residency for small/mid teachers (eliminates 240 CPU<->GPU transfers on 80GB H100);
-     explicit --offload-teachers only when needed for 14B teachers.
-  5. Base-mode stop_strings in rollout generation (~2x fewer wasted post-boxed tokens + cleaner rewards).
-  6. Matched GPU-minute curve logging (--curve-steps) + automatic CPU RELEX extrapolation.
+  4. Automatic GPU residency for small/mid teachers; safe student+optimizer CPU offload with
+     --offload-teachers when scoring 7B-14B teachers on 23GB L4 / 40GB A100 GPUs.
+  5. Exact linear weight-space RELEX extrapolation for both full-param and LoRA checkpoints
+     (eliminating quadratic B(T)@A(T) distortion).
+  6. Matched GPU-minute curve logging (--curve-steps + --prior-compile-sec + --eval-curve) with
+     single-session multi-LoRA vLLM evaluation.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import math
 import random
 import re
 import sys
@@ -35,11 +38,11 @@ from src.compiler.offline_compiler import (
     _forward_selected_logits,
     _forward_selected_topk_logits,
 )
-from src.compiler.rank_adapter import attach_rank_adapters, merge_and_unwrap_rank_adapters
+from src.compiler.rank_adapter import attach_rank_adapters, merge_and_unwrap_rank_adapters, save_rank_adapters
 from src.eval_harness.accounting import ComputeTracker
 from src.eval_harness.benchmarks import format_math_prompt
 from src.eval_harness.model_loader import AdapterSpec, merge_rank_adapters_into_model
-from src.eval_harness.runner import atomic_write_json, run_evaluation_job
+from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session, run_evaluation_job
 from src.eval_harness.verifiers import extract_boxed, math_answers_match
 from src.online.losses import (
     compute_direct_opd_loss,
@@ -47,7 +50,7 @@ from src.online.losses import (
     compute_grpo_loss,
     compute_s2d_opd_loss,
 )
-from src.online.relex import extrapolate_relex_state_dicts
+from src.online.relex import extrapolate_relex_lora_into_base_sd, extrapolate_relex_state_dicts
 
 BASE_MATH_STOPS = ["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"]
 
@@ -79,6 +82,14 @@ def load_math_train_pool(seed: int = 42) -> list[tuple[str, str]]:
     return pool
 
 
+def _move_optimizer_state(opt: torch.optim.Optimizer, device: str) -> None:
+    """Move all tensor states inside an AdamW optimizer to `device`."""
+    for state in opt.state.values():
+        for k, v in state.items():
+            if torch.is_tensor(v):
+                state[k] = v.to(device, non_blocking=(device == "cuda"))
+
+
 @torch.inference_mode()
 def sample_rollouts_hf(
     model,
@@ -98,7 +109,7 @@ def sample_rollouts_hf(
         model.config.use_cache = True
 
     flat_p = [p for p in prompts for _ in range(group_size)]
-    enc = tok(flat_p, return_tensors="pt", padding=True, truncation=True, max_length=512).to(device)
+    enc = tok(flat_p, return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
     in_len = int(enc["input_ids"].shape[1])
 
     gen_kwargs = dict(
@@ -115,13 +126,23 @@ def sample_rollouts_hf(
         out = model.generate(**enc, **gen_kwargs)
 
     rollouts: list[dict] = []
+    eos_id = tok.eos_token_id
+    pad_id = tok.pad_token_id
     for bi in range(out.shape[0]):
         nonpad = enc["attention_mask"][bi].nonzero(as_tuple=True)[0]
         p_start = int(nonpad[0].item())
         p_len = in_len - p_start
         gen = out[bi, in_len:]
-        eos_pos = (gen == tok.eos_token_id).nonzero(as_tuple=True)[0]
-        g_len = int(eos_pos[0].item()) + 1 if len(eos_pos) > 0 else int(gen.shape[0])
+        stop_mask = gen == eos_id
+        if pad_id is not None and pad_id != eos_id:
+            stop_mask = stop_mask | (gen == pad_id)
+        stop_pos = stop_mask.nonzero(as_tuple=True)[0]
+        if len(stop_pos) > 0:
+            first_stop = int(stop_pos[0].item())
+            # Keep the EOS token itself if it was EOS; strip trailing PAD tokens
+            g_len = first_stop + 1 if int(gen[first_stop].item()) == eos_id else first_stop
+        else:
+            g_len = int(gen.shape[0])
         g_len = max(1, g_len)
         full_ids = torch.cat([out[bi, p_start:in_len], gen[:g_len]], dim=0).cpu()
         text = tok.decode(gen[:g_len], skip_special_tokens=True)
@@ -163,7 +184,6 @@ def score_chosen_logprobs_batched(
         eff_v = int(lg_resp.shape[-1])
         flat_tgt = flat_tgt.clamp_max(eff_v - 1)
 
-        # Chunked zero-tensor logsumexp gather
         lp_chunks = []
         for cs in range(0, int(lg_resp.shape[0]), 2048):
             ce = min(int(lg_resp.shape[0]), cs + 2048)
@@ -248,6 +268,13 @@ def _set_lora_scale(lora_ads, scale: float) -> None:
             ad.scale = scale
 
 
+def _snapshot_lora_dict(lora_ads) -> dict[str, dict[str, torch.Tensor]]:
+    return {
+        k: {"lora_A": v.lora_A.detach().cpu().clone(), "lora_B": v.lora_B.detach().cpu().clone()}
+        for k, v in lora_ads.items()
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Optimized 100%-budget Online Baselines & Compile->RELEX")
     parser.add_argument("--method", choices=["grpo", "compile_relex", "direct_opd", "s2d_opd"], required=True)
@@ -256,25 +283,31 @@ def main() -> None:
     parser.add_argument("--m1-rl", default=None, help="Required for direct_opd and s2d_opd")
     parser.add_argument("--init-adapter", default=None, help="PATH or PATH:SCALE for compile_relex warm-start")
     parser.add_argument("--scale", required=True)
+    parser.add_argument("--run-tag", default="", help="Optional suffix to isolate tuning sweep runs")
     parser.add_argument("--steps", type=int, default=80, help="80 = 100%% budget, 20 = 25%% budget")
     parser.add_argument("--prompts-per-step", type=int, default=4)
     parser.add_argument("--group-size", type=int, default=8)
     parser.add_argument("--train-micro-batch-size", type=int, default=8)
     parser.add_argument("--max-new-tokens", type=int, default=768)
+    parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--lr", type=float, default=1e-6)
+    parser.add_argument("--cosine-lr", action="store_true", help="Use 10%% linear warmup + cosine decay to 0.1*lr")
     parser.add_argument("--kl-coef", type=float, default=0.01)
     parser.add_argument("--shift-clip", type=float, default=3.0)
     parser.add_argument("--shift-scale", type=float, default=1.0)
     parser.add_argument("--kl-direction", choices=["reverse", "forward"], default="reverse")
     parser.add_argument("--s2d-keep-frac", type=float, default=0.20)
-    parser.add_argument("--lora-rank", type=int, default=0, help="0 = full-parameter; >0 = LoRA (e.g. 64 for 7B-14B)")
-    parser.add_argument("--offload-teachers", action="store_true", help="Offload teachers/ref to CPU (for 8B-14B)")
+    parser.add_argument("--lora-rank", type=int, default=0, help="0 = full-parameter; >0 = LoRA (e.g. 64)")
+    parser.add_argument("--offload-teachers", action="store_true", help="Offload teachers/ref to CPU between steps")
     parser.add_argument("--grad-checkpointing", action="store_true")
     parser.add_argument("--relex-steps", nargs="*", type=int, default=[15, 20], help="Checkpoints for CPU RELEX")
     parser.add_argument("--relex-target-step", type=int, default=80)
-    parser.add_argument("--curve-steps", nargs="*", type=int, default=[], help="Optional extra curve checkpoints to save")
+    parser.add_argument("--curve-steps", nargs="*", type=int, default=[], help="Matched GPU-minute checkpoints to save")
+    parser.add_argument("--prior-compile-sec", type=float, default=0.0, help="Prior offline compile sec for compile_relex")
+    parser.add_argument("--eval-curve", action="store_true", help="Evaluate all saved --curve-steps checkpoints")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
+    parser.add_argument("--gpu-mem-util", type=float, default=0.88)
     parser.add_argument("--ckpt-dir", default="artifacts/checkpoints/online")
     parser.add_argument("--output", required=True)
     parser.add_argument("--skip-eval", action="store_true")
@@ -292,7 +325,8 @@ def main() -> None:
     torch.manual_seed(args.seed)
     random.seed(args.seed)
 
-    ckpt_root = Path(args.ckpt_dir) / f"{args.scale}_{args.method}_s{args.seed}"
+    tag_part = f"_{args.run_tag}" if args.run_tag else ""
+    ckpt_root = Path(args.ckpt_dir) / f"{args.scale}_{args.method}{tag_part}_s{args.seed}"
     ckpt_root.mkdir(parents=True, exist_ok=True)
     out_file = Path(args.output)
 
@@ -315,6 +349,13 @@ def main() -> None:
 
     base_sd_cpu = {k: v.detach().cpu().clone() for k, v in student.state_dict().items()}
 
+    # If LoRA + warm-start + curve eval, persist warm-start base once so multi-LoRA vLLM evaluates all curve points at once
+    lora_eval_base_dir: Path | None = None
+    if args.lora_rank > 0 and args.init_adapter:
+        lora_eval_base_dir = ckpt_root / "warmstart_base"
+        student.save_pretrained(lora_eval_base_dir, safe_serialization=True)
+        tok.save_pretrained(lora_eval_base_dir)
+
     # Zero-copy reference model when --lora-rank > 0 (toggle scale=0.0 = exact pi_compiled / M2_base!)
     ref_device = "cpu" if args.offload_teachers else "cuda"
     if args.lora_rank > 0:
@@ -323,7 +364,6 @@ def main() -> None:
             p.requires_grad = False
         lora_ads = attach_rank_adapters(student, rank=args.lora_rank)
         trainable = [p for ad in lora_ads.values() for p in (ad.lora_A, ad.lora_B)]
-        relex_base_sd = {k: v.detach().cpu().clone() for k, v in student.state_dict().items() if "lora_" in k}
     else:
         lora_ads = None
         ref_model = AutoModelForCausalLM.from_pretrained(
@@ -333,19 +373,37 @@ def main() -> None:
             merge_rank_adapters_into_model(ref_model, [AdapterSpec.parse(args.init_adapter)])
         ref_model.eval()
         trainable = [p for p in student.parameters() if p.requires_grad]
-        relex_base_sd = base_sd_cpu
 
     if args.grad_checkpointing and hasattr(student, "gradient_checkpointing_enable"):
         student.gradient_checkpointing_enable()
         if hasattr(student, "enable_input_require_grads"):
             student.enable_input_require_grads()
 
-    try:
-        opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
-    except (TypeError, RuntimeError):
+    # On <=24GB GPUs (e.g. L4) with full-param + offloaded teachers, use non-fused AdamW so state moves cleanly
+    gpu_total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3) if torch.cuda.is_available() else 80.0
+    need_student_offload = bool(
+        args.offload_teachers and args.lora_rank == 0 and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 30.0
+    )
+    if need_student_offload:
         opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+    else:
+        try:
+            opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
+        except (TypeError, RuntimeError):
+            opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
 
-    # Keep teachers resident on GPU unless --offload-teachers is explicitly set (zero PCIe thrashing!)
+    scheduler = None
+    if args.cosine_lr and args.steps > 1:
+        warmup_steps = max(1, int(round(0.10 * args.steps)))
+
+        def _lr_lambda(cur_step: int) -> float:
+            if cur_step < warmup_steps:
+                return float(cur_step + 1) / float(warmup_steps)
+            prog = float(cur_step - warmup_steps) / float(max(1, args.steps - warmup_steps))
+            return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+
+        scheduler = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
+
     m1_base_mdl, m1_rl_mdl = None, None
     if args.method in ("direct_opd", "s2d_opd"):
         m1_base_mdl = AutoModelForCausalLM.from_pretrained(
@@ -358,7 +416,7 @@ def main() -> None:
         m1_rl_mdl.eval()
 
     pool = load_math_train_pool(seed=args.seed)
-    relex_snaps: list[tuple[int, dict[str, torch.Tensor]]] = []
+    relex_snaps: list[tuple[int, dict]] = []
     curve_ckpts: dict[int, dict] = {}
     step_logs: list[dict] = []
     pool_idx = 0
@@ -372,7 +430,14 @@ def main() -> None:
             golds = [g for _, g in batch_pairs]
 
             G = args.group_size if args.method in ("grpo", "compile_relex") else 2
-            rollouts = sample_rollouts_hf(student, tok, prompts, group_size=G, max_new_tokens=args.max_new_tokens)
+            rollouts = sample_rollouts_hf(
+                student,
+                tok,
+                prompts,
+                group_size=G,
+                max_new_tokens=args.max_new_tokens,
+                temperature=args.temperature,
+            )
 
             if args.method in ("grpo", "compile_relex"):
                 rew_list = []
@@ -386,7 +451,6 @@ def main() -> None:
                     student, rollouts, shared_vocab=shared_vocab, pad_token_id=tok.pad_token_id
                 )
                 if lora_ads is not None:
-                    # Zero-copy ref scoring via scale=0.0!
                     _set_lora_scale(lora_ads, 0.0)
                     lp_ref_list = score_chosen_logprobs_batched(
                         student, rollouts, shared_vocab=shared_vocab, pad_token_id=tok.pad_token_id
@@ -402,7 +466,6 @@ def main() -> None:
                         ref_model.to("cpu")
                         torch.cuda.empty_cache()
 
-                # Length-sorted micro-batched GRPO backward (4-8x faster than bs=1 + exact token-weighted mean!)
                 student.train()
                 if hasattr(student, "config"):
                     student.config.use_cache = False
@@ -411,6 +474,7 @@ def main() -> None:
                 order = sorted(range(len(rollouts)), key=lambda i: int(rollouts[i]["ids"].shape[0]))
                 total_resp_toks = sum(int(r["g_len"]) for r in rollouts)
                 step_loss = 0.0
+                step_kl = 0.0
 
                 for mst in range(0, len(order), args.train_micro_batch_size):
                     sub_idxs = order[mst : mst + args.train_micro_batch_size]
@@ -440,8 +504,9 @@ def main() -> None:
                     ).to("cuda", non_blocking=True)
 
                     mb_toks = int(lp_cur_flat.numel())
+                    w_mb = mb_toks / max(1, total_resp_toks)
                     rmask = torch.ones_like(lp_cur_flat)
-                    loss_mb, _ = compute_grpo_loss(
+                    loss_mb, m_mb = compute_grpo_loss(
                         lp_cur_flat.unsqueeze(0),
                         lp_old_flat.unsqueeze(0),
                         lp_ref_flat.unsqueeze(0),
@@ -449,15 +514,23 @@ def main() -> None:
                         rmask.unsqueeze(0),
                         kl_coef=args.kl_coef,
                     )
-                    # Exact token-level weighting across the full batch (Dr. GRPO)
-                    scaled = loss_mb * (mb_toks / max(1, total_resp_toks))
+                    scaled = loss_mb * w_mb
                     scaled.backward()
                     step_loss += float(scaled.item())
+                    step_kl += float(m_mb["kl_mean"]) * w_mb
 
                 torch.nn.utils.clip_grad_norm_(trainable, 1.0)
                 opt.step()
+                if scheduler is not None:
+                    scheduler.step()
                 step_logs.append(
-                    {"step": step, "mean_reward": round(float(rewards.mean().item()), 4), "loss": round(step_loss, 5)}
+                    {
+                        "step": step,
+                        "mean_reward": round(float(rewards.mean().item()), 4),
+                        "loss": round(step_loss, 5),
+                        "kl_ref": round(step_kl, 5),
+                        "elapsed_sec": round(time.perf_counter() - t_train_start, 2),
+                    }
                 )
             else:
                 # Online Direct-OPD or S2D-OPD with batched scoring & unique-vocab lm_head!
@@ -479,6 +552,11 @@ def main() -> None:
                         ref_model.to("cpu")
                         torch.cuda.empty_cache()
 
+                if need_student_offload:
+                    student.to("cpu")
+                    _move_optimizer_state(opt, "cpu")
+                    torch.cuda.empty_cache()
+
                 if args.offload_teachers:
                     m1_base_mdl.to("cuda")
                 lp_m1b_list, _ = score_topk_logprobs_batched(
@@ -499,6 +577,10 @@ def main() -> None:
                     m1_rl_mdl.to("cpu")
                     torch.cuda.empty_cache()
 
+                if need_student_offload:
+                    student.to("cuda")
+                    _move_optimizer_state(opt, "cuda")
+
                 student.train()
                 if hasattr(student, "config"):
                     student.config.use_cache = False
@@ -507,6 +589,7 @@ def main() -> None:
                 order = sorted(range(len(rollouts)), key=lambda i: int(rollouts[i]["ids"].shape[0]))
                 total_resp_toks = sum(int(r["g_len"]) for r in rollouts)
                 step_loss = 0.0
+                step_base_kl = 0.0
 
                 for mst in range(0, len(order), args.train_micro_batch_size):
                     sub_idxs = order[mst : mst + args.train_micro_batch_size]
@@ -526,73 +609,115 @@ def main() -> None:
                     lp_1r_f = torch.cat([lp_m1r_list[i] for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
                     rmask = torch.ones(int(lg_k.shape[0]), device="cuda")
 
+                    w_mb = int(lg_k.shape[0]) / max(1, total_resp_toks)
                     if args.method == "direct_opd":
-                        loss_mb, _ = compute_direct_opd_loss(
-                            lg_k, lp_m2_f, lp_1b_f, lp_1r_f, rmask,
-                            shift_clip=args.shift_clip, shift_scale=args.shift_scale, kl_direction=args.kl_direction,
+                        loss_mb, m_mb = compute_direct_opd_loss(
+                            lg_k,
+                            lp_m2_f,
+                            lp_1b_f,
+                            lp_1r_f,
+                            rmask,
+                            shift_clip=args.shift_clip,
+                            shift_scale=args.shift_scale,
+                            kl_coef=args.kl_coef,
+                            kl_direction=args.kl_direction,
                         )
                     else:
-                        loss_mb, _ = compute_s2d_opd_loss(
-                            lg_k, lp_m2_f, lp_1b_f, lp_1r_f, rmask,
-                            keep_frac=args.s2d_keep_frac, shift_clip=args.shift_clip,
-                            shift_scale=args.shift_scale, kl_direction=args.kl_direction,
+                        loss_mb, m_mb = compute_s2d_opd_loss(
+                            lg_k,
+                            lp_m2_f,
+                            lp_1b_f,
+                            lp_1r_f,
+                            rmask,
+                            keep_frac=args.s2d_keep_frac,
+                            shift_clip=args.shift_clip,
+                            shift_scale=args.shift_scale,
+                            kl_coef=args.kl_coef,
+                            kl_direction=args.kl_direction,
                         )
-                    scaled = loss_mb * (int(lg_k.shape[0]) / max(1, total_resp_toks))
+                    scaled = loss_mb * w_mb
                     scaled.backward()
                     step_loss += float(scaled.item())
+                    step_base_kl += float(m_mb["base_kl"]) * w_mb
 
                 torch.nn.utils.clip_grad_norm_(trainable, 1.0)
                 opt.step()
-                step_logs.append({"step": step, "loss": round(step_loss, 5)})
+                if scheduler is not None:
+                    scheduler.step()
+                step_logs.append(
+                    {
+                        "step": step,
+                        "loss": round(step_loss, 5),
+                        "base_kl": round(step_base_kl, 5),
+                        "elapsed_sec": round(time.perf_counter() - t_train_start, 2),
+                    }
+                )
 
             if step in args.relex_steps and args.method in ("grpo", "compile_relex"):
                 if args.lora_rank > 0:
-                    snap = {k: v.detach().cpu().clone() for k, v in student.state_dict().items() if "lora_" in k}
+                    relex_snaps.append((step, _snapshot_lora_dict(lora_ads)))
                 else:
                     snap = {k: v.detach().cpu().clone() for k, v in student.state_dict().items()}
-                relex_snaps.append((step, snap))
+                    relex_snaps.append((step, snap))
 
             if step in args.curve_steps and step < args.steps:
                 c_dir = ckpt_root / f"step_{step}"
                 c_dir.mkdir(parents=True, exist_ok=True)
                 elapsed = round(time.perf_counter() - t_train_start, 2)
                 if args.lora_rank > 0:
-                    torch.save(
-                        {k: {"lora_A": v.lora_A.detach().cpu(), "lora_B": v.lora_B.detach().cpu()} for k, v in lora_ads.items()},
-                        c_dir / "lora_adapter.pt",
-                    )
-                    curve_ckpts[step] = {"path": str(c_dir / "lora_adapter.pt"), "is_lora": True, "train_sec": elapsed}
+                    ad_file = c_dir / "lora_adapter.pt"
+                    save_rank_adapters(lora_ads, ad_file)
+                    curve_ckpts[step] = {
+                        "path": str(ad_file),
+                        "is_lora": True,
+                        "train_sec": elapsed,
+                        "total_gpu_sec": round(args.prior_compile_sec + elapsed, 2),
+                    }
                 else:
                     student.save_pretrained(c_dir, safe_serialization=True)
                     tok.save_pretrained(c_dir)
-                    curve_ckpts[step] = {"path": str(c_dir), "is_lora": False, "train_sec": elapsed}
+                    curve_ckpts[step] = {
+                        "path": str(c_dir),
+                        "is_lora": False,
+                        "train_sec": elapsed,
+                        "total_gpu_sec": round(args.prior_compile_sec + elapsed, 2),
+                    }
 
             if step % 5 == 0 or step == args.steps:
                 print(f"[{args.method} step {step}/{args.steps}] {step_logs[-1]}", flush=True)
 
-    # Optional CPU RELEX extrapolation before unwrapping/saving
+    # Exact linear weight-space CPU RELEX extrapolation (zero quadratic B@A distortion for LoRA!)
     relex_dir = None
     relex_stats = None
     relex_sd = None
     if len(relex_snaps) >= 2 and args.method in ("grpo", "compile_relex"):
         with tracker.stage("relex_cpu"):
-            relex_sd, relex_stats = extrapolate_relex_state_dicts(
-                relex_base_sd,
-                relex_snaps,
-                target_step=args.relex_target_step,
-                out_dtype=torch.float32 if args.lora_rank > 0 else torch.bfloat16,
-            )
+            if args.lora_rank > 0:
+                relex_sd, relex_stats = extrapolate_relex_lora_into_base_sd(
+                    base_sd_cpu,
+                    relex_snaps,
+                    target_step=args.relex_target_step,
+                    out_dtype=torch.bfloat16,
+                )
+            else:
+                relex_sd, relex_stats = extrapolate_relex_state_dicts(
+                    base_sd_cpu,
+                    relex_snaps,
+                    target_step=args.relex_target_step,
+                    out_dtype=torch.bfloat16,
+                )
 
+    final_train_sec = round(time.perf_counter() - t_train_start, 2)
     final_dir = ckpt_root / "final"
+    final_lora_pt: Path | None = None
     if args.lora_rank > 0:
+        final_lora_pt = ckpt_root / "final_lora.pt"
+        save_rank_adapters(lora_ads, final_lora_pt)
         merge_and_unwrap_rank_adapters(student)
         student.save_pretrained(final_dir, safe_serialization=True)
         tok.save_pretrained(final_dir)
         if relex_sd is not None:
-            student.load_state_dict(base_sd_cpu)
-            attach_rank_adapters(student, rank=args.lora_rank)
-            student.load_state_dict(relex_sd, strict=False)
-            merge_and_unwrap_rank_adapters(student)
+            student.load_state_dict(relex_sd)
             relex_dir = ckpt_root / f"relex_t{args.relex_target_step}"
             student.save_pretrained(relex_dir, safe_serialization=True)
             tok.save_pretrained(relex_dir)
@@ -614,30 +739,75 @@ def main() -> None:
         "step_logs": step_logs,
         "relex_stats": relex_stats,
         "curve_ckpts": curve_ckpts,
+        "final_train_sec": final_train_sec,
+        "final_total_gpu_sec": round(args.prior_compile_sec + final_train_sec, 2),
         "compute": tracker.summary(),
         "final_ckpt": str(final_dir),
+        "final_lora_pt": str(final_lora_pt) if final_lora_pt else None,
         "relex_ckpt": str(relex_dir) if relex_dir else None,
+        "curve_evals": {},
     }
     tracker.append_ledger()
     atomic_write_json(out_file, report)
 
     if not args.skip_eval:
-        final_eval = run_evaluation_job(
-            model=str(final_dir),
-            suites=args.suites,
-            output_path=str(out_file.with_name(f"{out_file.stem}_final_eval.json")),
-            seed=args.seed,
-        )
-        report["final_eval"] = final_eval["benchmarks"]
+        if args.lora_rank > 0 and args.eval_curve and curve_ckpts:
+            # Evaluate all LoRA curve checkpoints + final in ONE persistent multi-LoRA vLLM session!
+            eval_base = str(lora_eval_base_dir) if lora_eval_base_dir is not None else args.m2_base
+            variants: list[tuple[str, list[AdapterSpec]]] = []
+            for st_num in sorted(curve_ckpts.keys()):
+                variants.append((f"step_{st_num}", [AdapterSpec(path=curve_ckpts[st_num]["path"], scale=1.0)]))
+            if final_lora_pt is not None:
+                variants.append(("final", [AdapterSpec(path=str(final_lora_pt), scale=1.0)]))
+
+            def _on_done(vname: str, v_bench: dict) -> None:
+                if vname == "final":
+                    report["final_eval"] = v_bench
+                else:
+                    report["curve_evals"][vname] = v_bench
+                atomic_write_json(out_file, report)
+
+            evaluate_variants_single_vllm_session(
+                base_model=eval_base,
+                variants=variants,
+                suites=args.suites,
+                seed=args.seed,
+                max_lora_rank=max(32, args.lora_rank),
+                gpu_memory_utilization=args.gpu_mem_util,
+                on_variant_done=_on_done,
+            )
+        else:
+            if args.eval_curve and curve_ckpts:
+                for st_num in sorted(curve_ckpts.keys()):
+                    c_ev = run_evaluation_job(
+                        model=curve_ckpts[st_num]["path"],
+                        suites=args.suites,
+                        output_path=str(out_file.with_name(f"{out_file.stem}_step{st_num}_eval.json")),
+                        seed=args.seed,
+                        gpu_memory_utilization=args.gpu_mem_util,
+                    )
+                    report["curve_evals"][f"step_{st_num}"] = c_ev["benchmarks"]
+                    atomic_write_json(out_file, report)
+            final_eval = run_evaluation_job(
+                model=str(final_dir),
+                suites=args.suites,
+                output_path=str(out_file.with_name(f"{out_file.stem}_final_eval.json")),
+                seed=args.seed,
+                gpu_memory_utilization=args.gpu_mem_util,
+            )
+            report["final_eval"] = final_eval["benchmarks"]
+            atomic_write_json(out_file, report)
+
         if relex_dir is not None:
             relex_eval = run_evaluation_job(
                 model=str(relex_dir),
                 suites=args.suites,
                 output_path=str(out_file.with_name(f"{out_file.stem}_relex_eval.json")),
                 seed=args.seed,
+                gpu_memory_utilization=args.gpu_mem_util,
             )
             report["relex_eval"] = relex_eval["benchmarks"]
-        atomic_write_json(out_file, report)
+            atomic_write_json(out_file, report)
 
 
 if __name__ == "__main__":

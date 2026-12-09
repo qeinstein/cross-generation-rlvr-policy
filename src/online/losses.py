@@ -78,19 +78,21 @@ def compute_direct_opd_loss(
     *,
     shift_clip: float = 3.0,
     shift_scale: float = 1.0,
+    kl_coef: float = 0.0,
     kl_direction: str = "reverse",
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Tuned Online Direct-OPD loss on top-K support of student rollouts.
 
     Target: p_tgt = softmax(lp_m2_k + shift_scale * clip(lp_m1_rl_k - lp_m1_base_k, -c, c)).
     Supports both `reverse` KL (standard OPD: KL(pi_theta || p_tgt)) and `forward` KL
-    (KL(p_tgt || pi_theta)), plus tunable `shift_clip` and `shift_scale` to diagnose and
-    eliminate the 7B -> 1.7B collapse in Step 9.
+    (KL(p_tgt || pi_theta)), plus tunable `shift_clip`, `shift_scale`, and optional
+    `kl_coef * KL(pi_theta || p_m2_base)` anchor regularization to prevent entropy collapse.
     """
     mask = resp_mask.float()
     denom = mask.sum().clamp_min(1.0)
 
     d_rl = torch.clamp(lp_m1_rl_k.float() - lp_m1_base_k.float(), -shift_clip, shift_clip) * shift_scale
+    lp_base = F.log_softmax(lp_m2_k.float(), dim=-1)
     lp_tgt = F.log_softmax(lp_m2_k.float() + d_rl, dim=-1)
     p_tgt = lp_tgt.exp()
 
@@ -104,9 +106,14 @@ def compute_direct_opd_loss(
     else:
         raise ValueError(f"Unknown kl_direction: {kl_direction}")
 
-    loss = (kl_tok * mask).sum() / denom
-    return loss, {
-        "opd_kl": float(loss.detach().item()),
+    opd_loss = (kl_tok * mask).sum() / denom
+    base_kl_tok = (p_stu * (lp_stu - lp_base)).sum(dim=-1)
+    base_kl = (base_kl_tok * mask).sum() / denom
+    total = opd_loss + float(kl_coef) * base_kl
+    return total, {
+        "opd_kl": float(opd_loss.detach().item()),
+        "base_kl": float(base_kl.detach().item()),
+        "total_loss": float(total.detach().item()),
         "mean_abs_shift": float((d_rl.abs().mean(dim=-1) * mask).sum().item() / denom.item()),
     }
 
@@ -121,21 +128,23 @@ def compute_s2d_opd_loss(
     keep_frac: float = 0.20,
     shift_clip: float = 3.0,
     shift_scale: float = 1.0,
+    kl_coef: float = 0.0,
     kl_direction: str = "reverse",
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Online S2D-OPD loss (Not Every Token Is Worth Distilling, Sept 2026).
 
     Computes per-token divergence between student policy and Direct-OPD target, then masks
     out low-divergence tokens (retaining only the top `keep_frac` highest-divergence valid
-    tokens per batch) during gradient backpropagation.
+    tokens per batch) during gradient backpropagation, with optional `kl_coef` anchor to M2_base.
     """
     valid = resp_mask.bool()
     n_valid = int(valid.sum().item())
     if n_valid == 0:
         zero = lg_cur_k.sum() * 0.0
-        return zero, {"s2d_kl": 0.0, "active_frac": 0.0}
+        return zero, {"s2d_kl": 0.0, "base_kl": 0.0, "active_frac": 0.0}
 
     d_rl = torch.clamp(lp_m1_rl_k.float() - lp_m1_base_k.float(), -shift_clip, shift_clip) * shift_scale
+    lp_base = F.log_softmax(lp_m2_k.float(), dim=-1)
     lp_tgt = F.log_softmax(lp_m2_k.float() + d_rl, dim=-1)
     p_tgt = lp_tgt.exp()
 
@@ -160,8 +169,13 @@ def compute_s2d_opd_loss(
         sel_mask = sel_mask.reshape_as(valid) & valid
 
     sel_f = sel_mask.float()
-    loss = (kl_tok * sel_f).sum() / sel_f.sum().clamp_min(1.0)
-    return loss, {
-        "s2d_kl": float(loss.detach().item()),
+    s2d_loss = (kl_tok * sel_f).sum() / sel_f.sum().clamp_min(1.0)
+    mask_f = valid.float()
+    base_kl = ((p_stu * (lp_stu - lp_base)).sum(dim=-1) * mask_f).sum() / mask_f.sum().clamp_min(1.0)
+    total = s2d_loss + float(kl_coef) * base_kl
+    return total, {
+        "s2d_kl": float(s2d_loss.detach().item()),
+        "base_kl": float(base_kl.detach().item()),
+        "total_loss": float(total.detach().item()),
         "active_frac": round(float(sel_f.sum().item()) / n_valid, 5),
     }
