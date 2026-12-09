@@ -115,3 +115,41 @@ def merge_and_unwrap_rank_adapters(model: nn.Module) -> int:
                 setattr(module, child_name, child.base)
                 n_unwrapped += 1
     return n_unwrapped
+
+
+class TemporarilyMergedLoRA:
+    """Context manager that temporarily merges RankKLinear adapters into base weights for fast decoding.
+
+    Eliminates ~200x per-token LoRA kernel launches & dtype casts during autoregressive `model.generate()`,
+    while backing up clean base weights on CPU so restoration on exit has ZERO bf16 ULP drift.
+    """
+
+    def __init__(self, adapters: dict[str, RankKLinear] | None):
+        self.adapters = adapters
+        self._backups: dict[str, tuple[torch.Tensor, float]] = {}
+
+    def __enter__(self):
+        if not self.adapters:
+            return self
+        with torch.no_grad():
+            for name, ad in self.adapters.items():
+                orig_scale = float(ad.scale)
+                if orig_scale == 0.0:
+                    continue
+                clean_w = ad.base.weight.detach().to("cpu", copy=True)
+                self._backups[name] = (clean_w, orig_scale)
+                delta = (ad.lora_B.float() @ ad.lora_A.float()) * orig_scale
+                ad.base.weight.data.add_(delta.to(device=ad.base.weight.device, dtype=ad.base.weight.dtype))
+                ad.scale = 0.0
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if not self._backups or not self.adapters:
+            return False
+        with torch.no_grad():
+            for name, (clean_w, orig_scale) in self._backups.items():
+                ad = self.adapters[name]
+                ad.base.weight.data.copy_(clean_w.to(device=ad.base.weight.device, non_blocking=True))
+                ad.scale = orig_scale
+        self._backups.clear()
+        return False

@@ -189,4 +189,36 @@ def test_direct_opd_and_s2d_opd_kl_anchor_and_exact_linear_lora_relex():
     assert torch.allclose(out_sd["layer.q_proj.weight"], expected, atol=1e-4)
     assert math.isclose(stats["mean_rank1_explained_var"], 1.0, abs_tol=1e-5)
 
+    # Verify TemporarilyMergedLoRA matches unmerged forward and restores exact bit-for-bit base weights!
+    import torch.nn as nn
+    from src.compiler.rank_adapter import TemporarilyMergedLoRA, attach_rank_adapters
+
+    m = nn.Module()
+    m.q_proj = nn.Linear(8, 8, bias=False)
+    orig_w = m.q_proj.weight.detach().clone()
+    ads = attach_rank_adapters(m, rank=4)
+    with torch.no_grad():
+        ads["q_proj"].lora_B.normal_(0, 0.2)
+        x = torch.randn(3, 8)
+        y_unmerged = m.q_proj(x)
+        with TemporarilyMergedLoRA(ads):
+            assert ads["q_proj"].scale == 0.0
+            y_merged = m.q_proj(x)
+        assert ads["q_proj"].scale == 1.0
+        assert torch.allclose(y_unmerged, y_merged, atol=1e-5)
+        assert torch.equal(ads["q_proj"].base.weight, orig_w)
+
+    # Verify PinnedReadOnlyOffload streams cleanly and preserves exact bit-for-bit weights
+    from scripts.run_online_baselines import PinnedReadOnlyOffload
+
+    lin = nn.Linear(8, 8, bias=True)
+    orig_lin_w = lin.weight.detach().clone()
+    off = PinnedReadOnlyOffload(lin, device="cpu")
+    with off:
+        out_in = lin(x)
+    assert torch.equal(lin.weight, orig_lin_w)
+    assert torch.allclose(out_in, lin(x), atol=1e-6)
+
+
+
 

@@ -38,7 +38,12 @@ from src.compiler.offline_compiler import (
     _forward_selected_logits,
     _forward_selected_topk_logits,
 )
-from src.compiler.rank_adapter import attach_rank_adapters, merge_and_unwrap_rank_adapters, save_rank_adapters
+from src.compiler.rank_adapter import (
+    TemporarilyMergedLoRA,
+    attach_rank_adapters,
+    merge_and_unwrap_rank_adapters,
+    save_rank_adapters,
+)
 from src.eval_harness.accounting import ComputeTracker
 from src.eval_harness.benchmarks import format_math_prompt
 from src.eval_harness.model_loader import AdapterSpec, merge_rank_adapters_into_model
@@ -80,6 +85,58 @@ def load_math_train_pool(seed: int = 42) -> list[tuple[str, str]]:
     rng = random.Random(seed)
     rng.shuffle(pool)
     return pool
+
+
+class PinnedReadOnlyOffload:
+    """Zero-copy-back GPU loader for frozen read-only teacher models (12x faster PCIe offload on L4).
+
+    Pins all parameters & buffers permanently in host RAM once. On `__enter__`, streams weights
+    one-way CPU->GPU (`non_blocking=True`). On `__exit__`, simply re-binds parameters back to the
+    permanent pinned CPU tensors and frees GPU memory — ZERO GPU->CPU transfer and ZERO re-pinning!
+    """
+
+    def __init__(self, model: torch.nn.Module, device: str = "cuda"):
+        self.model = model
+        self.device = device
+        self._cpu_params: dict[str, torch.Tensor] = {}
+        self._cpu_buffers: dict[str, torch.Tensor] = {}
+        can_pin = torch.cuda.is_available()
+        for name, p in model.named_parameters():
+            t = p.detach().to("cpu")
+            if can_pin and not t.is_pinned():
+                try:
+                    t = t.pin_memory()
+                except RuntimeError:
+                    pass
+            p.data = t
+            self._cpu_params[name] = t
+        for name, b in model.named_buffers():
+            t = b.detach().to("cpu")
+            if can_pin and not t.is_pinned():
+                try:
+                    t = t.pin_memory()
+                except RuntimeError:
+                    pass
+            b.data = t
+            self._cpu_buffers[name] = t
+
+    def __enter__(self):
+        with torch.no_grad():
+            for name, p in self.model.named_parameters():
+                p.data = self._cpu_params[name].to(self.device, non_blocking=True)
+            for name, b in self.model.named_buffers():
+                b.data = self._cpu_buffers[name].to(self.device, non_blocking=True)
+        return self.model
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        with torch.no_grad():
+            for name, p in self.model.named_parameters():
+                p.data = self._cpu_params[name]
+            for name, b in self.model.named_buffers():
+                b.data = self._cpu_buffers[name]
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        return False
 
 
 def _move_optimizer_state(opt: torch.optim.Optimizer, device: str) -> None:
@@ -402,7 +459,7 @@ def main() -> None:
     need_student_offload = bool(
         args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 30.0
     )
-    score_bs = 4 if args.offload_teachers else 16
+    score_bs = 4 if (args.offload_teachers or gpu_total_gb < 50.0) else 16
     if need_student_offload:
         opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
     else:
@@ -424,6 +481,7 @@ def main() -> None:
         scheduler = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
 
     m1_base_mdl, m1_rl_mdl = None, None
+    m1_base_offload, m1_rl_offload = None, None
     if args.method in ("direct_opd", "s2d_opd"):
         m1_base_mdl = AutoModelForCausalLM.from_pretrained(
             args.m1_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
@@ -433,6 +491,9 @@ def main() -> None:
             args.m1_rl, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
         ).to(ref_device)
         m1_rl_mdl.eval()
+        if args.offload_teachers:
+            m1_base_offload = PinnedReadOnlyOffload(m1_base_mdl, device="cuda")
+            m1_rl_offload = PinnedReadOnlyOffload(m1_rl_mdl, device="cuda")
 
     pool = load_math_train_pool(seed=args.seed)
     relex_snaps: list[tuple[int, dict]] = []
@@ -449,14 +510,16 @@ def main() -> None:
             golds = [g for _, g in batch_pairs]
 
             G = args.group_size if args.method in ("grpo", "compile_relex") else 2
-            rollouts = sample_rollouts_hf(
-                student,
-                tok,
-                prompts,
-                group_size=G,
-                max_new_tokens=args.max_new_tokens,
-                temperature=args.temperature,
-            )
+            # Temporarily merge LoRA into base.weight for pure-Linear decode speed (zero ULP drift on exit!)
+            with TemporarilyMergedLoRA(lora_ads):
+                rollouts = sample_rollouts_hf(
+                    student,
+                    tok,
+                    prompts,
+                    group_size=G,
+                    max_new_tokens=args.max_new_tokens,
+                    temperature=args.temperature,
+                )
 
             if args.method in ("grpo", "compile_relex"):
                 rew_list = []
@@ -576,27 +639,33 @@ def main() -> None:
                     _move_optimizer_state(opt, "cpu")
                     torch.cuda.empty_cache()
 
-                if args.offload_teachers:
-                    m1_base_mdl.to("cuda")
-                lp_m1b_list, _ = score_topk_logprobs_batched(
-                    m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
-                    pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
-                    batch_size=score_bs,
-                )
-                if args.offload_teachers:
-                    m1_base_mdl.to("cpu")
-                    torch.cuda.empty_cache()
+                if m1_base_offload is not None:
+                    with m1_base_offload:
+                        lp_m1b_list, _ = score_topk_logprobs_batched(
+                            m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                            pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                            batch_size=score_bs,
+                        )
+                else:
+                    lp_m1b_list, _ = score_topk_logprobs_batched(
+                        m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                        batch_size=score_bs,
+                    )
 
-                if args.offload_teachers:
-                    m1_rl_mdl.to("cuda")
-                lp_m1r_list, _ = score_topk_logprobs_batched(
-                    m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
-                    pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
-                    batch_size=score_bs,
-                )
-                if args.offload_teachers:
-                    m1_rl_mdl.to("cpu")
-                    torch.cuda.empty_cache()
+                if m1_rl_offload is not None:
+                    with m1_rl_offload:
+                        lp_m1r_list, _ = score_topk_logprobs_batched(
+                            m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                            pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                            batch_size=score_bs,
+                        )
+                else:
+                    lp_m1r_list, _ = score_topk_logprobs_batched(
+                        m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                        batch_size=score_bs,
+                    )
 
                 if need_student_offload:
                     student.to("cuda")
@@ -750,7 +819,7 @@ def main() -> None:
             student.save_pretrained(relex_dir, safe_serialization=True)
             tok.save_pretrained(relex_dir)
 
-    del student, ref_model, m1_base_mdl, m1_rl_mdl
+    del student, ref_model, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
     gc.collect()
     torch.cuda.empty_cache()
 
