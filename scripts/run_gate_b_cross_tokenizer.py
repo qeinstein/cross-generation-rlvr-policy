@@ -4,9 +4,11 @@
 Supports:
   - Step 6 (`--audit-only`): Measures UTF-8 byte-boundary alignment and shared top-K mass
     on top-20% forks vs. routine 80% tokens across disjoint tokenizers.
-  - Steps 7-8 (full run): Runs Variant A (Shared-Support) and/or Variant B (Offline BPM)
-    for both `af` (absorption-filtered) and `raw_rl` (fork-anchored) on cross-lab / cross-arch
-    pairs (e.g. Qwen2.5-14B-SimpleRL -> Llama-3.1-8B-Base or -> Qwen3.5-9B-Base).
+  - Steps 7-8 (full run): Runs Variant A (Shared-Support) and/or Variant B (KV-cached Offline BPM)
+    with Step 5's locked zero-tuning ForkCompile-Default recipe (automatic 1R vs 2R Proximal Moving
+    Anchor triggered by Proposition-2 Step-0 `median(|Delta_RL|_fork) < tau_delta = 0.25`, pure Rank-1
+    r=1, alpha=1.0, muP+KL_0 auto-LR, 10% warmup, cosine decay, best-epoch restoration) and exact
+    MergedModelContext auto-selection for hybrid/VLM models like Qwen3.5-9B-Base.
 
 Example:
   python3 scripts/run_gate_b_cross_tokenizer.py \
@@ -22,7 +24,9 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import torch
@@ -33,20 +37,66 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.compiler.cross_tokenizer import (
     audit_tokenizer_invariance,
+    build_cross_tokenizer_round2_proximal_targets,
     build_cross_tokenizer_targets,
     cache_cross_tokenizer_teacher_on_forks,
+    compute_cross_tokenizer_shift_diagnostics,
 )
+from src.compiler.default_recipe import DEFAULT_CONFIG, should_run_round2
 from src.compiler.offline_compiler import (
     cache_m2_topk_batched,
+    cache_student_at_topidx_batched,
     fit_rank_adapter_kl,
     generate_unlabeled_prefixes_vllm,
     load_text_causal_lm,
     load_unlabeled_math_calibration_prompts,
 )
-from src.compiler.rank_adapter import attach_rank_adapters
+from src.compiler.rank_adapter import attach_rank_adapters, load_rank_adapters, save_rank_adapters
 from src.eval_harness.accounting import ComputeTracker
-from src.eval_harness.model_loader import AdapterSpec
+from src.eval_harness.model_loader import (
+    AdapterSpec,
+    MergedModelContext,
+    export_adapters_as_peft_dir,
+    should_prefer_merged_vllm,
+)
 from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
+
+
+def _generate_r2_prefixes(
+    base_model: str,
+    r1_adapter_pt: Path,
+    prompts_r2: list[str],
+    *,
+    seed: int,
+    rank: int,
+    gpu_mem_util: float,
+) -> list[dict]:
+    """Generate Round-2 prefixes P_2 ~ pi_1 using fast vLLM LoRA or exact MergedModelContext for hybrid/VLMs."""
+    if should_prefer_merged_vllm(base_model):
+        with MergedModelContext(base_model, [AdapterSpec(path=str(r1_adapter_pt), scale=1.0)]) as merged_dir:
+            return generate_unlabeled_prefixes_vllm(
+                merged_dir,
+                prompts_r2,
+                seed=seed,
+                gpu_memory_utilization=gpu_mem_util,
+            )
+
+    peft_tmp = Path(tempfile.mkdtemp(prefix="ct_r1_peft_"))
+    try:
+        r1_peft_dir, _ = export_adapters_as_peft_dir(
+            [AdapterSpec(path=str(r1_adapter_pt), scale=1.0)],
+            peft_tmp / "peft",
+        )
+        return generate_unlabeled_prefixes_vllm(
+            base_model,
+            prompts_r2,
+            seed=seed,
+            gpu_memory_utilization=gpu_mem_util,
+            lora_path=r1_peft_dir,
+            max_lora_rank=max(8, rank),
+        )
+    finally:
+        shutil.rmtree(peft_tmp, ignore_errors=True)
 
 
 def main() -> None:
@@ -56,16 +106,23 @@ def main() -> None:
     parser.add_argument("--m2-base", required=True)
     parser.add_argument("--scale", required=True, help="Label e.g. 8B_llama31 or 9B_qwen35")
     parser.add_argument("--n-calib", type=int, default=256)
+    parser.add_argument("--n-calib-r2", type=int, default=256)
     parser.add_argument("--top-k", type=int, default=64)
-    parser.add_argument("--fork-frac", type=float, default=0.20)
-    parser.add_argument("--rank", type=int, default=1)
-    parser.add_argument("--epochs", type=int, default=6)
-    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--fork-frac", type=float, default=DEFAULT_CONFIG.fork_frac)
+    parser.add_argument("--rank", type=int, default=DEFAULT_CONFIG.rank)
+    parser.add_argument("--epochs", type=int, default=DEFAULT_CONFIG.epochs_r1)
+    parser.add_argument("--epochs-r2", type=int, default=DEFAULT_CONFIG.epochs_r2)
+    parser.add_argument("--lr", type=float, default=DEFAULT_CONFIG.base_lr)
+    parser.add_argument("--tau-delta", type=float, default=DEFAULT_CONFIG.tau_delta)
+    parser.add_argument("--auto-round2", dest="auto_round2", action="store_true", default=True)
+    parser.add_argument("--no-auto-round2", dest="auto_round2", action="store_false")
+    parser.add_argument("--force-round2", action="store_true")
     parser.add_argument("--micro-batch-size", type=int, default=8)
     parser.add_argument("--grad-checkpointing", action="store_true")
     parser.add_argument("--cache-batch-size", type=int, default=16)
     parser.add_argument("--use-bpm", action="store_true", help="Enable Variant B Offline Byte-Prefix Marginalization")
-    parser.add_argument("--shift-modes", nargs="+", choices=["af", "raw_rl"], default=["af", "raw_rl"])
+    parser.add_argument("--shift-modes", nargs="+", choices=["af", "raw_rl"], default=["raw_rl"])
+    parser.add_argument("--reuse-step6-cache", default=None, help="Optional Step-6 student prefix/topk .pt cache")
     parser.add_argument("--audit-only", action="store_true", help="Only run Step 6 tokenizer-invariance audit")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
@@ -97,9 +154,12 @@ def main() -> None:
                 "variant": variant_tag,
                 "seed": args.seed,
                 "n_calib": args.n_calib,
+                "n_calib_r2": args.n_calib_r2,
                 "top_k": args.top_k,
                 "fork_frac": args.fork_frac,
                 "rank": args.rank,
+                "tau_delta": args.tau_delta,
+                "auto_round2": args.auto_round2,
                 "suites": args.suites,
             },
             "variants": {},
@@ -111,7 +171,15 @@ def main() -> None:
         tok_stu.pad_token_id = tok_stu.eos_token_id
     stu_vocab = len(tok_stu)
 
-    # Step 6A: Generate student prefixes + cache M2_base top-K & entropy
+    _prompt_pool: list[str] | None = None
+
+    def _get_prompt_pool() -> list[str]:
+        nonlocal _prompt_pool
+        if _prompt_pool is None:
+            _prompt_pool = load_unlabeled_math_calibration_prompts(args.n_calib + args.n_calib_r2, seed=args.seed)
+        return _prompt_pool
+
+    # Round-1 buffer: generate or load student prefixes + cache M2_base top-K & teachers on forks
     if cache_file.exists():
         print(f"[Gate B] Loading cached cross-tokenizer buffer from {cache_file}", flush=True)
         obj = torch.load(cache_file, map_location="cpu", weights_only=False)
@@ -123,23 +191,36 @@ def main() -> None:
             scale=args.scale,
             method=f"ct_cache_{variant_tag}",
         )
-        prompts = load_unlabeled_math_calibration_prompts(args.n_calib, seed=args.seed)
-        with tracker.stage("prefix_gen"):
-            seqs = generate_unlabeled_prefixes_vllm(
-                args.m2_base, prompts, seed=args.seed, gpu_memory_utilization=args.gpu_mem_util
-            )
+        if args.reuse_step6_cache and Path(args.reuse_step6_cache).exists():
+            print(f"[Gate B] Reusing Step-6 student cache from {args.reuse_step6_cache}", flush=True)
+            s6_obj = torch.load(args.reuse_step6_cache, map_location="cpu", weights_only=False)
+            seqs = s6_obj["seqs"]
+            s6_t = s6_obj.get("timing", {})
+            if s6_t.get("prefix_gen_sec", 0.0) > 0:
+                tracker.record_stage("prefix_gen", float(s6_t["prefix_gen_sec"]))
+            if s6_t.get("logit_cache_sec", 0.0) > 0:
+                tracker.record_stage("logit_cache", float(s6_t["logit_cache_sec"]))
+        else:
+            with tracker.stage("prefix_gen"):
+                prompts_r1 = _get_prompt_pool()[: args.n_calib]
+                seqs = generate_unlabeled_prefixes_vllm(
+                    args.m2_base, prompts_r1, seed=args.seed, gpu_memory_utilization=args.gpu_mem_util
+                )
 
-        with tracker.stage("logit_cache"):
-            m2 = load_text_causal_lm(args.m2_base, device="cuda")
-            cache_m2_topk_batched(
-                m2, seqs, shared_vocab=stu_vocab, top_k=args.top_k,
-                pad_token_id=tok_stu.pad_token_id, batch_size=args.cache_batch_size,
-            )
-            del m2
-            gc.collect()
-            torch.cuda.empty_cache()
+            with tracker.stage("logit_cache"):
+                m2 = load_text_causal_lm(args.m2_base, device="cuda")
+                cache_m2_topk_batched(
+                    m2,
+                    seqs,
+                    shared_vocab=stu_vocab,
+                    top_k=args.top_k,
+                    pad_token_id=tok_stu.pad_token_id,
+                    batch_size=args.cache_batch_size,
+                )
+                del m2
+                gc.collect()
+                torch.cuda.empty_cache()
 
-        # Step 6B: Run tokenizer-invariance audit before loading teachers
         inv_audit = audit_tokenizer_invariance(seqs, tok_stu, tok_tea, fork_frac=args.fork_frac)
         report["tokenizer_invariance_audit"] = inv_audit
         atomic_write_json(out_file, report)
@@ -150,12 +231,24 @@ def main() -> None:
 
         with tracker.stage("logit_cache"):
             cache_cross_tokenizer_teacher_on_forks(
-                args.m1_base, seqs, tok_stu, tok_tea,
-                key="lp_m1_base", fork_frac=args.fork_frac, use_bpm=args.use_bpm,
+                args.m1_base,
+                seqs,
+                tok_stu,
+                tok_tea,
+                key="lp_m1_base",
+                fork_frac=args.fork_frac,
+                use_bpm=args.use_bpm,
+                batch_size=args.cache_batch_size,
             )
             cache_cross_tokenizer_teacher_on_forks(
-                args.m1_rl, seqs, tok_stu, tok_tea,
-                key="lp_m1_rl", fork_frac=args.fork_frac, use_bpm=args.use_bpm,
+                args.m1_rl,
+                seqs,
+                tok_stu,
+                tok_tea,
+                key="lp_m1_rl",
+                fork_frac=args.fork_frac,
+                use_bpm=args.use_bpm,
+                batch_size=args.cache_batch_size,
             )
 
         cs = tracker.summary()
@@ -164,15 +257,27 @@ def main() -> None:
 
     if "tokenizer_invariance_audit" not in report:
         report["tokenizer_invariance_audit"] = audit_tokenizer_invariance(
-            seqs, tok_stu, tok_tea, fork_frac=args.fork_frac
+            seqs, tok_stu, tok_tea, fork_frac=args.fork_frac, use_cached_alignment=True
         )
+
+    ct_diag = compute_cross_tokenizer_shift_diagnostics(seqs, fork_frac=args.fork_frac)
+    auto_r2 = should_run_round2(ct_diag, tau_delta=args.tau_delta)
+    run_r2 = True if args.force_round2 else (auto_r2 if args.auto_round2 else False)
+    report["shift_diagnostics"] = ct_diag
     report["meta"]["cache_timing"] = cache_timing
+    report["meta"]["auto_triggered_round2"] = auto_r2
+    report["meta"]["rounds_planned"] = 2 if run_r2 else 1
     atomic_write_json(out_file, report)
+    print(
+        f"[Gate B Step-0 Diag] med_abs_delta_rl_forks={ct_diag['median_abs_delta_rl_forks']:.5f} "
+        f"(tau={args.tau_delta}) -> auto_r2={auto_r2}, run_r2={run_r2}",
+        flush=True,
+    )
 
     if args.audit_only:
         return
 
-    # Steps 7-8: Fit Rank-r adapters for each shift_mode (af vs raw_rl)
+    # Steps 7-8: Fit pure Rank-r adapters for each shift_mode (1R or automatic 2R Proximal Moving Anchor)
     modes_to_fit = []
     for sm in args.shift_modes:
         vname = f"ct_{variant_tag}_{sm}"
@@ -181,56 +286,195 @@ def main() -> None:
         if not existing or ("eval" not in existing and not ad_path.exists()):
             modes_to_fit.append((sm, vname, ad_path))
 
-    if modes_to_fit:
+    for sm, vname, ad_path in modes_to_fit:
+        v_tracker = ComputeTracker(
+            run_id=f"gate_b_{args.scale}_{vname}_s{args.seed}",
+            scale=args.scale,
+            method=vname,
+        )
+        v_tracker.record_stage("prefix_gen", cache_timing["prefix_gen_sec"])
+        v_tracker.record_stage("logit_cache", cache_timing["logit_cache_sec"])
+
         student = load_text_causal_lm(args.m2_base, device="cuda")
         for p in student.parameters():
             p.requires_grad = False
         adapters = attach_rank_adapters(student, rank=args.rank)
 
-        for sm, vname, ad_path in modes_to_fit:
-            v_tracker = ComputeTracker(
-                run_id=f"gate_b_{args.scale}_{vname}_s{args.seed}",
-                scale=args.scale,
-                method=vname,
-            )
-            v_tracker.record_stage("prefix_gen", cache_timing["prefix_gen_sec"])
-            v_tracker.record_stage("logit_cache", cache_timing["logit_cache_sec"])
+        targets_r1, ct_stats_r1 = build_cross_tokenizer_targets(
+            seqs, shift_mode=sm, fork_frac=args.fork_frac
+        )
+        fit_r1 = fit_rank_adapter_kl(
+            student,
+            adapters,
+            seqs,
+            targets_r1,
+            shared_vocab=stu_vocab,
+            pad_token_id=tok_stu.pad_token_id,
+            epochs=args.epochs,
+            micro_batch_size=args.micro_batch_size,
+            lr=args.lr,
+            eta_min=1e-5,
+            grad_checkpointing=args.grad_checkpointing,
+            seed=args.seed,
+            save_path=ad_path if not run_r2 else None,
+            tracker=v_tracker,
+            warm_start=False,
+            auto_lr=True,
+            ref_key="lp_m2",
+            warmup_frac=0.10,
+            restore_best_epoch=True,
+        )
 
-            targets, ct_stats = build_cross_tokenizer_targets(
-                seqs, shift_mode=sm, fork_frac=args.fork_frac
-            )
-            fit_info = fit_rank_adapter_kl(
-                student,
-                adapters,
-                seqs,
-                targets,
-                shared_vocab=stu_vocab,
-                pad_token_id=tok_stu.pad_token_id,
-                epochs=args.epochs,
-                micro_batch_size=args.micro_batch_size,
-                lr=args.lr,
-                eta_min=1e-5,
-                grad_checkpointing=args.grad_checkpointing,
-                seed=args.seed,
-                save_path=ad_path,
-                tracker=v_tracker,
-                auto_lr=True,
-                warmup_frac=0.10,
-                restore_best_epoch=True,
-            )
-            v_tracker.append_ledger()
-            report["variants"][vname] = {
-                "shift_mode": sm,
-                "ct_stats": ct_stats,
-                "compile": fit_info,
-                "compute": v_tracker.summary(),
-                "adapter_path": str(ad_path),
-            }
-            atomic_write_json(out_file, report)
+        variant_entry: dict = {
+            "shift_mode": sm,
+            "rounds_executed": 1,
+            "auto_triggered_round2": auto_r2,
+            "ct_stats": ct_stats_r1,
+            "compile": fit_r1,
+            "adapter_path": str(ad_path),
+        }
+
+        if run_r2:
+            r1_tmp_dir = Path(tempfile.mkdtemp(prefix="ct_r1_"))
+            r1_tmp_pt = r1_tmp_dir / "r1_adapter.pt"
+            save_rank_adapters(adapters, r1_tmp_pt)
+
+            # Free student completely before vLLM + 14B teacher loading (saves ~18 GB CPU/GPU RAM)
+            del student, adapters
+            gc.collect()
+            torch.cuda.empty_cache()
+
+            try:
+                r2_cache_file = adapter_dir / f"ct_r2_{args.scale}_{vname}_s{args.seed}.pt"
+                if r2_cache_file.exists():
+                    print(f"[Gate B R2] Loading cached Round-2 buffer from {r2_cache_file}", flush=True)
+                    seqs_r2 = torch.load(r2_cache_file, map_location="cpu", weights_only=False)["seqs"]
+                else:
+                    with v_tracker.stage("prefix_gen"):
+                        prompts_r2 = _get_prompt_pool()[args.n_calib : args.n_calib + args.n_calib_r2]
+                        seqs_r2 = _generate_r2_prefixes(
+                            args.m2_base,
+                            r1_tmp_pt,
+                            prompts_r2,
+                            seed=args.seed + 1000,
+                            rank=args.rank,
+                            gpu_mem_util=args.gpu_mem_util,
+                        )
+                    torch.save({"seqs": seqs_r2}, r2_cache_file)
+
+                # Cache frozen M2_base (scale=0) on P_2 and Round-1 policy pi_1 (scale=1) on B_2 = B_1 U P_2
+                student = load_text_causal_lm(args.m2_base, device="cuda")
+                for p in student.parameters():
+                    p.requires_grad = False
+                adapters = attach_rank_adapters(student, rank=args.rank)
+                load_rank_adapters(adapters, r1_tmp_pt)
+
+                b2 = list(seqs) + list(seqs_r2)
+                with v_tracker.stage("logit_cache"):
+                    if not all("lp_m2" in s and "top_idx" in s for s in seqs_r2):
+                        for ad in adapters.values():
+                            ad.scale = 0.0
+                        cache_m2_topk_batched(
+                            student,
+                            seqs_r2,
+                            shared_vocab=stu_vocab,
+                            top_k=args.top_k,
+                            pad_token_id=tok_stu.pad_token_id,
+                            batch_size=args.cache_batch_size,
+                        )
+                    for ad in adapters.values():
+                        ad.scale = 1.0
+                    cache_student_at_topidx_batched(
+                        student,
+                        b2,
+                        lp_key="lp_pi1",
+                        ent_key="ent_pi1",
+                        shared_vocab=stu_vocab,
+                        pad_token_id=tok_stu.pad_token_id,
+                        batch_size=args.cache_batch_size,
+                    )
+
+                del student, adapters
+                gc.collect()
+                torch.cuda.empty_cache()
+
+                # Incremental teacher scoring on B_2: scores P_2 + only newly-flipped H(pi_1) forks in B_1
+                with v_tracker.stage("logit_cache"):
+                    cache_cross_tokenizer_teacher_on_forks(
+                        args.m1_base,
+                        b2,
+                        tok_stu,
+                        tok_tea,
+                        key="lp_m1_base",
+                        fork_frac=args.fork_frac,
+                        fork_ent_key="ent_pi1",
+                        only_missing=True,
+                        use_bpm=args.use_bpm,
+                        batch_size=args.cache_batch_size,
+                    )
+                    cache_cross_tokenizer_teacher_on_forks(
+                        args.m1_rl,
+                        b2,
+                        tok_stu,
+                        tok_tea,
+                        key="lp_m1_rl",
+                        fork_frac=args.fork_frac,
+                        fork_ent_key="ent_pi1",
+                        only_missing=True,
+                        use_bpm=args.use_bpm,
+                        batch_size=args.cache_batch_size,
+                    )
+                torch.save({"seqs": seqs_r2}, r2_cache_file)
+
+                # Reload student with Round-1 Rank-1 weights and warm-start Round 2 (exact fixed-point Moving Anchor)
+                student = load_text_causal_lm(args.m2_base, device="cuda")
+                for p in student.parameters():
+                    p.requires_grad = False
+                adapters = attach_rank_adapters(student, rank=args.rank)
+                load_rank_adapters(adapters, r1_tmp_pt)
+                for ad in adapters.values():
+                    ad.scale = 1.0
+
+                targets_r2, ct_stats_r2 = build_cross_tokenizer_round2_proximal_targets(
+                    b2, shift_mode=sm, fork_frac=args.fork_frac
+                )
+                fit_r2 = fit_rank_adapter_kl(
+                    student,
+                    adapters,
+                    b2,
+                    targets_r2,
+                    shared_vocab=stu_vocab,
+                    pad_token_id=tok_stu.pad_token_id,
+                    epochs=args.epochs_r2,
+                    micro_batch_size=args.micro_batch_size,
+                    lr=args.lr,
+                    eta_min=1e-5,
+                    grad_checkpointing=args.grad_checkpointing,
+                    seed=args.seed + 1000,
+                    save_path=ad_path,
+                    tracker=v_tracker,
+                    warm_start=True,
+                    auto_lr=True,
+                    ref_key="lp_pi1",
+                    warmup_frac=0.10,
+                    restore_best_epoch=True,
+                )
+                variant_entry["rounds_executed"] = 2
+                variant_entry["round1"] = {"ct_stats": ct_stats_r1, "compile": fit_r1}
+                variant_entry["round2"] = {"ct_stats": ct_stats_r2, "compile": fit_r2}
+                variant_entry["ct_stats"] = ct_stats_r2
+                variant_entry["compile"] = fit_r2
+            finally:
+                shutil.rmtree(r1_tmp_dir, ignore_errors=True)
 
         del student, adapters
         gc.collect()
         torch.cuda.empty_cache()
+
+        v_tracker.append_ledger()
+        variant_entry["compute"] = v_tracker.summary()
+        report["variants"][vname] = variant_entry
+        atomic_write_json(out_file, report)
 
     if args.skip_eval:
         return

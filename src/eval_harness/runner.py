@@ -239,7 +239,28 @@ class VLLMEvaluator:
             kwargs["enable_lora"] = True
             kwargs["max_lora_rank"] = max_lora_rank
             kwargs["max_loras"] = max_loras
-        self.llm = LLM(**kwargs)
+        # Skip unused vision tower memory when evaluating multimodal models (e.g. Qwen3.5-9B-Base) on text
+        try:
+            from transformers import AutoConfig
+
+            hf_cfg = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
+            if getattr(hf_cfg, "vision_config", None) is not None:
+                kwargs["language_model_only"] = True
+        except Exception:
+            pass
+        try:
+            self.llm = LLM(**kwargs)
+        except TypeError:
+            if "language_model_only" in kwargs:
+                kwargs.pop("language_model_only")
+                kwargs["limit_mm_per_prompt"] = {"image": 0, "video": 0}
+                try:
+                    self.llm = LLM(**kwargs)
+                except TypeError:
+                    kwargs.pop("limit_mm_per_prompt", None)
+                    self.llm = LLM(**kwargs)
+            else:
+                raise
         self.tokenizer = self.llm.get_tokenizer()
         self.seed = seed
         self.enable_lora = enable_lora
@@ -556,6 +577,7 @@ def evaluate_variants_single_vllm_session(
     n_samples_override: int | None = None,
     max_new_tokens_override: int | None = None,
     on_variant_done=None,
+    prefer_merged: bool | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Evaluate Base + N adapter variants in ONE persistent vLLM session with simultaneous multi-LoRA batching.
 
@@ -566,6 +588,8 @@ def evaluate_variants_single_vllm_session(
       3. Mega-batched multi-suite generation (zero pipeline drain between benchmarks).
       4. Tight max_model_len + max_num_seqs=1024 + optional FP8 KV-cache on H100.
       5. Background CPU verification overlapped with the next GPU chunk (~0s verify overhead).
+    Automatically uses exact MergedModelContext for multimodal/hybrid models (e.g. Qwen3.5 Gated DeltaNet)
+    when `prefer_merged` is None or True so every linear projection is evaluated identically.
     """
     import concurrent.futures
     import shutil
@@ -574,23 +598,33 @@ def evaluate_variants_single_vllm_session(
     eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override)
     has_adapters = any(len(v[1]) > 0 for v in variants)
 
-    try:
-        evaluator = VLLMEvaluator(
-            base_model,
-            seed=seed,
-            tensor_parallel_size=tensor_parallel_size,
-            gpu_memory_utilization=gpu_memory_utilization,
-            max_model_len=eff_max_len,
-            enable_lora=has_adapters,
-            max_lora_rank=max_lora_rank,
-            max_loras=max_loras,
-            kv_cache_dtype=kv_cache_dtype,
-        )
-        lora_mode = True
-    except Exception as e:
-        print(f"[vLLM LoRA fallback] Native LoRA init failed ({e}); falling back to merged eval.", flush=True)
+    use_merged = bool(prefer_merged)
+    if prefer_merged is None and has_adapters:
+        from .model_loader import should_prefer_merged_vllm
+
+        use_merged = should_prefer_merged_vllm(base_model)
+
+    if use_merged:
         lora_mode = False
         evaluator = None
+    else:
+        try:
+            evaluator = VLLMEvaluator(
+                base_model,
+                seed=seed,
+                tensor_parallel_size=tensor_parallel_size,
+                gpu_memory_utilization=gpu_memory_utilization,
+                max_model_len=eff_max_len,
+                enable_lora=has_adapters,
+                max_lora_rank=max_lora_rank,
+                max_loras=max_loras,
+                kv_cache_dtype=kv_cache_dtype,
+            )
+            lora_mode = True
+        except Exception as e:
+            print(f"[vLLM LoRA fallback] Native LoRA init failed ({e}); falling back to merged eval.", flush=True)
+            lora_mode = False
+            evaluator = None
 
     results: dict[str, dict[str, Any]] = {}
     assert_no_think = prompt_mode == "instruct"

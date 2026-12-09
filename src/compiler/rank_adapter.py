@@ -85,6 +85,21 @@ def save_rank_adapters(adapters: dict[str, RankKLinear], path: str | Path) -> in
     return int(out_path.stat().st_size)
 
 
+def load_rank_adapters(adapters: dict[str, RankKLinear], path: str | Path) -> int:
+    """Load saved .pt adapter factors back into attached RankKLinear wrappers in-place."""
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    n_loaded = 0
+    for k, tensors in state.items():
+        if k not in adapters:
+            raise KeyError(f"Saved adapter module '{k}' not found in attached adapters")
+        ad = adapters[k]
+        with torch.no_grad():
+            ad.lora_A.copy_(tensors["lora_A"].to(device=ad.lora_A.device, dtype=ad.lora_A.dtype))
+            ad.lora_B.copy_(tensors["lora_B"].to(device=ad.lora_B.device, dtype=ad.lora_B.dtype))
+        n_loaded += 1
+    return n_loaded
+
+
 def merge_and_unwrap_rank_adapters(model: nn.Module) -> int:
     """Merge all attached RankKLinear adapters into their base nn.Linear weights and unwrap them.
 

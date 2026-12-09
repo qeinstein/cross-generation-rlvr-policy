@@ -446,6 +446,113 @@ def compute_shared_support_fork_target(
     return p_batch.squeeze(0)
 
 
+def _slice_and_repeat_kv_cache(past_kv, prefix_len: int, batch_size: int):
+    """Slice a batch=1 KV cache to `prefix_len` and repeat to `batch_size` across transformers 4.x & 5.x."""
+    if hasattr(past_kv, "layers"):
+        from transformers.cache_utils import DynamicCache
+
+        cache = DynamicCache()
+        for layer_idx, lyr in enumerate(past_kv.layers):
+            k_t = getattr(lyr, "keys", None)
+            v_t = getattr(lyr, "values", None)
+            if k_t is None or v_t is None or k_t.ndim != 4 or k_t.shape[2] < prefix_len:
+                return None
+            k = k_t[:, :, :prefix_len, :].expand(batch_size, -1, -1, -1).contiguous()
+            v = v_t[:, :, :prefix_len, :].expand(batch_size, -1, -1, -1).contiguous()
+            cache.update(k, v, layer_idx)
+        return cache
+    if hasattr(past_kv, "key_cache") and hasattr(past_kv, "value_cache"):
+        from transformers.cache_utils import DynamicCache
+
+        cache = DynamicCache()
+        for layer_idx, (k_t, v_t) in enumerate(zip(past_kv.key_cache, past_kv.value_cache)):
+            if k_t is None or v_t is None or k_t.ndim != 4 or k_t.shape[2] < prefix_len:
+                return None
+            k = k_t[:, :, :prefix_len, :].expand(batch_size, -1, -1, -1).contiguous()
+            v = v_t[:, :, :prefix_len, :].expand(batch_size, -1, -1, -1).contiguous()
+            cache.update(k, v, layer_idx)
+        return cache
+    if isinstance(past_kv, (tuple, list)):
+        out_layers = []
+        for item in past_kv:
+            if not isinstance(item, (tuple, list)) or len(item) < 2:
+                return None
+            k_t, v_t = item[0], item[1]
+            if k_t is None or v_t is None or k_t.ndim != 4 or k_t.shape[2] < prefix_len:
+                return None
+            out_layers.append(
+                (
+                    k_t[:, :, :prefix_len, :].expand(batch_size, -1, -1, -1).contiguous(),
+                    v_t[:, :, :prefix_len, :].expand(batch_size, -1, -1, -1).contiguous(),
+                )
+            )
+        return tuple(out_layers)
+    return None
+
+
+@torch.inference_mode()
+def score_multitoken_candidates_bpm_kv_cached(
+    teacher_model: nn.Module,
+    full_seq_past_kv,
+    prefix_len: int,
+    first_step_logprobs: torch.Tensor,
+    cand_teacher_ids_list: Sequence[Sequence[int]],
+    *,
+    pad_token_id: int = 0,
+    max_cand_batch: int = 16,
+    device: str = "cuda",
+) -> list[float]:
+    """Variant B (KV-cached): Exact chain-rule log-probs reusing sequence prefix KV cache (~100x faster)."""
+    vocab_lim = int(first_step_logprobs.numel())
+    results: list[float] = [-1e9] * len(cand_teacher_ids_list)
+    multi_items: list[tuple[int, Sequence[int]]] = []
+    for idx, cids in enumerate(cand_teacher_ids_list):
+        if not cids or any(int(c) < 0 or int(c) >= vocab_lim for c in cids):
+            continue
+        lp0 = float(first_step_logprobs[int(cids[0])].item())
+        results[idx] = lp0
+        if len(cids) >= 2:
+            multi_items.append((idx, cids))
+
+    if not multi_items:
+        return results
+
+    for cs in range(0, len(multi_items), max(1, max_cand_batch)):
+        chunk_items = multi_items[cs : cs + max(1, max_cand_batch)]
+        b_cand = len(chunk_items)
+        max_cont = max(len(cids) - 1 for _, cids in chunk_items)
+        sliced_kv = _slice_and_repeat_kv_cache(full_seq_past_kv, prefix_len, b_cand)
+        if sliced_kv is None:
+            raise RuntimeError("Unsupported past_key_values structure for KV-cached BPM")
+
+        cont_inp = torch.full((b_cand, max_cont), pad_token_id, dtype=torch.long, device=device)
+        full_msk = torch.zeros((b_cand, prefix_len + max_cont), dtype=torch.long, device=device)
+        full_msk[:, :prefix_len] = 1
+        for bi, (_, cids) in enumerate(chunk_items):
+            clen = len(cids) - 1
+            cont_inp[bi, :clen] = torch.tensor(list(cids[:-1]), dtype=torch.long, device=device)
+            full_msk[bi, prefix_len : prefix_len + clen] = 1
+
+        pos_ids = torch.arange(prefix_len, prefix_len + max_cont, dtype=torch.long, device=device).unsqueeze(0).expand(
+            b_cand, -1
+        )
+        out = teacher_model(
+            input_ids=cont_inp,
+            attention_mask=full_msk,
+            position_ids=pos_ids,
+            past_key_values=sliced_kv,
+            use_cache=False,
+        )
+        logits = out.logits if hasattr(out, "logits") else out
+        for bi, (orig_idx, cids) in enumerate(chunk_items):
+            lp_total = results[orig_idx]
+            for j in range(1, len(cids)):
+                lg_j = logits[bi, j - 1].float()
+                lp_total += float((lg_j[int(cids[j])] - torch.logsumexp(lg_j, dim=-1)).item())
+            results[orig_idx] = lp_total
+    return results
+
+
 @torch.inference_mode()
 def score_multitoken_candidates_bpm_batched(
     teacher_model: nn.Module,
@@ -454,13 +561,15 @@ def score_multitoken_candidates_bpm_batched(
     cand_teacher_ids_list: Sequence[Sequence[int]],
     *,
     pad_token_id: int = 0,
+    max_cand_batch: int = 16,
     device: str = "cuda",
 ) -> list[float]:
-    """Variant B (batched): Exact offline chain-rule log-probs for multiple multi-subword candidates."""
+    """Variant B (batched uncached fallback): Exact offline chain-rule log-probs for multi-subword candidates."""
+    vocab_lim = int(first_step_logprobs.numel())
     results: list[float] = [-1e9] * len(cand_teacher_ids_list)
     multi_items: list[tuple[int, Sequence[int]]] = []
     for idx, cids in enumerate(cand_teacher_ids_list):
-        if not cids:
+        if not cids or any(int(c) < 0 or int(c) >= vocab_lim for c in cids):
             continue
         lp0 = float(first_step_logprobs[int(cids[0])].item())
         results[idx] = lp0
@@ -472,25 +581,27 @@ def score_multitoken_candidates_bpm_batched(
 
     base_len = int(prefix_teacher_ids.numel())
     pref_cpu = prefix_teacher_ids.cpu()
-    max_l = max(base_len + len(cids) - 1 for _, cids in multi_items)
-    inp = torch.full((len(multi_items), max_l), pad_token_id, dtype=torch.long, device=device)
-    msk = torch.zeros((len(multi_items), max_l), dtype=torch.long, device=device)
-    for bi, (_, cids) in enumerate(multi_items):
-        cont = torch.tensor(list(cids[:-1]), dtype=torch.long)
-        seq = torch.cat([pref_cpu, cont], dim=0)
-        L = int(seq.numel())
-        inp[bi, :L] = seq.to(device)
-        msk[bi, :L] = 1
+    for cs in range(0, len(multi_items), max(1, max_cand_batch)):
+        chunk_items = multi_items[cs : cs + max(1, max_cand_batch)]
+        max_l = max(base_len + len(cids) - 1 for _, cids in chunk_items)
+        inp = torch.full((len(chunk_items), max_l), pad_token_id, dtype=torch.long, device=device)
+        msk = torch.zeros((len(chunk_items), max_l), dtype=torch.long, device=device)
+        for bi, (_, cids) in enumerate(chunk_items):
+            cont = torch.tensor(list(cids[:-1]), dtype=torch.long)
+            seq = torch.cat([pref_cpu, cont], dim=0)
+            L = int(seq.numel())
+            inp[bi, :L] = seq.to(device)
+            msk[bi, :L] = 1
 
-    out = teacher_model(input_ids=inp, attention_mask=msk)
-    logits = out.logits if hasattr(out, "logits") else out
-    for bi, (orig_idx, cids) in enumerate(multi_items):
-        lp_total = results[orig_idx]
-        for j in range(1, len(cids)):
-            pos = base_len + j - 1
-            lp_j = F.log_softmax(logits[bi, pos].float(), dim=-1)
-            lp_total += float(lp_j[int(cids[j])].item())
-        results[orig_idx] = lp_total
+        out = teacher_model(input_ids=inp, attention_mask=msk)
+        logits = out.logits if hasattr(out, "logits") else out
+        for bi, (orig_idx, cids) in enumerate(chunk_items):
+            lp_total = results[orig_idx]
+            for j in range(1, len(cids)):
+                pos = base_len + j - 1
+                lg_j = logits[bi, pos].float()
+                lp_total += float((lg_j[int(cids[j])] - torch.logsumexp(lg_j, dim=-1)).item())
+            results[orig_idx] = lp_total
     return results
 
 
@@ -509,6 +620,33 @@ def score_multitoken_candidate_bpm(
     )[0]
 
 
+def _encode_bpm_candidate_exact(
+    student_tokenizer,
+    teacher_tokenizer,
+    vid: int,
+    stu_pieces: Sequence[str],
+    cache: dict[int, list[int]],
+    tea_special_ids: set[int] | None = None,
+) -> list[int]:
+    """Encode a non-atomic student token into teacher subwords, verifying exact UTF-8 round-trip identity."""
+    if vid in cache:
+        return cache[vid]
+    txt = stu_pieces[vid] if 0 <= vid < len(stu_pieces) else ""
+    if not txt or "\ufffd" in txt:
+        cache[vid] = []
+        return []
+    cids = teacher_tokenizer.encode(txt, add_special_tokens=False)
+    if not cids or (tea_special_ids and any(int(c) in tea_special_ids for c in cids)):
+        cache[vid] = []
+        return []
+    try:
+        rt = teacher_tokenizer.decode(cids, skip_special_tokens=False, clean_up_tokenization_spaces=False)
+    except TypeError:
+        rt = teacher_tokenizer.decode(cids, skip_special_tokens=False)
+    cache[vid] = cids if rt == txt else []
+    return cache[vid]
+
+
 @torch.inference_mode()
 def cache_cross_tokenizer_teacher_on_forks(
     teacher_model_id: str,
@@ -518,6 +656,8 @@ def cache_cross_tokenizer_teacher_on_forks(
     *,
     key: str,
     fork_frac: float = 0.20,
+    fork_ent_key: str = "ent_m2",
+    only_missing: bool = False,
     use_bpm: bool = False,
     bpm_min_prob: float = 0.01,
     batch_size: int = 16,
@@ -527,20 +667,25 @@ def cache_cross_tokenizer_teacher_on_forks(
     """Load ONE cross-tokenizer teacher in bf16 and score all byte-aligned fork positions vectorized.
 
     Uses length-sorted batched prefill + FORK-ONLY lm_head projection + 1D tensor lookup with
-    ZERO GPU->CPU .item() syncs for Variant A (~50x faster than unbatched scoring).
+    ZERO GPU->CPU .item() syncs for Variant A (~50x faster), and KV-cached prefix reuse for
+    Variant B BPM (~100x faster than uncached BPM). Supports incremental `only_missing=True`
+    scoring for Round-2 Moving Anchor over B_2 = B_1 U P_2 without redundant recomputation.
     """
     stu_p = build_vocab_piece_table(student_tokenizer)
     tea_p = build_vocab_piece_table(teacher_tokenizer)
     stu_to_tea = build_student_to_teacher_id_tensor(
         student_tokenizer, teacher_tokenizer, student_pieces=stu_p, teacher_pieces=tea_p
     )
-    all_ent = torch.cat([s["ent_m2"].float() for s in seqs], dim=0)
+    all_ent = torch.cat([s[fork_ent_key].float() for s in seqs], dim=0)
     fork_mask, _ = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
+    mask_key = f"shared_mask_{key}"
+    scored_key = f"_scored_{key}"
     seq_fork_masks: list[torch.Tensor] = []
     offset = 0
     for s in seqs:
         g_len = int(s["g_len"])
+        K = int(s["top_idx"].shape[1])
         seq_fork_masks.append(fork_mask[offset : offset + g_len])
         offset += g_len
         if "teacher_ids" not in s:
@@ -555,25 +700,61 @@ def cache_cross_tokenizer_teacher_on_forks(
             )
             s["teacher_ids"] = al["teacher_ids"]
             s["teacher_pos"] = al["teacher_pos"]
+        if (not only_missing) or (key not in s):
+            s[key] = torch.full((g_len, K), -1e9, dtype=torch.float32)
+            s[mask_key] = torch.zeros((g_len, K), dtype=torch.bool)
+            s[scored_key] = torch.zeros((g_len,), dtype=torch.bool)
+        else:
+            if mask_key not in s:
+                s[mask_key] = s.get("shared_mask", torch.zeros((g_len, K), dtype=torch.bool)).clone()
+            if scored_key not in s:
+                s[scored_key] = s[mask_key].any(dim=-1)
+
+    # Identify sequences that actually have at least one unscored aligned fork position
+    seq_active_ts: list[torch.Tensor] = []
+    valid_seq_idxs: list[int] = []
+    for i, s in enumerate(seqs):
+        L = int(s["teacher_ids"].numel())
+        if L <= 0:
+            seq_active_ts.append(torch.empty(0, dtype=torch.long))
+            continue
+        t_pos = s["teacher_pos"]
+        sfm = seq_fork_masks[i]
+        need = sfm & (t_pos >= 0) & (t_pos < L)
+        if only_missing:
+            need = need & (~s[scored_key])
+        ts = torch.nonzero(need, as_tuple=True)[0]
+        seq_active_ts.append(ts)
+        if int(ts.numel()) > 0:
+            valid_seq_idxs.append(i)
+
+    if not valid_seq_idxs:
+        for s in seqs:
+            m_keys = [k for k in s.keys() if k.startswith("shared_mask_")]
+            if m_keys:
+                comb = s[m_keys[0]].clone()
+                for mk in m_keys[1:]:
+                    comb = comb & s[mk]
+                s["shared_mask"] = comb
+        return
 
     mdl = load_text_causal_lm(teacher_model_id, device=device)
     mdl.eval()
 
-    tea_pad = teacher_tokenizer.pad_token_id if teacher_tokenizer.pad_token_id is not None else 0
+    raw_pad = getattr(teacher_tokenizer, "pad_token_id", None)
+    if raw_pad is None:
+        raw_pad = getattr(teacher_tokenizer, "eos_token_id", None)
+    tea_pad = int(raw_pad) if raw_pad is not None else 0
+    tea_special_ids = set(getattr(teacher_tokenizer, "all_special_ids", []) or [])
     backbone, lm_head = resolve_text_backbone_and_lm_head(mdl)
-
-    # Pre-allocate per-key tensors on CPU (order-independent shared mask per teacher key)
-    mask_key = f"shared_mask_{key}"
-    for s in seqs:
-        g_len, K = int(s["top_idx"].shape[0]), int(s["top_idx"].shape[1])
-        s[key] = torch.full((g_len, K), -1e9, dtype=torch.float32)
-        s[mask_key] = torch.zeros((g_len, K), dtype=torch.bool)
 
     stu_tids_cache: dict[int, list[int]] = {}
     stu_to_tea_dev = stu_to_tea.to(device)
-
-    valid_seq_idxs = [i for i, s in enumerate(seqs) if int(s["teacher_ids"].numel()) > 0]
+    n_lut = int(stu_to_tea_dev.numel())
     valid_seq_idxs.sort(key=lambda i: int(seqs[i]["teacher_ids"].numel()))
+
+    # Collect per-sequence BPM work items so we run KV-cached BPM once per sequence cleanly
+    bpm_by_seq: dict[int, list[tuple[int, int, list[int], list[list[int]]]]] = {}
 
     for st in range(0, len(valid_seq_idxs), batch_size):
         idxs = valid_seq_idxs[st : st + batch_size]
@@ -581,7 +762,6 @@ def cache_cross_tokenizer_teacher_on_forks(
         inp = torch.full((len(idxs), max_l), tea_pad, dtype=torch.long, device=device)
         msk = torch.zeros((len(idxs), max_l), dtype=torch.long, device=device)
 
-        # Collect ONLY aligned fork positions across the entire batch!
         fork_b, fork_u, fork_seq_i, fork_t = [], [], [], []
         for bi, i in enumerate(idxs):
             t_ids = seqs[i]["teacher_ids"]
@@ -589,9 +769,7 @@ def cache_cross_tokenizer_teacher_on_forks(
             inp[bi, :L] = t_ids.to(device, non_blocking=True)
             msk[bi, :L] = 1
             t_pos = seqs[i]["teacher_pos"]
-            sfm = seq_fork_masks[i]
-            active_ts = torch.nonzero(sfm & (t_pos >= 0) & (t_pos < L), as_tuple=True)[0]
-            for t_val in active_ts.tolist():
+            for t_val in seq_active_ts[i].tolist():
                 fork_b.append(bi)
                 fork_u.append(int(t_pos[t_val].item()))
                 fork_seq_i.append(i)
@@ -614,7 +792,12 @@ def cache_cross_tokenizer_teacher_on_forks(
         fork_top_idx = torch.stack([seqs[i]["top_idx"][t_val] for i, t_val in zip(fork_seq_i, fork_t)], dim=0).long().to(
             device, non_blocking=True
         )
-        tea_cand_ids = stu_to_tea_dev[fork_top_idx].long()  # (N_forks, K), -1 if non-atomic
+        in_lut = (fork_top_idx >= 0) & (fork_top_idx < n_lut)
+        tea_cand_ids = torch.where(
+            in_lut,
+            stu_to_tea_dev[fork_top_idx.clamp(0, max(0, n_lut - 1))].long(),
+            torch.full_like(fork_top_idx, -1),
+        )
         atomic_mask = (tea_cand_ids >= 0) & (tea_cand_ids < int(lg_forks.shape[-1]))
         safe_cand_ids = tea_cand_ids.clamp_min(0).clamp_max(int(lg_forks.shape[-1]) - 1)
 
@@ -623,50 +806,74 @@ def cache_cross_tokenizer_teacher_on_forks(
         for cs in range(0, n_forks, softmax_chunk):
             ce = min(n_forks, cs + softmax_chunk)
             chunk = lg_forks[cs:ce].float()
-            # Avoid materializing full (chunk, 248k) log_softmax tensor: lg_k - logsumexp(lg)
             log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
             gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z).cpu())
 
         lp_gathered = torch.cat(gathered_chunks, dim=0)
         atomic_mask_cpu = atomic_mask.cpu()
 
-        for row_i, (seq_i, t_val) in enumerate(zip(fork_seq_i, fork_t)):
+        for row_i, (seq_i, t_val, u_val) in enumerate(zip(fork_seq_i, fork_t, fork_u)):
             m_row = atomic_mask_cpu[row_i]
             seqs[seq_i][key][t_val] = torch.where(m_row, lp_gathered[row_i], torch.full_like(lp_gathered[row_i], -1e9))
             seqs[seq_i][mask_key][t_val] = m_row
+            seqs[seq_i][scored_key][t_val] = True
 
-        # Optional Variant B: batched BPM only for high-mass non-atomic fork candidates
-        if use_bpm:
-            for row_i, (seq_i, t_val, u_val) in enumerate(zip(fork_seq_i, fork_t, fork_u)):
-                m_row = atomic_mask_cpu[row_i]
+            if use_bpm:
                 row_p = F.softmax(seqs[seq_i]["lp_m2"][t_val].float(), dim=-1)
                 row_ids = seqs[seq_i]["top_idx"][t_val].tolist()
                 bpm_indices, bpm_cands = [], []
                 for k_i, vid in enumerate(row_ids):
                     if bool(m_row[k_i].item()) or float(row_p[k_i].item()) < bpm_min_prob:
                         continue
-                    if vid not in stu_tids_cache:
-                        b_v = decode_token_bytes(student_tokenizer, vid)
-                        txt = b_v.decode("utf-8", errors="ignore")
-                        stu_tids_cache[vid] = teacher_tokenizer.encode(txt, add_special_tokens=False) if txt else []
-                    if stu_tids_cache[vid]:
-                        bpm_indices.append(k_i)
-                        bpm_cands.append(stu_tids_cache[vid])
-                if bpm_cands:
-                    lp_u = F.log_softmax(lg_forks[row_i].float(), dim=-1)
-                    scores = score_multitoken_candidates_bpm_batched(
-                        mdl, seqs[seq_i]["teacher_ids"][: u_val + 1], lp_u, bpm_cands, pad_token_id=tea_pad, device=device
+                    cids = _encode_bpm_candidate_exact(
+                        student_tokenizer,
+                        teacher_tokenizer,
+                        vid,
+                        stu_p,
+                        stu_tids_cache,
+                        tea_special_ids=tea_special_ids,
                     )
-                    for k_i, sc in zip(bpm_indices, scores):
-                        seqs[seq_i][key][t_val, k_i] = sc
-                        seqs[seq_i][mask_key][t_val, k_i] = True
+                    if cids:
+                        bpm_indices.append(k_i)
+                        bpm_cands.append(cids)
+                if bpm_cands:
+                    bpm_by_seq.setdefault(seq_i, []).append((t_val, u_val, bpm_indices, bpm_cands))
 
-    # Intersect per-teacher valid masks into canonical shared_mask
+    # Optional Variant B: KV-cached per-sequence BPM (~100x faster than uncached full prefills)
+    if use_bpm and bpm_by_seq:
+        for seq_i, items in bpm_by_seq.items():
+            t_ids = seqs[seq_i]["teacher_ids"].to(device)
+            out_seq = mdl(input_ids=t_ids.unsqueeze(0), use_cache=True)
+            seq_logits = out_seq.logits[0] if hasattr(out_seq, "logits") else out_seq[0]
+            past_kv = getattr(out_seq, "past_key_values", None)
+            for t_val, u_val, bpm_indices, bpm_cands in items:
+                lp_u = F.log_softmax(seq_logits[u_val].float(), dim=-1)
+                if past_kv is not None:
+                    try:
+                        scores = score_multitoken_candidates_bpm_kv_cached(
+                            mdl, past_kv, u_val + 1, lp_u, bpm_cands, pad_token_id=tea_pad, device=device
+                        )
+                    except Exception:
+                        scores = score_multitoken_candidates_bpm_batched(
+                            mdl, t_ids[: u_val + 1], lp_u, bpm_cands, pad_token_id=tea_pad, device=device
+                        )
+                else:
+                    scores = score_multitoken_candidates_bpm_batched(
+                        mdl, t_ids[: u_val + 1], lp_u, bpm_cands, pad_token_id=tea_pad, device=device
+                    )
+                for k_i, sc in zip(bpm_indices, scores):
+                    seqs[seq_i][key][t_val, k_i] = sc
+                    seqs[seq_i][mask_key][t_val, k_i] = True
+            del out_seq, seq_logits, past_kv
+
+    # Recompute canonical shared_mask cleanly as exact intersection across all teacher keys
     for s in seqs:
-        if "shared_mask" not in s:
-            s["shared_mask"] = s[mask_key].clone()
-        else:
-            s["shared_mask"] = s["shared_mask"] & s[mask_key]
+        m_keys = [k for k in s.keys() if k.startswith("shared_mask_")]
+        if m_keys:
+            comb = s[m_keys[0]].clone()
+            for mk in m_keys[1:]:
+                comb = comb & s[mk]
+            s["shared_mask"] = comb
 
     del mdl
     gc.collect()
@@ -674,16 +881,84 @@ def cache_cross_tokenizer_teacher_on_forks(
         torch.cuda.empty_cache()
 
 
+def compute_cross_tokenizer_shift_diagnostics(
+    seqs: Sequence[dict[str, Any]],
+    *,
+    fork_frac: float = 0.20,
+    clip_val: float = 3.0,
+    min_shared_tokens: int = 2,
+    min_shared_mass: float = 0.25,
+) -> dict[str, float]:
+    """Compute Proposition-2 conditioned Step-0 fork shift diagnostics (compatible with tau_delta=0.25)."""
+    all_ent = torch.cat([s["ent_m2"].float() for s in seqs], dim=0)
+    fork_mask, tau = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
+
+    d_rl_exp_list, d_af_exp_list = [], []
+    offset = 0
+    neg_inf = torch.tensor(-1e9, dtype=torch.float32)
+
+    for s in seqs:
+        g_len = int(s["ent_m2"].shape[0])
+        sfm = fork_mask[offset : offset + g_len]
+        offset += g_len
+        active = sfm & (s["teacher_pos"] >= 0)
+        if not bool(active.any().item()):
+            continue
+
+        lp2 = s["lp_m2"][active].float()
+        p_m2 = F.softmax(lp2, dim=-1)
+        mask = s["shared_mask"][active].bool()
+        n_sh = mask.sum(dim=-1)
+        sh_mass = (p_m2 * mask.float()).sum(dim=-1)
+        valid = (n_sh >= min_shared_tokens) & (sh_mass >= min_shared_mass)
+        if not bool(valid.any().item()):
+            continue
+
+        vm = mask[valid]
+        s_lp2 = F.log_softmax(torch.where(vm, lp2[valid], neg_inf), dim=-1)
+        s_lp1b = F.log_softmax(torch.where(vm, s["lp_m1_base"][active][valid].float(), neg_inf), dim=-1)
+        s_lp1r = F.log_softmax(torch.where(vm, s["lp_m1_rl"][active][valid].float(), neg_inf), dim=-1)
+        p_cond2 = torch.where(vm, s_lp2.exp(), torch.zeros_like(s_lp2))
+
+        d_rl, _, d_af = compute_delta_af(s_lp2, s_lp1b, s_lp1r, clip_val=clip_val)
+        d_rl_exp_list.append((p_cond2 * d_rl.abs()).sum(dim=-1))
+        d_af_exp_list.append((p_cond2 * d_af.abs()).sum(dim=-1))
+
+    if not d_rl_exp_list:
+        return {
+            "n_seqs": len(seqs),
+            "total_tokens": int(all_ent.numel()),
+            "usable_fork_tokens": 0,
+            "fork_tau_80": round(tau, 5),
+            "median_abs_delta_rl_forks": 0.0,
+            "mean_abs_delta_rl_forks": 0.0,
+            "raw_absorbed_frac_forks": 0.0,
+        }
+
+    flat_rl = torch.cat(d_rl_exp_list, dim=0)
+    flat_af = torch.cat(d_af_exp_list, dim=0)
+    fork_abs = 1.0 - float(flat_af.sum().item()) / max(float(flat_rl.sum().item()), 1e-12)
+    return {
+        "n_seqs": len(seqs),
+        "total_tokens": int(all_ent.numel()),
+        "usable_fork_tokens": int(flat_rl.numel()),
+        "fork_tau_80": round(tau, 5),
+        "median_abs_delta_rl_forks": round(float(flat_rl.median().item()), 5),
+        "mean_abs_delta_rl_forks": round(float(flat_rl.mean().item()), 5),
+        "raw_absorbed_frac_forks": round(fork_abs, 5),
+    }
+
+
 def build_cross_tokenizer_targets(
     seqs: Sequence[dict[str, Any]],
     *,
-    shift_mode: str = "af",
+    shift_mode: str = "raw_rl",
     fork_frac: float = 0.20,
     clip_val: float = 3.0,
     min_shared_tokens: int = 2,
     min_shared_mass: float = 0.25,
 ) -> tuple[list[torch.Tensor], dict[str, Any]]:
-    """Vectorized target builder for Cross-Tokenizer Offline Fork Compilation."""
+    """Vectorized Round-1 target builder for Cross-Tokenizer Offline Fork Compilation."""
     all_ent = torch.cat([s["ent_m2"].float() for s in seqs], dim=0)
     fork_mask, tau = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
@@ -721,6 +996,70 @@ def build_cross_tokenizer_targets(
     stats = {
         "total_tokens": int(all_ent.numel()),
         "fork_tau": round(tau, 5),
+        "n_forks_total": n_forks_total,
+        "n_forks_shifted": n_forks_shifted,
+        "fork_coverage_rate": round(n_forks_shifted / max(1, n_forks_total), 5),
+    }
+    return targets, stats
+
+
+def build_cross_tokenizer_round2_proximal_targets(
+    seqs: Sequence[dict[str, Any]],
+    *,
+    shift_mode: str = "raw_rl",
+    fork_frac: float = 0.20,
+    clip_val: float = 3.0,
+    min_shared_tokens: int = 2,
+    min_shared_mass: float = 0.25,
+) -> tuple[list[torch.Tensor], dict[str, Any]]:
+    """Exact fixed-point Round-2 Moving-Anchor targets over B_2 = B_1 U P_2 for Cross-Tokenizer Compilation.
+
+    Forks (top `fork_frac` under H(pi_1)) with valid byte-aligned shared support target the exact
+    fixed-point Proposition 2 update anchored at M2_base (never double-counting Round 1!).
+    Routine tokens and rare unaligned/low-mass forks stay anchored to pi_1 (Moving Anchor).
+    """
+    all_ent = torch.cat([s["ent_pi1"].float() for s in seqs], dim=0)
+    fork_mask, tau = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
+
+    targets: list[torch.Tensor] = []
+    offset = 0
+    n_forks_total = 0
+    n_forks_shifted = 0
+
+    for s in seqs:
+        g_len = int(s["ent_pi1"].shape[0])
+        seq_fork = fork_mask[offset : offset + g_len]
+        offset += g_len
+
+        lp_m2 = s["lp_m2"].float()
+        p_pi1 = F.softmax(s["lp_pi1"].float(), dim=-1)
+        p_tgt = p_pi1.clone()
+        t_pos = s["teacher_pos"]
+
+        n_forks_total += int(seq_fork.sum().item())
+        active = seq_fork & (t_pos >= 0)
+        if bool(active.any().item()):
+            p_upd, valid_rows = compute_shared_support_fork_targets_batch(
+                lp_m2[active],
+                s["lp_m1_base"][active],
+                s["lp_m1_rl"][active],
+                s["shared_mask"][active],
+                shift_mode=shift_mode,
+                clip_val=clip_val,
+                min_shared_tokens=min_shared_tokens,
+                min_shared_mass=min_shared_mass,
+            )
+            # Only overwrite rows that pass shared-support validity; invalid rows remain anchored at pi_1!
+            active_idx = torch.nonzero(active, as_tuple=True)[0]
+            valid_idx = active_idx[valid_rows]
+            if int(valid_idx.numel()) > 0:
+                p_tgt[valid_idx] = p_upd[valid_rows]
+            n_forks_shifted += int(valid_rows.sum().item())
+        targets.append(p_tgt)
+
+    stats = {
+        "total_tokens": int(all_ent.numel()),
+        "fork_tau_pi1": round(tau, 5),
         "n_forks_total": n_forks_total,
         "n_forks_shifted": n_forks_shifted,
         "fork_coverage_rate": round(n_forks_shifted / max(1, n_forks_total), 5),

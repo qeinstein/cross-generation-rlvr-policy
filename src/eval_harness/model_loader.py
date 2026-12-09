@@ -127,6 +127,18 @@ def export_adapters_as_peft_dir(
     return str(out_path), eff_rank
 
 
+def should_prefer_merged_vllm(model_path: str) -> bool:
+    """Return True for multimodal or hybrid architectures (e.g. Qwen3.5 Gated DeltaNet) where exact weight merge is safer than vLLM LoRA."""
+    try:
+        from transformers import AutoConfig
+
+        hf_cfg = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
+        mtype = str(getattr(hf_cfg, "model_type", "")).lower()
+        return getattr(hf_cfg, "vision_config", None) is not None or "qwen3_5" in mtype
+    except Exception:
+        return False
+
+
 def _choose_fast_merge_dir(estimated_bytes: int = 35 * 1024**3) -> str:
     """Prefer RAM-backed /dev/shm when it has ample free space; otherwise fall back to disk."""
     shm = Path("/dev/shm")
@@ -173,13 +185,23 @@ class MergedModelContext:
             out_dir = _choose_fast_merge_dir()
             self._tmp_dir = out_dir
 
-        model = AutoModelForCausalLM.from_pretrained(
-            self.base_model,
+        load_kwargs = dict(
             torch_dtype=torch.bfloat16,
             device_map="cpu",
             low_cpu_mem_usage=True,
             trust_remote_code=True,
         )
+        try:
+            model = AutoModelForCausalLM.from_pretrained(self.base_model, **load_kwargs)
+        except (ValueError, KeyError):
+            try:
+                from transformers import AutoModelForImageTextToText
+
+                model = AutoModelForImageTextToText.from_pretrained(self.base_model, **load_kwargs)
+            except Exception:
+                from transformers import AutoModel
+
+                model = AutoModel.from_pretrained(self.base_model, **load_kwargs)
         merge_rank_adapters_into_model(model, self.adapters)
         model.save_pretrained(out_dir, safe_serialization=True, max_shard_size="8GB")
         del model
