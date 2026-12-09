@@ -100,7 +100,15 @@ class PinnedReadOnlyOffload:
         self.device = device
         self._cpu_params: dict[str, torch.Tensor] = {}
         self._cpu_buffers: dict[str, torch.Tensor] = {}
-        can_pin = torch.cuda.is_available()
+        # Only page-lock (pin) when ample host RAM (>65GB) exists; zero-copy-back already eliminates 50% of PCIe!
+        can_pin = False
+        if torch.cuda.is_available():
+            try:
+                import psutil
+
+                can_pin = (psutil.virtual_memory().available / (1024**3)) > 65.0
+            except Exception:
+                can_pin = False
         for name, p in model.named_parameters():
             t = p.detach().to("cpu")
             if can_pin and not t.is_pinned():
