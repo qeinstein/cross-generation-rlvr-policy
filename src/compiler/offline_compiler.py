@@ -69,27 +69,42 @@ def load_unlabeled_code_calibration_prompts(
     from datasets import load_dataset
 
     test_texts: set[str] = set()
+    test_entry_points: set[str] = set()
     try:
         mbpp_test = load_dataset("evalplus/mbppplus", split="test")
         for r in mbpp_test:
             test_texts.add(re.sub(r"\s+", " ", str(r.get("prompt", "")).strip().lower()))
+            ep = str(r.get("entry_point", "")).strip().lower()
+            if ep:
+                test_entry_points.add(ep)
+    except Exception:
+        pass
+    try:
+        he_test = load_dataset("evalplus/humanevalplus", split="test")
+        for r in he_test:
+            test_texts.add(re.sub(r"\s+", " ", str(r.get("prompt", "")).strip().lower()))
+            ep = str(r.get("entry_point", "")).strip().lower()
+            if ep:
+                test_entry_points.add(ep)
     except Exception:
         pass
 
     prompts: list[str] = []
+    errors: list[str] = []
     # 1. MBPP train + validation splits (strictly disjoint from MBPP+ test)
     for sp in ("train", "validation"):
         try:
             ds = load_dataset("google-research-datasets/mbpp", "full", split=sp)
             for row in ds:
                 txt = str(row.get("text", "")).strip()
-                if not txt or re.sub(r"\s+", " ", txt.lower()) in test_texts:
+                norm = re.sub(r"\s+", " ", txt.lower())
+                if not txt or norm in test_texts:
                     continue
                 tlist = row.get("test_list") or []
                 first_t = str(tlist[0]) if tlist else ""
                 prompts.append(format_mbpp_prompt(txt, first_t, prompt_mode=prompt_mode, tokenizer=tokenizer))
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f"mbpp/{sp}: {exc}")
 
     # 2. Supplement with iamtarun/python_code_instructions_18k_alpaca if more prompts are needed (e.g. 512 for 2R)
     if len(prompts) < n_prompts:
@@ -99,15 +114,28 @@ def load_unlabeled_code_calibration_prompts(
                 inst = str(row.get("instruction", "")).strip()
                 if not inst or len(inst) > 600:
                     continue
-                if re.sub(r"\s+", " ", inst.lower()) in test_texts:
+                norm = re.sub(r"\s+", " ", inst.lower())
+                if norm in test_texts or any(f"def {ep}(" in norm for ep in test_entry_points):
                     continue
                 inp_txt = str(row.get("input", "")).strip()
                 full_task = f"{inst}\nInput: {inp_txt}" if inp_txt else inst
-                prompts.append(format_mbpp_prompt(full_task, "write a clean, self-contained Python function", prompt_mode=prompt_mode, tokenizer=tokenizer))
+                prompts.append(
+                    format_mbpp_prompt(
+                        full_task,
+                        "write a clean, self-contained Python function",
+                        prompt_mode=prompt_mode,
+                        tokenizer=tokenizer,
+                    )
+                )
                 if len(prompts) >= max(n_prompts * 2, 1024):
                     break
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f"python_code_instructions_18k_alpaca: {exc}")
+
+    if len(prompts) < n_prompts:
+        raise RuntimeError(
+            f"Loaded only {len(prompts)} code calibration prompts (requested {n_prompts}); errors={errors}"
+        )
 
     rng = random.Random(seed)
     rng.shuffle(prompts)

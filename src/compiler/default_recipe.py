@@ -27,7 +27,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.eval_harness.accounting import ComputeTracker
-from src.eval_harness.model_loader import AdapterSpec, export_adapters_as_peft_dir
+from src.eval_harness.model_loader import (
+    AdapterSpec,
+    MergedModelContext,
+    export_adapters_as_peft_dir,
+    should_prefer_merged_vllm,
+)
 from .offline_compiler import (
     cache_m2_topk_batched,
     cache_student_at_topidx_batched,
@@ -295,6 +300,11 @@ def compile_fork_default(
     eff_cache_bs_m2 = min(cache_batch_size, 4) if is_14b_m2 else cache_batch_size
     eff_cache_bs_m1 = min(cache_batch_size, 4) if is_14b_m1 else min(16, cache_batch_size)
     eff_softmax_chunk = 512 if (is_14b_m2 or is_14b_m1) else 2048
+    gen_stop = (
+        ("\n```", "```", "\n\nTask:", "\nTask:")
+        if domain.lower() == "code"
+        else ("\n\nProblem:", "\nProblem:")
+    )
 
     # Load or build calibration prompt pool (R1 = first 256, R2 = next 256, strictly disjoint)
     if prompts_r1 is None or prompts_r2 is None:
@@ -341,6 +351,7 @@ def compile_fork_default(
                 revision=m2_revision,
                 seed=seed,
                 max_new_tokens=config.max_new_tokens,
+                stop=gen_stop,
                 max_num_seqs=vllm_max_num_seqs,
             )
         with tracker.stage("logit_cache"):
@@ -482,16 +493,43 @@ def compile_fork_default(
                 seqs_r2 = torch.load(r2_cached_file, map_location="cpu", weights_only=False)["seqs"]
             else:
                 with tracker.stage("prefix_gen"):
-                    seqs_r2 = generate_unlabeled_prefixes_vllm(
-                        m2_base,
-                        prompts_r2,
-                        revision=m2_revision,
-                        seed=seed + 1000,
-                        max_new_tokens=config.max_new_tokens,
-                        lora_path=r1_peft_dir,
-                        max_lora_rank=max(8, config.rank),
-                        max_num_seqs=vllm_max_num_seqs,
-                    )
+                    if should_prefer_merged_vllm(m2_base):
+                        with MergedModelContext(
+                            m2_base, [AdapterSpec(path=str(r1_tmp_pt), scale=config.alpha)], revision=m2_revision
+                        ) as merged_dir:
+                            seqs_r2 = generate_unlabeled_prefixes_vllm(
+                                merged_dir,
+                                prompts_r2,
+                                seed=seed + 1000,
+                                max_new_tokens=config.max_new_tokens,
+                                stop=gen_stop,
+                                max_num_seqs=vllm_max_num_seqs,
+                            )
+                    else:
+                        try:
+                            seqs_r2 = generate_unlabeled_prefixes_vllm(
+                                m2_base,
+                                prompts_r2,
+                                revision=m2_revision,
+                                seed=seed + 1000,
+                                max_new_tokens=config.max_new_tokens,
+                                stop=gen_stop,
+                                lora_path=r1_peft_dir,
+                                max_lora_rank=max(8, config.rank),
+                                max_num_seqs=vllm_max_num_seqs,
+                            )
+                        except Exception:
+                            with MergedModelContext(
+                                m2_base, [AdapterSpec(path=str(r1_tmp_pt), scale=config.alpha)], revision=m2_revision
+                            ) as merged_dir:
+                                seqs_r2 = generate_unlabeled_prefixes_vllm(
+                                    merged_dir,
+                                    prompts_r2,
+                                    seed=seed + 1000,
+                                    max_new_tokens=config.max_new_tokens,
+                                    stop=gen_stop,
+                                    max_num_seqs=vllm_max_num_seqs,
+                                )
                 # Bring student back to GPU to cache frozen M2_base (scale=0.0) on P_2 and pi_1 (scale=1.0) on B_2
                 student.to(device)
                 with tracker.stage("logit_cache"):
@@ -571,7 +609,8 @@ def compile_fork_default(
                     ent_key="ent_pi1",
                     shared_vocab=shared_vocab,
                     pad_token_id=tok_m2.pad_token_id,
-                    batch_size=cache_batch_size,
+                    batch_size=eff_cache_bs_m2,
+                    softmax_chunk=eff_softmax_chunk,
                     device=device,
                 )
 

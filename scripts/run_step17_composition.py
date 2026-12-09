@@ -1,0 +1,485 @@
+#!/usr/bin/env python3
+"""Step 17 — Same-Format Multi-Domain Functional Composition & Proposition 3 Audit (Phase 6).
+
+Compiles Math and Code Rank-1 adapters onto a shared target base model (OLMo-3-7B@main or Qwen3-8B-Base)
+under both `Fork` (ForkCompile-Default) and `AllTok` (AllTok + raw Delta_RL), then evaluates direct
+additive weight composition W_2 + DeltaW_math + DeltaW_code (zero joint training, zero verifiers):
+  1. Single-session multi-LoRA vLLM evaluation of all 7 variants (`base`, `fork_math`, `fork_code`,
+     `fork_composed`, `alltok_math`, `alltok_code`, `alltok_composed`) on MATH-500, HumanEval+,
+     MBPP+, and MMLU-500.
+  2. Direct Proposition 3 verification on 120 Math rollouts + 120 Code rollouts in ONE model load:
+       - Functional KL drift D_KL(pi_A(.|x_{<t}) || pi_{A+B}(.|x_{<t})) separately on Domain-A
+         bottom-80% routine tokens vs top-20% decision forks.
+       - Logit perturbation ||Delta z_B(x_{<t})||_2 and ||Delta z_B(x_{<t})||_inf separately on
+         routine-80% vs fork-20% tokens.
+       - Weight-space Frobenius matrix cosine similarity <DeltaW_A, DeltaW_B>_F / (||A||_F ||B||_F).
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import os
+import sys
+from pathlib import Path
+from typing import Any, Sequence
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from transformers import AutoTokenizer
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.compiler.default_recipe import DEFAULT_CONFIG, compile_fork_default
+from src.compiler.offline_compiler import (
+    fit_rank_adapter_kl,
+    load_text_causal_lm,
+    resolve_text_backbone_and_lm_head,
+)
+from src.compiler.rank_adapter import attach_rank_adapters
+from src.compiler.targets import build_target_probs
+from src.eval_harness.model_loader import AdapterSpec
+from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
+
+
+def _cleanup_gpu() -> None:
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def _is_mid_or_large(model_id: str) -> bool:
+    low = model_id.lower()
+    return any(tok in low for tok in ("7b", "8b", "9b", "14b", "32b", "70b"))
+
+
+def _is_14b_or_larger(model_id: str) -> bool:
+    low = model_id.lower()
+    return any(tok in low for tok in ("14b", "32b", "70b"))
+
+
+def compute_adapter_matrix_cosine(path_a: Path, path_b: Path) -> dict[str, float]:
+    """Exact weight-space Frobenius cosine similarity between two Rank-r LoRA adapters without forming d_out x d_in."""
+    sa = torch.load(path_a, map_location="cpu", weights_only=True)
+    sb = torch.load(path_b, map_location="cpu", weights_only=True)
+    common = sorted(set(sa.keys()) & set(sb.keys()))
+    inner = 0.0
+    norm_a_sq = 0.0
+    norm_b_sq = 0.0
+    for k in common:
+        Aa, Ba = sa[k]["lora_A"].float(), sa[k]["lora_B"].float()
+        Ab, Bb = sb[k]["lora_A"].float(), sb[k]["lora_B"].float()
+        inner += float(((Bb.T @ Ba) * (Aa @ Ab.T)).sum().item())
+        norm_a_sq += float(((Ba.T @ Ba) * (Aa @ Aa.T)).sum().item())
+        norm_b_sq += float(((Bb.T @ Bb) * (Ab @ Ab.T)).sum().item())
+    denom = max(1e-12, float(np.sqrt(max(0.0, norm_a_sq)) * np.sqrt(max(0.0, norm_b_sq))))
+    return {
+        "n_modules": len(common),
+        "frobenius_norm_a": round(float(np.sqrt(max(0.0, norm_a_sq))), 6),
+        "frobenius_norm_b": round(float(np.sqrt(max(0.0, norm_b_sq))), 6),
+        "matrix_cosine": round(inner / denom, 6),
+    }
+
+
+def _compile_alltok_from_r1_cache(
+    *,
+    m2_base: str,
+    m2_revision: str | None,
+    cache_r1_path: Path,
+    save_path: Path,
+    shared_vocab: int,
+    pad_token_id: int,
+    micro_batch_size: int,
+    grad_checkpointing: bool,
+    seed: int,
+    device: str,
+) -> dict[str, Any]:
+    """Fit an AllTok + raw Delta_RL Rank-1 adapter on the EXACT same Round-1 cached logits as Fork."""
+    if save_path.exists():
+        return {"reused": str(save_path)}
+    obj = torch.load(cache_r1_path, map_location="cpu", weights_only=False)
+    seqs = obj["seqs"]
+    targets, stats = build_target_probs(
+        seqs,
+        shift_mode="raw_rl",
+        mask_mode="alltok",
+        fork_frac=1.0,
+        clip_val=DEFAULT_CONFIG.clip_val,
+        seed=seed,
+    )
+    student = load_text_causal_lm(m2_base, revision=m2_revision, device=device, dtype=torch.bfloat16)
+    for p in student.parameters():
+        p.requires_grad = False
+    adapters = attach_rank_adapters(student, rank=1)
+    fit = fit_rank_adapter_kl(
+        student,
+        adapters,
+        seqs,
+        targets,
+        shared_vocab=shared_vocab,
+        pad_token_id=pad_token_id,
+        epochs=DEFAULT_CONFIG.epochs_r1,
+        batch_size=DEFAULT_CONFIG.batch_size,
+        micro_batch_size=micro_batch_size,
+        lr=DEFAULT_CONFIG.base_lr,
+        eta_min=DEFAULT_CONFIG.eta_min,
+        grad_clip=DEFAULT_CONFIG.grad_clip,
+        grad_checkpointing=grad_checkpointing,
+        seed=seed,
+        device=device,
+        save_path=save_path,
+        warm_start=False,
+        auto_lr=True,
+        ref_key="lp_m2",
+        warmup_frac=DEFAULT_CONFIG.warmup_frac,
+        restore_best_epoch=True,
+    )
+    del student, adapters
+    _cleanup_gpu()
+    return {"mask_stats": stats, "fit": fit}
+
+
+def _apply_composed_delta_inplace(
+    adapters: dict[str, Any],
+    base_weights_cpu: dict[str, torch.Tensor],
+    adapter_paths: Sequence[Path],
+    device: str,
+) -> None:
+    """Merge 0, 1, or 2 Rank-1 adapters directly into wrapped base weights (exact & zero LoRA overhead)."""
+    states = [torch.load(p, map_location="cpu", weights_only=True) for p in adapter_paths]
+    with torch.no_grad():
+        for name, mod in adapters.items():
+            w = base_weights_cpu[name].to(device=device, dtype=torch.float32)
+            for st in states:
+                if name in st:
+                    a = st[name]["lora_A"].to(device=device, dtype=torch.float32)
+                    b = st[name]["lora_B"].to(device=device, dtype=torch.float32)
+                    w.add_(b @ a)
+            mod.base.weight.data.copy_(w.to(mod.base.weight.dtype))
+            mod.scale = 0.0
+
+
+@torch.inference_mode()
+def measure_all_prop3_interferences_single_load(
+    *,
+    m2_base: str,
+    m2_revision: str | None,
+    math_seqs: Sequence[dict[str, Any]],
+    code_seqs: Sequence[dict[str, Any]],
+    pad_token_id: int,
+    fork_math_pt: Path,
+    fork_code_pt: Path,
+    alltok_math_pt: Path,
+    alltok_code_pt: Path,
+    fork_frac: float = 0.20,
+    logit_chunk_tokens: int = 128,
+    device: str = "cuda",
+) -> dict[str, Any]:
+    """Run all 4 Proposition 3 functional interference audits in ONE single student model load (~2.5x faster)."""
+    batch_size = 4 if _is_14b_or_larger(m2_base) else 8
+    mdl = load_text_causal_lm(m2_base, revision=m2_revision, device=device, dtype=torch.bfloat16)
+    adapters = attach_rank_adapters(mdl, rank=1)
+    base_cpu = {name: mod.base.weight.detach().cpu().clone() for name, mod in adapters.items()}
+    mdl.eval()
+    backbone, lm_head = resolve_text_backbone_and_lm_head(mdl)
+
+    def _collect_resp_hidden(sub_seqs: Sequence[dict[str, Any]], order: list[int]) -> list[torch.Tensor]:
+        out_h: list[torch.Tensor] = []
+        for st in range(0, len(order), batch_size):
+            b_seqs = [sub_seqs[i] for i in order[st : st + batch_size]]
+            ml = max(int(len(s["ids"])) for s in b_seqs)
+            inp_cpu = torch.full((len(b_seqs), ml), pad_token_id, dtype=torch.long)
+            msk_cpu = torch.zeros((len(b_seqs), ml), dtype=torch.long)
+            rmsk_cpu = torch.zeros((len(b_seqs), ml - 1), dtype=torch.bool)
+            for bi, s in enumerate(b_seqs):
+                ids = s["ids"].cpu().to(torch.long) if isinstance(s["ids"], torch.Tensor) else torch.tensor(s["ids"], dtype=torch.long)
+                l_tot = int(ids.shape[0])
+                p_len, g_len = int(s["p_len"]), int(s["g_len"])
+                inp_cpu[bi, :l_tot] = ids
+                msk_cpu[bi, :l_tot] = 1
+                rmsk_cpu[bi, p_len - 1 : p_len - 1 + g_len] = True
+            inp = inp_cpu.to(device, non_blocking=True)
+            msk = msk_cpu.to(device, non_blocking=True)
+            rmsk = rmsk_cpu.to(device, non_blocking=True)
+            h = backbone(input_ids=inp, attention_mask=msk, use_cache=False).last_hidden_state
+            out_h.append(h[:, :-1, :][rmsk].cpu())
+            del h, inp, msk, rmsk
+        return out_h
+
+    def _compute_base_entropy(sub_seqs: Sequence[dict[str, Any]], order: list[int]) -> np.ndarray:
+        _apply_composed_delta_inplace(adapters, base_cpu, [], device)
+        h_list = _collect_resp_hidden(sub_seqs, order)
+        ent_chunks: list[np.ndarray] = []
+        for hb in h_list:
+            n_tok = int(hb.shape[0])
+            for cs in range(0, n_tok, logit_chunk_tokens):
+                ce = min(cs + logit_chunk_tokens, n_tok)
+                lg = lm_head(hb[cs:ce].to(device)).float()
+                lz = torch.logsumexp(lg, dim=-1, keepdim=True)
+                p = (lg - lz).exp()
+                ent = (lz.squeeze(-1) - (p * lg).sum(dim=-1)).clamp(min=0.0)
+                ent_chunks.append(ent.cpu().numpy())
+                del lg, lz, p, ent
+        del h_list
+        return np.concatenate(ent_chunks)
+
+    def _compare_pair(
+        sub_seqs: Sequence[dict[str, Any]],
+        order: list[int],
+        ent_base: np.ndarray,
+        adapter_a: Path,
+        adapter_b: Path,
+    ) -> dict[str, Any]:
+        _apply_composed_delta_inplace(adapters, base_cpu, [adapter_a], device)
+        h_a_list = _collect_resp_hidden(sub_seqs, order)
+        _apply_composed_delta_inplace(adapters, base_cpu, [adapter_a, adapter_b], device)
+        h_ab_list = _collect_resp_hidden(sub_seqs, order)
+
+        kl_chunks: list[np.ndarray] = []
+        dz_l2_chunks: list[np.ndarray] = []
+        dz_linf_chunks: list[np.ndarray] = []
+        for ha, hab in zip(h_a_list, h_ab_list):
+            n_tok = int(ha.shape[0])
+            for cs in range(0, n_tok, logit_chunk_tokens):
+                ce = min(cs + logit_chunk_tokens, n_tok)
+                za = lm_head(ha[cs:ce].to(device)).float()
+                zab = lm_head(hab[cs:ce].to(device)).float()
+                dz = (zab - za) - (zab - za).mean(dim=-1, keepdim=True)
+                dz_l2_chunks.append(torch.linalg.vector_norm(dz, ord=2, dim=-1).cpu().numpy())
+                dz_linf_chunks.append(dz.abs().max(dim=-1).values.cpu().numpy())
+                lpa = F.log_softmax(za, dim=-1)
+                lpab = F.log_softmax(zab, dim=-1)
+                kl = (lpa.exp() * (lpa - lpab)).sum(dim=-1).clamp(min=0.0)
+                kl_chunks.append(kl.cpu().numpy())
+                del za, zab, dz, lpa, lpab, kl
+        del h_a_list, h_ab_list
+
+        kl_arr = np.concatenate(kl_chunks)
+        l2_arr = np.concatenate(dz_l2_chunks)
+        linf_arr = np.concatenate(dz_linf_chunks)
+        tau80 = float(np.percentile(ent_base, 100.0 * (1.0 - fork_frac)))
+
+        out: dict[str, Any] = {"n_tokens": int(ent_base.size), "fork_tau80": round(tau80, 4)}
+        for pname, pmask in [
+            ("all_tokens", np.ones(ent_base.size, dtype=bool)),
+            ("routine_80pct", ent_base < tau80),
+            ("forks_top20pct", ent_base >= tau80),
+        ]:
+            if not pmask.any():
+                out[pname] = {"n_tokens": 0}
+                continue
+            out[pname] = {
+                "n_tokens": int(pmask.sum()),
+                "mean_kl_piA_to_piAB": round(float(np.mean(kl_arr[pmask])), 6),
+                "median_kl_piA_to_piAB": round(float(np.median(kl_arr[pmask])), 6),
+                "mean_dz_l2": round(float(np.mean(l2_arr[pmask])), 5),
+                "mean_dz_linf": round(float(np.mean(linf_arr[pmask])), 5),
+            }
+        return out
+
+    math_sub = list(math_seqs[:120])
+    math_ord = sorted(range(len(math_sub)), key=lambda i: int(len(math_sub[i]["ids"])), reverse=True)
+    code_sub = list(code_seqs[:120])
+    code_ord = sorted(range(len(code_sub)), key=lambda i: int(len(code_sub[i]["ids"])), reverse=True)
+
+    ent_math = _compute_base_entropy(math_sub, math_ord)
+    math_fork = _compare_pair(math_sub, math_ord, ent_math, fork_math_pt, fork_code_pt)
+    math_alltok = _compare_pair(math_sub, math_ord, ent_math, alltok_math_pt, alltok_code_pt)
+
+    ent_code = _compute_base_entropy(code_sub, code_ord)
+    code_fork = _compare_pair(code_sub, code_ord, ent_code, fork_code_pt, fork_math_pt)
+    code_alltok = _compare_pair(code_sub, code_ord, ent_code, alltok_code_pt, alltok_math_pt)
+
+    del mdl, adapters, base_cpu
+    _cleanup_gpu()
+    return {
+        "weight_cosine_fork": compute_adapter_matrix_cosine(fork_math_pt, fork_code_pt),
+        "weight_cosine_alltok": compute_adapter_matrix_cosine(alltok_math_pt, alltok_code_pt),
+        "math_domain_fork_drift": math_fork,
+        "math_domain_alltok_drift": math_alltok,
+        "code_domain_fork_drift": code_fork,
+        "code_domain_alltok_drift": code_alltok,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Step 17: Same-Format Multi-Domain Functional Composition.")
+    parser.add_argument("--m2-base", required=True)
+    parser.add_argument("--m2-revision", default=None)
+    parser.add_argument("--m1-math-base", required=True)
+    parser.add_argument("--m1-math-rl", required=True)
+    parser.add_argument("--m1-code-base", required=True)
+    parser.add_argument("--m1-code-rl", required=True)
+    parser.add_argument("--scale", required=True, help="e.g. olmo3_7b or qwen3_8b")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--micro-batch-size", type=int, default=4)
+    parser.add_argument("--cache-batch-size", type=int, default=8)
+    parser.add_argument("--grad-checkpointing", action="store_true")
+    parser.add_argument("--suites", nargs="+", default=["math500", "humaneval_plus", "mbpp_plus", "mmlu_500"])
+    parser.add_argument("--adapter-dir", default="results/adapters/step17_comp")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
+    parser.add_argument("--device", default="cuda")
+    args = parser.parse_args()
+
+    os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
+    ad_dir = Path(args.adapter_dir) / f"{args.scale.lower()}_s{args.seed}"
+    ad_dir.mkdir(parents=True, exist_ok=True)
+    out_path = Path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    use_grad_ckpt = bool(args.grad_checkpointing or _is_mid_or_large(args.m2_base))
+    eff_mbs = min(args.micro_batch_size, 2 if _is_14b_or_larger(args.m2_base) else 4) if _is_mid_or_large(args.m2_base) else args.micro_batch_size
+
+    tok_m2 = AutoTokenizer.from_pretrained(args.m2_base, revision=args.m2_revision, trust_remote_code=True)
+    if tok_m2.pad_token_id is None:
+        tok_m2.pad_token_id = tok_m2.eos_token_id
+    pad_id = int(tok_m2.pad_token_id)
+
+    tok_math = AutoTokenizer.from_pretrained(args.m1_math_base, trust_remote_code=True)
+    tok_code = AutoTokenizer.from_pretrained(args.m1_code_base, trust_remote_code=True)
+    sv_math = min(len(tok_math), len(tok_m2))
+    sv_code = min(len(tok_code), len(tok_m2))
+
+    fork_math_pt = ad_dir / "fork_math.pt"
+    fork_code_pt = ad_dir / "fork_code.pt"
+    alltok_math_pt = ad_dir / "alltok_math.pt"
+    alltok_code_pt = ad_dir / "alltok_code.pt"
+    cache_math_r1 = ad_dir / "cache_math_r1.pt"
+    cache_code_r1 = ad_dir / "cache_code_r1.pt"
+
+    # 1. Compile ForkCompile-Default Math & Code adapters (resume-safe if .pt & R1 cache exist)
+    if fork_math_pt.exists() and cache_math_r1.exists():
+        comp_math = {"reused": str(fork_math_pt), "shared_vocab": sv_math}
+    else:
+        comp_math = compile_fork_default(
+            m1_base=args.m1_math_base,
+            m1_rl=args.m1_math_rl,
+            m2_base=args.m2_base,
+            m2_revision=args.m2_revision,
+            save_path=fork_math_pt,
+            scale=f"{args.scale}_comp_math",
+            seed=args.seed,
+            domain="math",
+            cache_r1_path=cache_math_r1,
+            cache_r2_path=ad_dir / "cache_math_r2.pt",
+            micro_batch_size=eff_mbs,
+            cache_batch_size=args.cache_batch_size,
+            grad_checkpointing=use_grad_ckpt,
+            device=args.device,
+            ledger_path=args.ledger,
+        )
+
+    if fork_code_pt.exists() and cache_code_r1.exists():
+        comp_code = {"reused": str(fork_code_pt), "shared_vocab": sv_code}
+    else:
+        comp_code = compile_fork_default(
+            m1_base=args.m1_code_base,
+            m1_rl=args.m1_code_rl,
+            m2_base=args.m2_base,
+            m2_revision=args.m2_revision,
+            save_path=fork_code_pt,
+            scale=f"{args.scale}_comp_code",
+            seed=args.seed,
+            domain="code",
+            cache_r1_path=cache_code_r1,
+            cache_r2_path=ad_dir / "cache_code_r2.pt",
+            micro_batch_size=eff_mbs,
+            cache_batch_size=args.cache_batch_size,
+            grad_checkpointing=use_grad_ckpt,
+            device=args.device,
+            ledger_path=args.ledger,
+        )
+
+    # 2. Fit AllTok + raw Delta_RL Math & Code adapters on exact same R1 caches
+    alltok_math_fit = _compile_alltok_from_r1_cache(
+        m2_base=args.m2_base,
+        m2_revision=args.m2_revision,
+        cache_r1_path=cache_math_r1,
+        save_path=alltok_math_pt,
+        shared_vocab=int(comp_math["shared_vocab"]),
+        pad_token_id=pad_id,
+        micro_batch_size=eff_mbs,
+        grad_checkpointing=use_grad_ckpt,
+        seed=args.seed,
+        device=args.device,
+    )
+    alltok_code_fit = _compile_alltok_from_r1_cache(
+        m2_base=args.m2_base,
+        m2_revision=args.m2_revision,
+        cache_r1_path=cache_code_r1,
+        save_path=alltok_code_pt,
+        shared_vocab=int(comp_code["shared_vocab"]),
+        pad_token_id=pad_id,
+        micro_batch_size=eff_mbs,
+        grad_checkpointing=use_grad_ckpt,
+        seed=args.seed,
+        device=args.device,
+    )
+
+    # 3. Single-load Proposition 3 functional interference audit
+    math_seqs = torch.load(cache_math_r1, map_location="cpu", weights_only=False)["seqs"]
+    code_seqs = torch.load(cache_code_r1, map_location="cpu", weights_only=False)["seqs"]
+    prop3_audit = measure_all_prop3_interferences_single_load(
+        m2_base=args.m2_base,
+        m2_revision=args.m2_revision,
+        math_seqs=math_seqs,
+        code_seqs=code_seqs,
+        pad_token_id=pad_id,
+        fork_math_pt=fork_math_pt,
+        fork_code_pt=fork_code_pt,
+        alltok_math_pt=alltok_math_pt,
+        alltok_code_pt=alltok_code_pt,
+        device=args.device,
+    )
+
+    # 4. Evaluate all 7 variants in ONE single persistent multi-LoRA vLLM session
+    variants = [
+        ("base", []),
+        ("fork_math", [AdapterSpec(path=str(fork_math_pt), scale=1.0)]),
+        ("fork_code", [AdapterSpec(path=str(fork_code_pt), scale=1.0)]),
+        ("fork_composed", [AdapterSpec(path=str(fork_math_pt), scale=1.0), AdapterSpec(path=str(fork_code_pt), scale=1.0)]),
+        ("alltok_math", [AdapterSpec(path=str(alltok_math_pt), scale=1.0)]),
+        ("alltok_code", [AdapterSpec(path=str(alltok_code_pt), scale=1.0)]),
+        ("alltok_composed", [AdapterSpec(path=str(alltok_math_pt), scale=1.0), AdapterSpec(path=str(alltok_code_pt), scale=1.0)]),
+    ]
+    eval_res = evaluate_variants_single_vllm_session(
+        base_model=args.m2_base,
+        revision=args.m2_revision,
+        variants=variants,
+        suites=args.suites,
+        prompt_mode="base",
+        seed=args.seed,
+        max_lora_rank=8,
+        max_loras=6,
+    )
+
+    payload = {
+        "scale": args.scale,
+        "seed": args.seed,
+        "models": {
+            "m2_base": args.m2_base,
+            "m2_revision": args.m2_revision,
+            "m1_math_base": args.m1_math_base,
+            "m1_math_rl": args.m1_math_rl,
+            "m1_code_base": args.m1_code_base,
+            "m1_code_rl": args.m1_code_rl,
+        },
+        "compile": {
+            "fork_math": comp_math,
+            "fork_code": comp_code,
+            "alltok_math": alltok_math_fit,
+            "alltok_code": alltok_code_fit,
+        },
+        "proposition3_functional_interference": prop3_audit,
+        "variants": eval_res,
+    }
+    atomic_write_json(out_path, payload)
+    print(f"[Step 17] Saved multi-domain composition + Prop 3 audit -> {out_path}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
