@@ -39,7 +39,7 @@ Follow strictly in order (`1` → `28`). Do not jump ahead until the current box
 ### Phase 5: Pillar 1 — Core & Forward Same-Size `Qwen2.5 → Qwen3` (3 Seeds, Full Benchmarks, 100% Online Baselines)
 13. [ ] Upgrade existing small/mid pairs (`0.6B`, `1.7B`, `4B` Math + `1.7B` Code `Instruct → Base` and `Instruct → Instruct` on `LiveCodeBench`) to `ForkCompile-Default`, 3 seeds (`42, 123, 456`), and full benchmarks (`N=500` MATH-500, `N=1,319` GSM8K, `N=90` AIME 24–26, `HE+`/`MBPP+`/`LiveCodeBench`).
 14. [ ] Run forward same-size **`Qwen2.5-7B-SimpleRL → Qwen3-8B-Base`** and **`Qwen2.5-14B-SimpleRL → Qwen3-14B-Base`** (3 seeds, `ForkCompile-Default`) on full Math + `AIME 24–26` (`4096–8192` tokens) + `OlympiadBench` to resolve Upgrade Inversion.
-15. [ ] Implement and run **100%-budget properly tuned online baselines** across Pillar 1 (`0.6B`, `1.7B`, `4B`, `8B`, Code): `100% Scratch GRPO`, `Standalone RELEX`, `100% Online Direct-OPD`, `100% Online S²D-OPD`, and `Compile → RELEX` (with full wall-clock logging on every scale).
+15. [ ] Implement and run **100%-budget properly tuned online baselines** AND **matched-data Rank-1 offline baselines** across Pillar 1 (`0.6B`, `1.7B`, `4B`, `8B`, Code): `Rank-1 LoRA SFT` (donor $M_1^{\mathrm{RL}}$ rollouts on exact same 256 prompts), `Rank-1 Offline DPO` ($M_1^{\mathrm{RL}}$ vs. $M_1^{\mathrm{base}} / M_2^{\mathrm{base}}$ on exact same 256 prompts), `100% Scratch GRPO`, `Standalone RELEX`, `100% Online Direct-OPD`, `100% Online S²D-OPD`, and `Compile → RELEX` (with full wall-clock logging on every scale).
 
 ---
 
