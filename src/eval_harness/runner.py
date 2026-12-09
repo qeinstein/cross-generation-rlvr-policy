@@ -239,13 +239,16 @@ class VLLMEvaluator:
             kwargs["enable_lora"] = True
             kwargs["max_lora_rank"] = max_lora_rank
             kwargs["max_loras"] = max_loras
-        # Skip unused vision tower memory when evaluating multimodal models (e.g. Qwen3.5-9B-Base) on text
+        # Skip unused vision tower memory & cap Mamba/DeltaNet state concurrency on hybrid/VLM models
         try:
             from transformers import AutoConfig
 
             hf_cfg = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
+            mtype = str(getattr(hf_cfg, "model_type", "")).lower()
             if getattr(hf_cfg, "vision_config", None) is not None:
                 kwargs["language_model_only"] = True
+            if "qwen3_5" in mtype or "mamba" in mtype or "hybrid" in mtype:
+                kwargs["max_num_seqs"] = min(int(kwargs["max_num_seqs"]), 256)
         except Exception:
             pass
         try:

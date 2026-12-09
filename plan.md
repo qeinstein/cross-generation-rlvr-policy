@@ -20,7 +20,7 @@ Follow strictly in order (`1` → `28`). Do not jump ahead until the current box
 ### Phase 2: Gate B — Cross-Tokenizer & Cross-Architecture Proof-of-Concept (§3.4)
 6. [x] Run the Step-0 **Tokenizer Invariance of Decision Forks** audit across `Qwen2.5 (151k)` ↔ `Llama-3.1 (128k)` ↔ `OLMo 3 (100k)` ↔ `Qwen3.5 (248k)`, measuring UTF-8 byte-boundary alignment and shared top-$K$ probability mass on top-20% forks vs. routine-80% tokens.
 7. [x] Implement **Cross-Tokenizer Offline Fork Compilation** (Variant A: Exact Shared-Support Fork Projection; Variant B: Offline Byte-Prefix Marginalization on Forks) with zero learned projections and zero verifiers.
-8. [ ] Run Gate B prototype compiles on **`Qwen2.5-14B-SimpleRL → Llama-3.1-8B-Base`** and **`Qwen2.5-14B-SimpleRL → Qwen3.5-9B-Base`** (Transformer → Gated DeltaNet) to verify offline cross-tokenizer / cross-architecture transfer works before full scaling.
+8. [x] Run Gate B prototype compiles on **`Qwen2.5-14B-SimpleRL → Llama-3.1-8B-Base`** and **`Qwen2.5-14B-SimpleRL → Qwen3.5-9B-Base`** (Transformer → Gated DeltaNet) to verify offline cross-tokenizer / cross-architecture transfer works before full scaling.
 
 ---
 
