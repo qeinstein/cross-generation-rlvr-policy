@@ -160,7 +160,9 @@ def test_audit_tokenizer_invariance_and_routine_anchoring():
         }
     ]
 
-    audit = audit_tokenizer_invariance(seqs, tok_stu, tok_tea, fork_frac=0.20, teacher_bytes_to_id=t_map)
+    audit = audit_tokenizer_invariance(
+        seqs, tok_stu, tok_tea, fork_frac=0.20, teacher_bytes_to_id=t_map, use_cached_alignment=True
+    )
     assert audit["total_tokens"] == 5
     assert audit["byte_alignment_rate_forks"] == 1.0
     assert audit["byte_alignment_rate_routine"] == 0.75
@@ -187,4 +189,74 @@ def test_audit_tokenizer_invariance_and_routine_anchoring():
     for r in range(N):
         p_single = compute_shared_support_fork_target(l2[r], l1b[r], l1r[r], sm[r], shift_mode="af")
         assert torch.allclose(p_vec[r], p_single, atol=1e-6)
+
+
+def test_replacement_char_partial_utf8_tokens_never_falsely_collide():
+    from src.compiler.cross_tokenizer import build_vocab_piece_table
+
+    tok_stu = MockGreedyTokenizer(["Let ", "\ufffd", "2", "\ufffd"])
+    tok_tea = MockGreedyTokenizer(["Let ", "\ufffd", "2"])
+    stu_p = build_vocab_piece_table(tok_stu)
+    tea_p = build_vocab_piece_table(tok_tea)
+    t_map = build_teacher_bytes_to_id(tok_tea, teacher_pieces=tea_p)
+    assert "\ufffd".encode("utf-8") not in t_map
+    lut = build_student_to_teacher_id_tensor(
+        tok_stu, tok_tea, teacher_bytes_to_id=t_map, student_pieces=stu_p, teacher_pieces=tea_p
+    )
+    assert int(lut[0].item()) == 0
+    assert int(lut[1].item()) == -1  # partial UTF-8 replacement char MUST NOT collide
+    assert int(lut[2].item()) == 2
+    assert int(lut[3].item()) == -1
+
+
+def test_full_vocab_prop2_mass_distinguished_from_conditional_topk_and_vlm_backbone_resolution():
+    from types import SimpleNamespace
+    from src.compiler.offline_compiler import compute_auto_lr, resolve_text_backbone_and_lm_head
+    from src.compiler.rank_adapter import attach_rank_adapters
+
+    tok_stu = MockGreedyTokenizer(["Let ", "x", "=", "2", "foo"])
+    tok_tea = MockGreedyTokenizer(["Let ", "x", "=", "2", "bar"])
+    # Simulate top-3 full-vocab log-probs whose sum of exp() is 0.80 (< 1.0, leaving 0.20 outside top-K)
+    probs_top3 = torch.tensor([[0.50, 0.20, 0.10]] * 5)
+    seqs = [
+        {
+            "ids": torch.tensor([0, 1, 2, 3, 1, 2], dtype=torch.long),
+            "p_len": 1,
+            "g_len": 5,
+            "ent_m2": torch.tensor([0.1, 0.2, 0.3, 0.4, 1.9]),
+            "top_idx": torch.tensor([[0, 1, 4]] * 5, dtype=torch.int32),  # 0 & 1 shared (0.70), 4 unshared (0.10)
+            "lp_m2": torch.log(probs_top3),
+        }
+    ]
+    audit = audit_tokenizer_invariance(seqs, tok_stu, tok_tea, fork_frac=0.20)
+    # Full-vocab P_M2(S_t) = 0.50 + 0.20 = 0.70, while conditional top-K mass = 0.70 / 0.80 = 0.875!
+    assert math.isclose(audit["shared_atomic_mass_full_vocab_forks"], 0.70, abs_tol=1e-4)
+    assert math.isclose(audit["shared_atomic_mass_forks"], 0.875, abs_tol=1e-4)
+    assert math.isclose(audit["topk_mass_coverage_forks"], 0.80, abs_tol=1e-4)
+
+    # Verify Qwen3.5-style multimodal wrapper resolution + hybrid Gated DeltaNet adapter targeting + skipping visual
+    class _MockQwen35VLM(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.config = SimpleNamespace(text_config=SimpleNamespace(hidden_size=4096, num_hidden_layers=32))
+            self.model = nn.Module()
+            self.model.visual = nn.Module()
+            self.model.visual.q_proj = nn.Linear(16, 16, bias=False)
+            self.model.language_model = nn.Module()
+            self.model.language_model.in_proj_qkv = nn.Linear(16, 16, bias=False)
+            self.model.language_model.out_proj = nn.Linear(16, 16, bias=False)
+            self.model.language_model.gate_proj = nn.Linear(16, 16, bias=False)
+            self.lm_head = nn.Linear(16, 32, bias=False)
+
+    vlm = _MockQwen35VLM()
+    bb, head = resolve_text_backbone_and_lm_head(vlm)
+    assert bb is vlm.model.language_model and head is vlm.lm_head
+    ads = attach_rank_adapters(vlm, rank=1)
+    assert "model.language_model.in_proj_qkv" in ads
+    assert "model.language_model.out_proj" in ads
+    assert "model.language_model.gate_proj" in ads
+    assert "model.visual.q_proj" not in ads
+    # Verify text_config muP scaling works on VLM config
+    lr_vlm = compute_auto_lr(vlm, kl_init=0.020)
+    assert 0.00060 < lr_vlm < 0.00070
 

@@ -40,6 +40,7 @@ from src.compiler.offline_compiler import (
     cache_m2_topk_batched,
     fit_rank_adapter_kl,
     generate_unlabeled_prefixes_vllm,
+    load_text_causal_lm,
     load_unlabeled_math_calibration_prompts,
 )
 from src.compiler.rank_adapter import attach_rank_adapters
@@ -70,10 +71,11 @@ def main() -> None:
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
     parser.add_argument("--adapter-dir", default="artifacts/adapters/gate_b")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--gpu-mem-util", type=float, default=0.88)
     parser.add_argument("--skip-eval", action="store_true")
     args = parser.parse_args()
 
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
 
     out_file = Path(args.output)
     adapter_dir = Path(args.adapter_dir)
@@ -123,12 +125,12 @@ def main() -> None:
         )
         prompts = load_unlabeled_math_calibration_prompts(args.n_calib, seed=args.seed)
         with tracker.stage("prefix_gen"):
-            seqs = generate_unlabeled_prefixes_vllm(args.m2_base, prompts, seed=args.seed)
+            seqs = generate_unlabeled_prefixes_vllm(
+                args.m2_base, prompts, seed=args.seed, gpu_memory_utilization=args.gpu_mem_util
+            )
 
         with tracker.stage("logit_cache"):
-            m2 = AutoModelForCausalLM.from_pretrained(
-                args.m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-            ).to("cuda")
+            m2 = load_text_causal_lm(args.m2_base, device="cuda")
             cache_m2_topk_batched(
                 m2, seqs, shared_vocab=stu_vocab, top_k=args.top_k,
                 pad_token_id=tok_stu.pad_token_id, batch_size=args.cache_batch_size,
@@ -180,9 +182,7 @@ def main() -> None:
             modes_to_fit.append((sm, vname, ad_path))
 
     if modes_to_fit:
-        student = AutoModelForCausalLM.from_pretrained(
-            args.m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-        ).to("cuda")
+        student = load_text_causal_lm(args.m2_base, device="cuda")
         for p in student.parameters():
             p.requires_grad = False
         adapters = attach_rank_adapters(student, rank=args.rank)
@@ -209,10 +209,14 @@ def main() -> None:
                 epochs=args.epochs,
                 micro_batch_size=args.micro_batch_size,
                 lr=args.lr,
+                eta_min=1e-5,
                 grad_checkpointing=args.grad_checkpointing,
                 seed=args.seed,
                 save_path=ad_path,
                 tracker=v_tracker,
+                auto_lr=True,
+                warmup_frac=0.10,
+                restore_best_epoch=True,
             )
             v_tracker.append_ledger()
             report["variants"][vname] = {
@@ -254,6 +258,7 @@ def main() -> None:
             suites=args.suites,
             seed=args.seed,
             max_lora_rank=max(32, args.rank),
+            gpu_memory_utilization=args.gpu_mem_util,
             on_variant_done=_save_ct,
         )
 

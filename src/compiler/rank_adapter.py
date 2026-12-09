@@ -10,6 +10,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 TARGET_SUFFIXES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+HYBRID_LINEAR_SUFFIXES = ("in_proj_qkv", "in_proj_z", "in_proj_qkvz", "out_proj")
+ALL_TARGET_SUFFIXES = TARGET_SUFFIXES + HYBRID_LINEAR_SUFFIXES
 
 
 class RankKLinear(nn.Module):
@@ -54,11 +56,14 @@ def attach_rank_adapters(
     model: nn.Module,
     *,
     rank: int = 1,
-    target_suffixes: tuple[str, ...] = TARGET_SUFFIXES,
+    target_suffixes: tuple[str, ...] = ALL_TARGET_SUFFIXES,
+    exclude_prefixes: tuple[str, ...] = ("visual", "model.visual", "vision_tower", "vision_model"),
 ) -> dict[str, RankKLinear]:
-    """Attach RankKLinear wrappers to all matching linear projections in-place."""
+    """Attach RankKLinear wrappers to all matching text-decoder linear projections in-place."""
     adapters: dict[str, RankKLinear] = {}
     for name, module in list(model.named_modules()):
+        if any(name == p or name.startswith(p + ".") for p in exclude_prefixes):
+            continue
         for child_name, child in list(module.named_children()):
             if isinstance(child, nn.Linear) and child_name in target_suffixes:
                 wrapped = RankKLinear(child, rank=rank)

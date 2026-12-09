@@ -85,6 +85,15 @@ def generate_unlabeled_prefixes_vllm(
         "trust_remote_code": True,
         "seed": seed,
     }
+    # Skip unused vision encoder memory when running text-only rollouts on multimodal models (e.g. Qwen3.5-9B-Base)
+    try:
+        from transformers import AutoConfig
+
+        hf_cfg = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
+        if getattr(hf_cfg, "vision_config", None) is not None:
+            llm_kwargs["language_model_only"] = True
+    except Exception:
+        pass
     lora_request = None
     if lora_path is not None:
         from vllm.lora.request import LoRARequest
@@ -94,7 +103,19 @@ def generate_unlabeled_prefixes_vllm(
         llm_kwargs["max_lora_rank"] = max_lora_rank
         lora_request = LoRARequest("round1_adapter", 1, str(lora_path))
 
-    llm = LLM(**llm_kwargs)
+    try:
+        llm = LLM(**llm_kwargs)
+    except TypeError:
+        if "language_model_only" in llm_kwargs:
+            llm_kwargs.pop("language_model_only")
+            llm_kwargs["limit_mm_per_prompt"] = {"image": 0, "video": 0}
+            try:
+                llm = LLM(**llm_kwargs)
+            except TypeError:
+                llm_kwargs.pop("limit_mm_per_prompt", None)
+                llm = LLM(**llm_kwargs)
+        else:
+            raise
     stop_list = list(stop) if stop else None
     if per_prompt_seeds is not None:
         if len(per_prompt_seeds) != len(prompts):
@@ -150,6 +171,64 @@ def _build_response_gather_indices(
     return b_idx, p_idx, g_lens
 
 
+def resolve_text_backbone_and_lm_head(model: nn.Module) -> tuple[nn.Module | None, nn.Module | None]:
+    """Resolve (text_backbone, lm_head) for both standard CausalLMs and VLM wrappers (e.g. Qwen3.5)."""
+    lm_head = getattr(model, "lm_head", None)
+    backbone = getattr(model, "model", None)
+    if backbone is not None and hasattr(backbone, "language_model"):
+        backbone = getattr(backbone, "language_model")
+    if backbone is None and hasattr(model, "language_model"):
+        lm_sub = getattr(model, "language_model")
+        backbone = getattr(lm_sub, "model", lm_sub)
+        if lm_head is None:
+            lm_head = getattr(lm_sub, "lm_head", None)
+    return backbone, lm_head
+
+
+def load_text_causal_lm(
+    model_id: str,
+    *,
+    device: str = "cuda",
+    dtype: torch.dtype = torch.bfloat16,
+    attn_implementation: str = "sdpa",
+    drop_vision_tower: bool = True,
+) -> nn.Module:
+    """Load a CausalLM or text-capable conditional generation model (e.g. Qwen3.5-9B-Base) cleanly.
+
+    When `drop_vision_tower=True` and the model includes an unused vision encoder (e.g. `model.visual`),
+    removes it on CPU before moving to GPU to save ~1-1.5 GB VRAM on text-only runs.
+    """
+    from transformers import AutoModelForCausalLM
+
+    kwargs: dict[str, Any] = {
+        "torch_dtype": dtype,
+        "attn_implementation": attn_implementation,
+        "trust_remote_code": True,
+    }
+    try:
+        mdl = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)
+    except (ValueError, KeyError):
+        try:
+            from transformers import AutoModelForImageTextToText
+
+            mdl = AutoModelForImageTextToText.from_pretrained(model_id, **kwargs)
+        except Exception:
+            from transformers import AutoModel
+
+            mdl = AutoModel.from_pretrained(model_id, **kwargs)
+
+    if drop_vision_tower:
+        inner = getattr(mdl, "model", None)
+        for attr in ("visual", "vision_tower", "vision_model"):
+            if inner is not None and hasattr(inner, attr):
+                setattr(inner, attr, None)
+            if hasattr(mdl, attr):
+                setattr(mdl, attr, None)
+        gc.collect()
+
+    return mdl.to(device)
+
+
 def _forward_selected_logits(
     model: nn.Module,
     inp: torch.Tensor,
@@ -163,8 +242,7 @@ def _forward_selected_logits(
     Mathematically identical to computing full-sequence logits and slicing, while eliminating
     all lm_head FLOPs and VRAM on prompt and padding tokens.
     """
-    backbone = getattr(model, "model", None)
-    lm_head = getattr(model, "lm_head", None)
+    backbone, lm_head = resolve_text_backbone_and_lm_head(model)
     if backbone is not None and lm_head is not None:
         h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
         h_sel = h[b_idx, p_idx]  # (N_sel, d_model)
@@ -192,8 +270,7 @@ def _forward_selected_topk_logits(
     all 152k vocab logits (~40-75x fewer lm_head FLOPs and VRAM in both forward & backward),
     with bit-for-bit identical values and gradients.
     """
-    backbone = getattr(model, "model", None)
-    lm_head = getattr(model, "lm_head", None)
+    backbone, lm_head = resolve_text_backbone_and_lm_head(model)
     if backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear):
         h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
         h_sel = h[b_idx, p_idx]  # (N_resp, d_model)
@@ -237,11 +314,12 @@ def cache_m2_topk_batched(
         b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, idxs, device)
         lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
 
-        # Chunked fp32 log_softmax keeps peak VRAM tiny even at large batch sizes
+        # Chunked fp32 log_softmax keeps peak VRAM tiny even at 248k vocabs (e.g. Qwen3.5)
         n_resp = int(lg_resp.shape[0])
+        eff_chunk = min(softmax_chunk, 512) if int(lg_resp.shape[-1]) > 160000 else softmax_chunk
         ent_chunks, top_lp_chunks, top_idx_chunks = [], [], []
-        for cs in range(0, n_resp, softmax_chunk):
-            lp = F.log_softmax(lg_resp[cs : cs + softmax_chunk].float(), dim=-1)
+        for cs in range(0, n_resp, eff_chunk):
+            lp = F.log_softmax(lg_resp[cs : cs + eff_chunk].float(), dim=-1)
             ent_chunks.append(-(lp.exp() * lp).sum(dim=-1).cpu())
             tlp, tidx = torch.topk(lp, k=top_k, dim=-1)
             top_lp_chunks.append(tlp.cpu())
@@ -402,8 +480,9 @@ def compute_auto_lr(
 ) -> float:
     """Width/depth (muP-consistent) + KL_0 self-calibrated peak learning rate anchored at 1.7B."""
     cfg = getattr(student, "config", None)
-    d_model = int(getattr(cfg, "hidden_size", ref_hidden_size) or ref_hidden_size)
-    n_layers = int(getattr(cfg, "num_hidden_layers", ref_num_layers) or ref_num_layers)
+    text_cfg = getattr(cfg, "text_config", cfg) if cfg is not None else None
+    d_model = int(getattr(text_cfg, "hidden_size", ref_hidden_size) or ref_hidden_size)
+    n_layers = int(getattr(text_cfg, "num_hidden_layers", ref_num_layers) or ref_num_layers)
     arch_scale = math.sqrt((ref_hidden_size * ref_num_layers) / max(1.0, float(d_model * n_layers)))
     kl_scale = math.sqrt(max(kl_init, 1e-6) / max(ref_kl, 1e-6))
     lr_eff = base_lr * arch_scale * kl_scale
@@ -525,8 +604,7 @@ def fit_rank_adapter_kl(
             )
         packed_buckets.append(micro_list)
 
-    backbone = getattr(student, "model", None)
-    lm_head = getattr(student, "lm_head", None)
+    backbone, lm_head = resolve_text_backbone_and_lm_head(student)
     use_unique_lm_head = backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear)
 
     def _snapshot_adapters() -> dict[str, tuple[torch.Tensor, torch.Tensor]]:

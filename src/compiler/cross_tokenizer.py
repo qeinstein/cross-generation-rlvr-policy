@@ -18,6 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .offline_compiler import load_text_causal_lm, resolve_text_backbone_and_lm_head
 from .targets import build_token_mask, compute_delta_af
 
 
@@ -39,15 +40,28 @@ def _batch_decode_single_ids(tokenizer, ids: list[int]) -> list[str]:
     return out
 
 
-def build_teacher_bytes_to_id(teacher_tokenizer) -> dict[bytes, int]:
-    """Map every non-special teacher token's decoded UTF-8 bytes to its canonical token ID."""
+def build_vocab_piece_table(tokenizer) -> list[str]:
+    """Precompute a 1D lookup list mapping token_id -> decoded string piece once per tokenizer."""
+    vocab_size = len(tokenizer)
+    return _batch_decode_single_ids(tokenizer, list(range(vocab_size)))
+
+
+def build_teacher_bytes_to_id(
+    teacher_tokenizer,
+    *,
+    teacher_pieces: Sequence[str] | None = None,
+) -> dict[bytes, int]:
+    """Map every non-special, valid-UTF-8 teacher token's decoded bytes to its canonical token ID."""
     vocab_size = len(teacher_tokenizer)
     special_ids = set(getattr(teacher_tokenizer, "all_special_ids", []) or [])
-    valid_ids = [tid for tid in range(vocab_size) if tid not in special_ids]
-    texts = _batch_decode_single_ids(teacher_tokenizer, valid_ids)
+    pieces = teacher_pieces if teacher_pieces is not None else build_vocab_piece_table(teacher_tokenizer)
     mapping: dict[bytes, int] = {}
-    for tid, text in zip(valid_ids, texts):
-        if not text:
+    for tid in range(min(vocab_size, len(pieces))):
+        if tid in special_ids:
+            continue
+        text = pieces[tid]
+        # Reject empty strings and Unicode replacement chars (partial multi-byte BPE fragments)
+        if not text or "\ufffd" in text:
             continue
         b = text.encode("utf-8", errors="ignore")
         if b and b not in mapping:
@@ -60,17 +74,25 @@ def build_student_to_teacher_id_tensor(
     teacher_tokenizer,
     *,
     teacher_bytes_to_id: dict[bytes, int] | None = None,
+    student_pieces: Sequence[str] | None = None,
+    teacher_pieces: Sequence[str] | None = None,
 ) -> torch.Tensor:
     """Precompute 1D int32 lookup tensor mapping student token ID -> atomic teacher token ID (or -1)."""
-    t_map = teacher_bytes_to_id if teacher_bytes_to_id is not None else build_teacher_bytes_to_id(teacher_tokenizer)
+    t_map = (
+        teacher_bytes_to_id
+        if teacher_bytes_to_id is not None
+        else build_teacher_bytes_to_id(teacher_tokenizer, teacher_pieces=teacher_pieces)
+    )
     stu_vocab = len(student_tokenizer)
     special_ids = set(getattr(student_tokenizer, "all_special_ids", []) or [])
-    valid_ids = [tid for tid in range(stu_vocab) if tid not in special_ids]
-    texts = _batch_decode_single_ids(student_tokenizer, valid_ids)
+    pieces = student_pieces if student_pieces is not None else build_vocab_piece_table(student_tokenizer)
 
     table = torch.full((stu_vocab,), -1, dtype=torch.int32)
-    for tid, text in zip(valid_ids, texts):
-        if not text:
+    for tid in range(min(stu_vocab, len(pieces))):
+        if tid in special_ids:
+            continue
+        text = pieces[tid]
+        if not text or "\ufffd" in text:
             continue
         b = text.encode("utf-8", errors="ignore")
         t_id = t_map.get(b, -1)
@@ -97,7 +119,12 @@ def _build_char_to_byte_map(text: str) -> list[int]:
     return out
 
 
-def compute_cumulative_byte_offsets(tokenizer, token_ids: Sequence[int]) -> tuple[str, list[int]]:
+def compute_cumulative_byte_offsets(
+    tokenizer,
+    token_ids: Sequence[int],
+    *,
+    piece_table: Sequence[str] | None = None,
+) -> tuple[str, list[int]]:
     """Compute exact cumulative UTF-8 byte end-offsets for each token in `token_ids` in O(L)."""
     ids = [int(t) for t in token_ids]
     try:
@@ -108,9 +135,15 @@ def compute_cumulative_byte_offsets(tokenizer, token_ids: Sequence[int]) -> tupl
     if not ids:
         return full_text, []
 
-    # Fast O(L) path 1: single-token batch_decode verified against full_text identically!
-    # Avoids O(L^2) prefix slicing for 99.9% of BPE sequences (Qwen/Llama/OLMo).
-    pieces = _batch_decode_single_ids(tokenizer, ids)
+    # Fast O(L) path 1: precomputed piece table (or single-token batch_decode) verified against full_text!
+    if piece_table is not None:
+        n_tbl = len(piece_table)
+        if all(0 <= t < n_tbl for t in ids):
+            pieces = [piece_table[t] for t in ids]
+        else:
+            pieces = _batch_decode_single_ids(tokenizer, ids)
+    else:
+        pieces = _batch_decode_single_ids(tokenizer, ids)
     if "".join(pieces) == full_text:
         ends: list[int] = []
         acc = 0
@@ -146,6 +179,9 @@ def align_sequence_byte_boundaries(
     student_ids: Sequence[int],
     p_len: int,
     g_len: int,
+    *,
+    student_pieces: Sequence[str] | None = None,
+    teacher_pieces: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Align student response token positions to exact UTF-8 byte boundaries in teacher tokenizer."""
     stu_list = [int(t) for t in student_ids]
@@ -154,9 +190,13 @@ def align_sequence_byte_boundaries(
     text_stu_ids = stu_list[bos_shift:]
     adj_p_len = p_len - bos_shift
 
-    full_text, stu_ends = compute_cumulative_byte_offsets(student_tokenizer, text_stu_ids)
+    full_text, stu_ends = compute_cumulative_byte_offsets(
+        student_tokenizer, text_stu_ids, piece_table=student_pieces
+    )
     tea_text_ids = teacher_tokenizer.encode(full_text, add_special_tokens=False)
-    _, tea_ends = compute_cumulative_byte_offsets(teacher_tokenizer, tea_text_ids)
+    _, tea_ends = compute_cumulative_byte_offsets(
+        teacher_tokenizer, tea_text_ids, piece_table=teacher_pieces
+    )
 
     tea_bos = getattr(teacher_tokenizer, "bos_token_id", None)
     if tea_bos is not None and (not tea_text_ids or tea_text_ids[0] != tea_bos):
@@ -190,6 +230,21 @@ def align_sequence_byte_boundaries(
     }
 
 
+def _paired_sign_perm_pvalue(vals_a: np.ndarray, vals_b: np.ndarray, *, n_perm: int = 2000, seed: int = 0) -> float:
+    """Two-sided paired sign-flip permutation p-value over sequence-level differences."""
+    diff = np.asarray(vals_a, dtype=np.float64) - np.asarray(vals_b, dtype=np.float64)
+    diff = diff[np.isfinite(diff)]
+    if diff.size == 0:
+        return 1.0
+    obs = abs(float(diff.mean()))
+    if obs == 0.0:
+        return 1.0
+    rng = np.random.default_rng(seed)
+    signs = rng.choice(np.array([-1.0, 1.0]), size=(n_perm, diff.size))
+    null = np.abs((signs * diff).mean(axis=1))
+    return float((null >= obs - 1e-12).mean())
+
+
 def audit_tokenizer_invariance(
     seqs: Sequence[dict[str, Any]],
     student_tokenizer,
@@ -197,49 +252,122 @@ def audit_tokenizer_invariance(
     *,
     fork_frac: float = 0.20,
     teacher_bytes_to_id: dict[bytes, int] | None = None,
+    student_pieces: Sequence[str] | None = None,
+    teacher_pieces: Sequence[str] | None = None,
+    use_cached_alignment: bool = False,
+    min_shared_tokens: int = 2,
+    min_shared_mass: float = 0.25,
 ) -> dict[str, float]:
-    """Step 6 (vectorized): Measure UTF-8 byte alignment and shared top-K mass on forks vs routine."""
+    """Step 6 (vectorized): Measure UTF-8 byte alignment and Proposition 2 shared mass on forks vs routine."""
+    stu_p = student_pieces if student_pieces is not None else build_vocab_piece_table(student_tokenizer)
+    tea_p = teacher_pieces if teacher_pieces is not None else build_vocab_piece_table(teacher_tokenizer)
     stu_to_tea = build_student_to_teacher_id_tensor(
-        student_tokenizer, teacher_tokenizer, teacher_bytes_to_id=teacher_bytes_to_id
+        student_tokenizer,
+        teacher_tokenizer,
+        teacher_bytes_to_id=teacher_bytes_to_id,
+        student_pieces=stu_p,
+        teacher_pieces=tea_p,
     )
     all_ent = torch.cat([s["ent_m2"].float() for s in seqs], dim=0)
     fork_mask, tau = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
-    aligned_chunks, mass_chunks, frac_chunks = [], [], []
+    aligned_chunks, mass_cond_chunks, mass_full_chunks, topk_cov_chunks, frac_chunks, usable_chunks = (
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
+    seq_al_f, seq_al_r, seq_mf_f, seq_mf_r = [], [], [], []
+    offset = 0
+
     for s in seqs:
-        if "teacher_pos" not in s:
+        g_len = int(s["ent_m2"].shape[0])
+        sfm = fork_mask[offset : offset + g_len].numpy()
+        srm = ~sfm
+        offset += g_len
+
+        if use_cached_alignment and "teacher_pos" in s:
+            t_pos = s["teacher_pos"]
+        else:
             al = align_sequence_byte_boundaries(
-                student_tokenizer, teacher_tokenizer, s["ids"].tolist(), s["p_len"], s["g_len"]
+                student_tokenizer,
+                teacher_tokenizer,
+                s["ids"].tolist(),
+                s["p_len"],
+                g_len,
+                student_pieces=stu_p,
+                teacher_pieces=tea_p,
             )
             t_pos = al["teacher_pos"]
-        else:
-            t_pos = s["teacher_pos"]
 
         top_idx = s["top_idx"].long()  # (g_len, K)
-        p_m2 = F.softmax(s["lp_m2"].float(), dim=-1)  # (g_len, K)
+        lp_m2 = s["lp_m2"].float()  # (g_len, K) full-vocab log-probs
+        p_full = lp_m2.exp().clamp(0.0, 1.0)
+        p_cond = F.softmax(lp_m2, dim=-1)
         is_atomic = (stu_to_tea[top_idx] >= 0).float()
 
-        aligned_chunks.append((t_pos >= 0).float())
-        mass_chunks.append((p_m2 * is_atomic).sum(dim=-1))
+        al_t = (t_pos >= 0).float()
+        m_full = (p_full * is_atomic).sum(dim=-1)
+        m_cond = (p_cond * is_atomic).sum(dim=-1)
+        tk_cov = p_full.sum(dim=-1).clamp(0.0, 1.0)
+        n_sh = is_atomic.sum(dim=-1)
+        usable = ((t_pos >= 0) & (n_sh >= min_shared_tokens) & (m_cond >= min_shared_mass)).float()
+
+        aligned_chunks.append(al_t)
+        mass_cond_chunks.append(m_cond)
+        mass_full_chunks.append(m_full)
+        topk_cov_chunks.append(tk_cov)
         frac_chunks.append(is_atomic.mean(dim=-1))
+        usable_chunks.append(usable)
+
+        if sfm.any() and srm.any():
+            al_np = al_t.numpy()
+            mf_np = m_full.numpy()
+            seq_al_f.append(float(al_np[sfm].mean()))
+            seq_al_r.append(float(al_np[srm].mean()))
+            seq_mf_f.append(float(mf_np[sfm].mean()))
+            seq_mf_r.append(float(mf_np[srm].mean()))
 
     al_arr = torch.cat(aligned_chunks, dim=0).numpy()
-    mass_arr = torch.cat(mass_chunks, dim=0).numpy()
+    mc_arr = torch.cat(mass_cond_chunks, dim=0).numpy()
+    mf_arr = torch.cat(mass_full_chunks, dim=0).numpy()
+    tk_arr = torch.cat(topk_cov_chunks, dim=0).numpy()
     frac_arr = torch.cat(frac_chunks, dim=0).numpy()
+    us_arr = torch.cat(usable_chunks, dim=0).numpy()
     fm = fork_mask.numpy()
     rm = ~fm
 
+    p_al = _paired_sign_perm_pvalue(np.array(seq_al_f), np.array(seq_al_r)) if seq_al_f else 1.0
+    p_mf = _paired_sign_perm_pvalue(np.array(seq_mf_f), np.array(seq_mf_r)) if seq_mf_f else 1.0
+
     return {
+        "n_seqs": int(len(seqs)),
         "total_tokens": int(len(al_arr)),
+        "student_vocab_size": int(len(student_tokenizer)),
+        "teacher_vocab_size": int(len(teacher_tokenizer)),
         "fork_tau": round(tau, 5),
+        "mean_entropy_forks": round(float(all_ent[fork_mask].mean().item()), 5),
+        "mean_entropy_routine": round(float(all_ent[~fork_mask].mean().item()), 5),
         "byte_alignment_rate_all": round(float(al_arr.mean()), 5),
         "byte_alignment_rate_forks": round(float(al_arr[fm].mean()), 5),
         "byte_alignment_rate_routine": round(float(al_arr[rm].mean()), 5),
-        "shared_atomic_mass_all": round(float(mass_arr.mean()), 5),
-        "shared_atomic_mass_forks": round(float(mass_arr[fm].mean()), 5),
-        "shared_atomic_mass_routine": round(float(mass_arr[rm].mean()), 5),
+        "byte_alignment_delta_forks_minus_routine": round(float(al_arr[fm].mean() - al_arr[rm].mean()), 5),
+        "byte_alignment_perm_p": round(p_al, 5),
+        "shared_atomic_mass_all": round(float(mc_arr.mean()), 5),
+        "shared_atomic_mass_forks": round(float(mc_arr[fm].mean()), 5),
+        "shared_atomic_mass_routine": round(float(mc_arr[rm].mean()), 5),
+        "shared_atomic_mass_full_vocab_all": round(float(mf_arr.mean()), 5),
+        "shared_atomic_mass_full_vocab_forks": round(float(mf_arr[fm].mean()), 5),
+        "shared_atomic_mass_full_vocab_routine": round(float(mf_arr[rm].mean()), 5),
+        "shared_mass_full_delta_forks_minus_routine": round(float(mf_arr[fm].mean() - mf_arr[rm].mean()), 5),
+        "shared_mass_full_perm_p": round(p_mf, 5),
+        "topk_mass_coverage_forks": round(float(tk_arr[fm].mean()), 5),
+        "topk_mass_coverage_routine": round(float(tk_arr[rm].mean()), 5),
         "shared_atomic_topk_frac_forks": round(float(frac_arr[fm].mean()), 5),
         "shared_atomic_topk_frac_routine": round(float(frac_arr[rm].mean()), 5),
+        "usable_fork_coverage_rate": round(float(us_arr[fm].mean()), 5),
     }
 
 
@@ -401,9 +529,11 @@ def cache_cross_tokenizer_teacher_on_forks(
     Uses length-sorted batched prefill + FORK-ONLY lm_head projection + 1D tensor lookup with
     ZERO GPU->CPU .item() syncs for Variant A (~50x faster than unbatched scoring).
     """
-    from transformers import AutoModelForCausalLM
-
-    stu_to_tea = build_student_to_teacher_id_tensor(student_tokenizer, teacher_tokenizer)
+    stu_p = build_vocab_piece_table(student_tokenizer)
+    tea_p = build_vocab_piece_table(teacher_tokenizer)
+    stu_to_tea = build_student_to_teacher_id_tensor(
+        student_tokenizer, teacher_tokenizer, student_pieces=stu_p, teacher_pieces=tea_p
+    )
     all_ent = torch.cat([s["ent_m2"].float() for s in seqs], dim=0)
     fork_mask, _ = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
@@ -415,22 +545,22 @@ def cache_cross_tokenizer_teacher_on_forks(
         offset += g_len
         if "teacher_ids" not in s:
             al = align_sequence_byte_boundaries(
-                student_tokenizer, teacher_tokenizer, s["ids"].tolist(), s["p_len"], g_len
+                student_tokenizer,
+                teacher_tokenizer,
+                s["ids"].tolist(),
+                s["p_len"],
+                g_len,
+                student_pieces=stu_p,
+                teacher_pieces=tea_p,
             )
             s["teacher_ids"] = al["teacher_ids"]
             s["teacher_pos"] = al["teacher_pos"]
 
-    mdl = AutoModelForCausalLM.from_pretrained(
-        teacher_model_id,
-        torch_dtype=torch.bfloat16,
-        attn_implementation="sdpa",
-        trust_remote_code=True,
-    ).to(device)
+    mdl = load_text_causal_lm(teacher_model_id, device=device)
     mdl.eval()
 
     tea_pad = teacher_tokenizer.pad_token_id if teacher_tokenizer.pad_token_id is not None else 0
-    backbone = getattr(mdl, "model", None)
-    lm_head = getattr(mdl, "lm_head", None)
+    backbone, lm_head = resolve_text_backbone_and_lm_head(mdl)
 
     # Pre-allocate per-key tensors on CPU (order-independent shared mask per teacher key)
     mask_key = f"shared_mask_{key}"
@@ -492,8 +622,10 @@ def cache_cross_tokenizer_teacher_on_forks(
         gathered_chunks = []
         for cs in range(0, n_forks, softmax_chunk):
             ce = min(n_forks, cs + softmax_chunk)
-            lp_chunk = F.log_softmax(lg_forks[cs:ce].float(), dim=-1)
-            gathered_chunks.append(lp_chunk.gather(-1, safe_cand_ids[cs:ce]).cpu())
+            chunk = lg_forks[cs:ce].float()
+            # Avoid materializing full (chunk, 248k) log_softmax tensor: lg_k - logsumexp(lg)
+            log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
+            gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z).cpu())
 
         lp_gathered = torch.cat(gathered_chunks, dim=0)
         atomic_mask_cpu = atomic_mask.cpu()
