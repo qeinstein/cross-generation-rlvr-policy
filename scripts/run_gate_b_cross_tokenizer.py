@@ -192,14 +192,15 @@ def main() -> None:
             method=f"ct_cache_{variant_tag}",
         )
         if args.reuse_step6_cache and Path(args.reuse_step6_cache).exists():
-            print(f"[Gate B] Reusing Step-6 student cache from {args.reuse_step6_cache}", flush=True)
+            print(f"[Gate B] Reusing student prefix/M2 cache from {args.reuse_step6_cache}", flush=True)
             s6_obj = torch.load(args.reuse_step6_cache, map_location="cpu", weights_only=False)
             seqs = s6_obj["seqs"]
             s6_t = s6_obj.get("timing", {})
             if s6_t.get("prefix_gen_sec", 0.0) > 0:
                 tracker.record_stage("prefix_gen", float(s6_t["prefix_gen_sec"]))
-            if s6_t.get("logit_cache_sec", 0.0) > 0:
-                tracker.record_stage("logit_cache", float(s6_t["logit_cache_sec"]))
+            m2_cache_sec = float(s6_t.get("m2_logit_cache_sec", s6_t.get("logit_cache_sec", 0.0)))
+            if m2_cache_sec > 0:
+                tracker.record_stage("logit_cache", m2_cache_sec)
         else:
             with tracker.stage("prefix_gen"):
                 prompts_r1 = _get_prompt_pool()[: args.n_calib]
@@ -220,6 +221,7 @@ def main() -> None:
                 del m2
                 gc.collect()
                 torch.cuda.empty_cache()
+            m2_cache_sec = float(tracker.summary()["logit_cache_sec"])
 
         inv_audit = audit_tokenizer_invariance(seqs, tok_stu, tok_tea, fork_frac=args.fork_frac)
         report["tokenizer_invariance_audit"] = inv_audit
@@ -252,7 +254,11 @@ def main() -> None:
             )
 
         cs = tracker.summary()
-        cache_timing = {"prefix_gen_sec": cs["prefix_gen_sec"], "logit_cache_sec": cs["logit_cache_sec"]}
+        cache_timing = {
+            "prefix_gen_sec": cs["prefix_gen_sec"],
+            "m2_logit_cache_sec": m2_cache_sec,
+            "logit_cache_sec": cs["logit_cache_sec"],
+        }
         torch.save({"seqs": seqs, "timing": cache_timing}, cache_file)
 
     if "tokenizer_invariance_audit" not in report:
@@ -482,10 +488,8 @@ def main() -> None:
     pending_variants: list[tuple[str, list[AdapterSpec]]] = []
     if "base_eval" not in report:
         pending_variants.append(("__base__", []))
-    for sm in args.shift_modes:
-        vname = f"ct_{variant_tag}_{sm}"
-        entry = report["variants"][vname]
-        if "eval" not in entry:
+    for vname, entry in report["variants"].items():
+        if "eval" not in entry and "adapter_path" in entry:
             pending_variants.append((vname, [AdapterSpec(path=entry["adapter_path"], scale=1.0)]))
 
     if pending_variants:
