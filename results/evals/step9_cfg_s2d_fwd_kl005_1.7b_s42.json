@@ -1,0 +1,111 @@
+{
+  "meta": {
+    "method": "s2d_opd",
+    "m2_base": "Qwen/Qwen3-1.7B-Base",
+    "m1_base": "Qwen/Qwen2.5-7B",
+    "m1_rl": "hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo",
+    "init_adapter": null,
+    "scale": "1.7B",
+    "run_tag": "s2d_fwd_kl005",
+    "steps": 5,
+    "prompts_per_step": 16,
+    "group_size": 8,
+    "train_micro_batch_size": 4,
+    "max_new_tokens": 512,
+    "temperature": 0.8,
+    "lr": 0.0001,
+    "cosine_lr": true,
+    "kl_coef": 0.05,
+    "shift_clip": 2.0,
+    "shift_scale": 1.0,
+    "kl_direction": "forward",
+    "s2d_keep_frac": 0.2,
+    "lora_rank": 64,
+    "offload_teachers": true,
+    "grad_checkpointing": false,
+    "relex_steps": [
+      15,
+      20
+    ],
+    "relex_target_step": 80,
+    "curve_steps": [],
+    "prior_compile_sec": 0.0,
+    "eval_curve": false,
+    "seed": 42,
+    "suites": [
+      "math500",
+      "amc23"
+    ],
+    "gpu_mem_util": 0.88,
+    "ckpt_dir": "artifacts/checkpoints/online",
+    "output": "results/evals/step9_cfg_s2d_fwd_kl005_1.7b_s42.json",
+    "skip_eval": true
+  },
+  "step_logs": [
+    {
+      "step": 1,
+      "loss": 0.05317,
+      "base_kl": 0.00059,
+      "elapsed_sec": 93.17
+    },
+    {
+      "step": 2,
+      "loss": 0.06237,
+      "base_kl": 0.01149,
+      "elapsed_sec": 159.12
+    },
+    {
+      "step": 3,
+      "loss": 0.07159,
+      "base_kl": 0.0173,
+      "elapsed_sec": 221.0
+    },
+    {
+      "step": 4,
+      "loss": 0.06247,
+      "base_kl": 0.01642,
+      "elapsed_sec": 282.67
+    },
+    {
+      "step": 5,
+      "loss": 0.05262,
+      "base_kl": 0.01423,
+      "elapsed_sec": 348.04
+    }
+  ],
+  "relex_stats": null,
+  "curve_ckpts": {},
+  "final_train_sec": 348.04,
+  "final_total_gpu_sec": 348.04,
+  "compute": {
+    "run_id": "1.7B_s2d_opd_s2d_fwd_kl005_s42",
+    "scale": "1.7B",
+    "method": "s2d_opd",
+    "started_utc": "2026-12-09T16:38:21.471480+00:00",
+    "gpu_name": "NVIDIA L4",
+    "n_gpus": 1,
+    "peak_vram_gb": 15.791,
+    "prefix_gen_sec": 0.0,
+    "logit_cache_sec": 0.0,
+    "adapter_fit_sec": 0.0,
+    "offline_e2e_sec": 0.0,
+    "online_train_sec": 348.04,
+    "relex_cpu_sec": 0.0,
+    "merge_sec": 0.0,
+    "eval_sec": 0.0,
+    "total_wall_sec": 474.37,
+    "gpu_hours": 0.13177,
+    "hourly_rate_usd": 2.5,
+    "estimated_cost_usd": 0.3294,
+    "stages_sec": {
+      "online_train": 348.04
+    },
+    "stage_calls": {
+      "online_train": 1
+    }
+  },
+  "final_ckpt": "artifacts/checkpoints/online/1.7B_s2d_opd_s2d_fwd_kl005_s42/final",
+  "final_lora_pt": "artifacts/checkpoints/online/1.7B_s2d_opd_s2d_fwd_kl005_s42/final_lora.pt",
+  "relex_ckpt": null,
+  "curve_evals": {}
+}
