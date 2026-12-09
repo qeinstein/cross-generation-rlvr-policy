@@ -90,6 +90,28 @@ def _move_optimizer_state(opt: torch.optim.Optimizer, device: str) -> None:
                 state[k] = v.to(device, non_blocking=(device == "cuda"))
 
 
+def _truncate_at_stop_strings(tok, gen_ids: torch.Tensor, stop_strings: list[str]) -> tuple[int, str]:
+    """Strip any stop-string suffix AFTER fast pure-GPU generate() (zero per-token GPU->CPU syncs!)."""
+    text = tok.decode(gen_ids, skip_special_tokens=True)
+    cut_char = len(text)
+    for st in stop_strings:
+        pos = text.find(st)
+        if 0 <= pos < cut_char:
+            cut_char = pos
+    if cut_char == len(text):
+        return int(gen_ids.shape[0]), text
+    # Binary-search exact token boundary whose decoded prefix stays within cut_char
+    lo, hi = 1, int(gen_ids.shape[0])
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if len(tok.decode(gen_ids[:mid], skip_special_tokens=True)) <= cut_char:
+            lo = mid
+        else:
+            hi = mid - 1
+    g_len = max(1, lo)
+    return g_len, tok.decode(gen_ids[:g_len], skip_special_tokens=True)
+
+
 @torch.inference_mode()
 def sample_rollouts_hf(
     model,
@@ -102,7 +124,7 @@ def sample_rollouts_hf(
     top_p: float = 0.95,
     device: str = "cuda",
 ) -> list[dict]:
-    """Generate G rollouts per prompt with stop_strings to prevent post-answer rambling."""
+    """Generate G rollouts per prompt using pure-GPU decoding, then truncate at stop strings."""
     tok.padding_side = "left"
     model.eval()
     if hasattr(model, "config"):
@@ -112,7 +134,8 @@ def sample_rollouts_hf(
     enc = tok(flat_p, return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
     in_len = int(enc["input_ids"].shape[1])
 
-    gen_kwargs = dict(
+    out = model.generate(
+        **enc,
         max_new_tokens=max_new_tokens,
         do_sample=True,
         temperature=temperature,
@@ -120,10 +143,6 @@ def sample_rollouts_hf(
         pad_token_id=tok.pad_token_id,
         eos_token_id=tok.eos_token_id,
     )
-    try:
-        out = model.generate(**enc, stop_strings=BASE_MATH_STOPS, tokenizer=tok, **gen_kwargs)
-    except TypeError:
-        out = model.generate(**enc, **gen_kwargs)
 
     rollouts: list[dict] = []
     eos_id = tok.eos_token_id
@@ -139,13 +158,12 @@ def sample_rollouts_hf(
         stop_pos = stop_mask.nonzero(as_tuple=True)[0]
         if len(stop_pos) > 0:
             first_stop = int(stop_pos[0].item())
-            # Keep the EOS token itself if it was EOS; strip trailing PAD tokens
             g_len = first_stop + 1 if int(gen[first_stop].item()) == eos_id else first_stop
         else:
             g_len = int(gen.shape[0])
         g_len = max(1, g_len)
+        g_len, text = _truncate_at_stop_strings(tok, gen[:g_len], BASE_MATH_STOPS)
         full_ids = torch.cat([out[bi, p_start:in_len], gen[:g_len]], dim=0).cpu()
-        text = tok.decode(gen[:g_len], skip_special_tokens=True)
         rollouts.append({"ids": full_ids, "p_len": p_len, "g_len": g_len, "text": text})
     return rollouts
 
@@ -185,8 +203,8 @@ def score_chosen_logprobs_batched(
         flat_tgt = flat_tgt.clamp_max(eff_v - 1)
 
         lp_chunks = []
-        for cs in range(0, int(lg_resp.shape[0]), 2048):
-            ce = min(int(lg_resp.shape[0]), cs + 2048)
+        for cs in range(0, int(lg_resp.shape[0]), 512):
+            ce = min(int(lg_resp.shape[0]), cs + 512)
             ch = lg_resp[cs:ce].float()
             log_z = torch.logsumexp(ch, dim=-1, keepdim=True)
             lp_chunks.append((ch.gather(-1, flat_tgt[cs:ce].unsqueeze(-1)).squeeze(-1) - log_z.squeeze(-1)).cpu())
@@ -235,8 +253,8 @@ def score_topk_logprobs_batched(
 
         if top_idx_list is None:
             lp_chunks, id_chunks = [], []
-            for cs in range(0, int(lg_resp.shape[0]), 2048):
-                ch = lg_resp[cs : cs + 2048].float()
+            for cs in range(0, int(lg_resp.shape[0]), 512):
+                ch = lg_resp[cs : cs + 512].float()
                 log_z = torch.logsumexp(ch, dim=-1, keepdim=True)
                 tlg, tid = torch.topk(ch, k=top_k, dim=-1)
                 lp_chunks.append((tlg - log_z).cpu())
@@ -246,8 +264,8 @@ def score_topk_logprobs_batched(
         else:
             flat_tidx = torch.cat([top_idx_list[i].long() for i in idxs], dim=0).to(device, non_blocking=True)
             lp_chunks = []
-            for cs in range(0, int(lg_resp.shape[0]), 2048):
-                ce = min(int(lg_resp.shape[0]), cs + 2048)
+            for cs in range(0, int(lg_resp.shape[0]), 512):
+                ce = min(int(lg_resp.shape[0]), cs + 512)
                 ch = lg_resp[cs:ce].float()
                 log_z = torch.logsumexp(ch, dim=-1, keepdim=True)
                 lp_chunks.append((ch.gather(-1, flat_tidx[cs:ce]) - log_z).cpu())
@@ -379,11 +397,12 @@ def main() -> None:
         if hasattr(student, "enable_input_require_grads"):
             student.enable_input_require_grads()
 
-    # On <=24GB GPUs (e.g. L4) with full-param + offloaded teachers, use non-fused AdamW so state moves cleanly
+    # On <=24GB GPUs (e.g. L4) with offloaded 7B teachers, offload student+opt during teacher scoring (~5GB headroom)
     gpu_total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3) if torch.cuda.is_available() else 80.0
     need_student_offload = bool(
-        args.offload_teachers and args.lora_rank == 0 and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 30.0
+        args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 30.0
     )
+    score_bs = 4 if args.offload_teachers else 16
     if need_student_offload:
         opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
     else:
@@ -562,6 +581,7 @@ def main() -> None:
                 lp_m1b_list, _ = score_topk_logprobs_batched(
                     m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
                     pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                    batch_size=score_bs,
                 )
                 if args.offload_teachers:
                     m1_base_mdl.to("cpu")
@@ -572,6 +592,7 @@ def main() -> None:
                 lp_m1r_list, _ = score_topk_logprobs_batched(
                     m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
                     pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                    batch_size=score_bs,
                 )
                 if args.offload_teachers:
                     m1_rl_mdl.to("cpu")
@@ -683,8 +704,7 @@ def main() -> None:
                         "total_gpu_sec": round(args.prior_compile_sec + elapsed, 2),
                     }
 
-            if step % 5 == 0 or step == args.steps:
-                print(f"[{args.method} step {step}/{args.steps}] {step_logs[-1]}", flush=True)
+            print(f"[{args.method} step {step}/{args.steps}] {step_logs[-1]}", flush=True)
 
     # Exact linear weight-space CPU RELEX extrapolation (zero quadratic B@A distortion for LoRA!)
     relex_dir = None
