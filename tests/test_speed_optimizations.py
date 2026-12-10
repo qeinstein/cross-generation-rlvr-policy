@@ -106,3 +106,79 @@ def test_direct_in_memory_peft_export(tmp_path):
     st = load_file(str(tmp_path / "peft" / "adapter_model.safetensors"))
     assert "base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight" in st
     assert torch.allclose(st["base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight"].float(), torch.ones((8, 4)))
+
+
+def test_chunked_chosen_logprob_exact_forward_and_backward():
+    from src.compiler.offline_compiler import _ChunkedChosenLogProbFn
+
+    torch.manual_seed(0)
+    for use_bias in (False, True):
+        h1 = torch.randn(37, 24, dtype=torch.float32, requires_grad=True)
+        h2 = h1.detach().clone().requires_grad_(True)
+        w = torch.randn(64, 24, dtype=torch.float32)
+        b = torch.randn(64, dtype=torch.float32) if use_bias else None
+        t = torch.randint(0, 64, (37,))
+        weights_loss = torch.randn(37)
+
+        # Reference naive full-vocab log_softmax
+        lg = torch.nn.functional.linear(h1, w, b)
+        lp_ref = torch.nn.functional.log_softmax(lg, dim=-1).gather(-1, t.unsqueeze(-1)).squeeze(-1)
+        (lp_ref * weights_loss).sum().backward()
+
+        # Chunked autograd function (chunk_size=7 to exercise uneven tail)
+        lp_fast = _ChunkedChosenLogProbFn.apply(h2, t, w, b, 7)
+        (lp_fast * weights_loss).sum().backward()
+
+        assert torch.allclose(lp_fast, lp_ref, atol=1e-5, rtol=1e-5)
+        assert torch.allclose(h2.grad, h1.grad, atol=1e-5, rtol=1e-5)
+
+
+def test_ljf_interleaved_multi_lora_scatter_exact(monkeypatch):
+    import sys
+    import types
+    from src.eval_harness.benchmarks import BenchmarkSpec
+    from src.eval_harness.runner import VLLMEvaluator
+
+    fake_vllm = types.ModuleType("vllm")
+    fake_vllm.SamplingParams = lambda **kw: kw  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+
+    class _FakeCand:
+        def __init__(self, text):
+            self.text = text
+            self.token_ids = [1, 2, 3]
+
+    class _FakeOut:
+        def __init__(self, text):
+            self.outputs = [_FakeCand(text)]
+
+    class _FakeLLM:
+        def __init__(self):
+            self.seen_prompts = []
+
+        def generate(self, prompts, sps, lora_request=None, use_tqdm=True):
+            self.seen_prompts = list(prompts)
+            return [_FakeOut(f"{p}|{lr}") for p, lr in zip(prompts, lora_request)]
+
+    ev = object.__new__(VLLMEvaluator)
+    ev.llm = _FakeLLM()
+    ev.seed = 42
+
+    short_spec = BenchmarkSpec(
+        name="short_suite", kind="math", n_samples=1, max_new_tokens=512,
+        items=[{"id": "s0", "prompt": "S0"}, {"id": "s1", "prompt": "S1"}],
+    )
+    long_spec = BenchmarkSpec(
+        name="long_suite", kind="math", n_samples=1, max_new_tokens=4096,
+        items=[{"id": "l0", "prompt": "L0"}, {"id": "l1", "prompt": "L1"}],
+    )
+    by_var, _ = ev.generate_multi_lora_chunk(
+        [short_spec, long_spec],
+        [("v1", "LORA1", 42), ("v2", "LORA2", 123)],
+    )
+    # Longest-job-first AND interleaved per prompt for 100% prefix cache hits!
+    assert ev.llm.seen_prompts == ["L0", "L0", "L1", "L1", "S0", "S0", "S1", "S1"]
+    assert by_var["v1"]["long_suite"][0] == [["L0|LORA1"], ["L1|LORA1"]]
+    assert by_var["v2"]["long_suite"][0] == [["L0|LORA2"], ["L1|LORA2"]]
+    assert by_var["v1"]["short_suite"][0] == [["S0|LORA1"], ["S1|LORA1"]]
+    assert by_var["v2"]["short_suite"][0] == [["S0|LORA2"], ["S1|LORA2"]]

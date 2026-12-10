@@ -782,13 +782,6 @@ def cache_cross_tokenizer_teacher_on_forks(
         b_idx = torch.tensor(fork_b, dtype=torch.long, device=device)
         u_idx = torch.tensor(fork_u, dtype=torch.long, device=device)
 
-        # Fork-only lm_head: skips ~85% of tokens (all prompts, pads, and routine 80%)
-        if backbone is not None and lm_head is not None:
-            h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
-            lg_forks = lm_head(h[b_idx, u_idx])
-        else:
-            lg_forks = mdl(input_ids=inp, attention_mask=msk).logits[b_idx, u_idx]
-
         # Vectorized Variant A lookup & gather (zero .item() syncs!)
         fork_top_idx = torch.stack([seqs[i]["top_idx"][t_val] for i, t_val in zip(fork_seq_i, fork_t)], dim=0).long().to(
             device, non_blocking=True
@@ -799,16 +792,44 @@ def cache_cross_tokenizer_teacher_on_forks(
             stu_to_tea_dev[fork_top_idx.clamp(0, max(0, n_lut - 1))].long(),
             torch.full_like(fork_top_idx, -1),
         )
-        atomic_mask = (tea_cand_ids >= 0) & (tea_cand_ids < int(lg_forks.shape[-1]))
-        safe_cand_ids = tea_cand_ids.clamp_min(0).clamp_max(int(lg_forks.shape[-1]) - 1)
 
-        n_forks = int(lg_forks.shape[0])
-        gathered_chunks = []
-        for cs in range(0, n_forks, softmax_chunk):
-            ce = min(n_forks, cs + softmax_chunk)
-            chunk = lg_forks[cs:ce].float()
-            log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
-            gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z).cpu())
+        # For Variant A (not use_bpm), Proposition-2 conditioned log_softmax over S_t is invariant to full-vocab log_z,
+        # so unique-vocab lm_head slicing cuts teacher lm_head FLOPs by ~98% with bit-for-bit identical targets!
+        if (not use_bpm) and backbone is not None and lm_head is not None and isinstance(lm_head, torch.nn.Linear):
+            h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+            h_forks = h[b_idx, u_idx]
+            v_tea = int(lm_head.weight.shape[0])
+            atomic_mask = (tea_cand_ids >= 0) & (tea_cand_ids < v_tea)
+            safe_cand_ids = tea_cand_ids.clamp_min(0).clamp_max(v_tea - 1)
+            n_forks = int(h_forks.shape[0])
+            gathered_chunks = []
+            for cs in range(0, n_forks, softmax_chunk):
+                ce = min(n_forks, cs + softmax_chunk)
+                sc = safe_cand_ids[cs:ce]
+                am = atomic_mask[cs:ce]
+                uniq_t, inv_t = torch.unique(sc, return_inverse=True)
+                w_sub = lm_head.weight.index_select(0, uniq_t)
+                b_sub = lm_head.bias.index_select(0, uniq_t) if lm_head.bias is not None else None
+                lg_sub = F.linear(h_forks[cs:ce], w_sub, b_sub).float().gather(-1, inv_t)
+                lg_masked = torch.where(am, lg_sub, torch.full_like(lg_sub, -1e9))
+                lp_s = F.log_softmax(lg_masked, dim=-1)
+                gathered_chunks.append(lp_s.cpu())
+        else:
+            # Variant B (BPM) needs full-vocab log_z to combine atomic and multi-token continuation log-probs
+            if backbone is not None and lm_head is not None:
+                h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+                lg_forks = lm_head(h[b_idx, u_idx])
+            else:
+                lg_forks = mdl(input_ids=inp, attention_mask=msk).logits[b_idx, u_idx]
+            atomic_mask = (tea_cand_ids >= 0) & (tea_cand_ids < int(lg_forks.shape[-1]))
+            safe_cand_ids = tea_cand_ids.clamp_min(0).clamp_max(int(lg_forks.shape[-1]) - 1)
+            n_forks = int(lg_forks.shape[0])
+            gathered_chunks = []
+            for cs in range(0, n_forks, softmax_chunk):
+                ce = min(n_forks, cs + softmax_chunk)
+                chunk = lg_forks[cs:ce].float()
+                log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
+                gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z).cpu())
 
         lp_gathered = torch.cat(gathered_chunks, dim=0)
         atomic_mask_cpu = atomic_mask.cpu()

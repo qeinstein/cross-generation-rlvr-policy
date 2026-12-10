@@ -39,6 +39,7 @@ from src.compiler.offline_compiler import (
 )
 from src.compiler.rank_adapter import RankKLinear, attach_rank_adapters
 from src.compiler.targets import build_target_probs
+from src.eval_harness.gpu_profile import is_14b_plus_model, is_mid_7b_9b_model, recommend_compile_limits
 from src.eval_harness.model_loader import AdapterSpec
 from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
 
@@ -50,13 +51,11 @@ def _cleanup_gpu() -> None:
 
 
 def _is_mid_or_large(model_id: str) -> bool:
-    low = model_id.lower()
-    return any(tok in low for tok in ("7b", "8b", "9b", "14b", "32b", "70b"))
+    return is_mid_7b_9b_model(model_id) or is_14b_plus_model(model_id)
 
 
 def _is_14b_or_larger(model_id: str) -> bool:
-    low = model_id.lower()
-    return any(tok in low for tok in ("14b", "32b", "70b"))
+    return is_14b_plus_model(model_id)
 
 
 def _unwrap_rank_adapters_inplace(model: torch.nn.Module) -> None:
@@ -88,13 +87,15 @@ def _ensure_cached_pool(
             return seqs
 
     prompts = load_unlabeled_math_calibration_prompts(n_total, seed=seed, prompt_mode="base", tokenizer=tok_m2)
-    is_14b = _is_14b_or_larger(m2_base)
+    lim = recommend_compile_limits(
+        m1_base, m2_base, requested_micro_bs=8, requested_cache_bs=cache_batch_size, requested_grad_ckpt=False
+    )
     seqs = generate_unlabeled_prefixes_vllm(
         m2_base,
         prompts,
         seed=seed,
         max_new_tokens=DEFAULT_CONFIG.max_new_tokens,
-        max_num_seqs=64 if is_14b else 512,
+        max_num_seqs=int(lim["vllm_max_num_seqs"]),
     )
     _cleanup_gpu()
 
@@ -105,16 +106,15 @@ def _ensure_cached_pool(
         shared_vocab=shared_vocab,
         top_k=DEFAULT_CONFIG.top_k,
         pad_token_id=int(tok_m2.pad_token_id),
-        batch_size=min(4, cache_batch_size) if is_14b else cache_batch_size,
-        softmax_chunk=512 if is_14b else 2048,
+        batch_size=int(lim["cache_bs_m2"]),
+        softmax_chunk=int(lim["softmax_chunk"]),
         device=device,
     )
     del m2_mdl
     _cleanup_gpu()
 
-    is_14b_t = _is_14b_or_larger(m1_base)
-    t_bs = min(4, cache_batch_size) if is_14b_t else min(16, cache_batch_size)
-    t_chunk = 512 if is_14b_t else 2048
+    t_bs = int(lim["cache_bs_m1"])
+    t_chunk = int(lim["softmax_chunk"])
     cache_teacher_at_topidx_batched(
         m1_base,
         seqs,
@@ -172,12 +172,15 @@ def main() -> None:
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    use_grad_ckpt = bool(args.grad_checkpointing or _is_mid_or_large(args.m2_base))
-    eff_mbs = (
-        min(args.micro_batch_size, 2 if _is_14b_or_larger(args.m2_base) else 4)
-        if _is_mid_or_large(args.m2_base)
-        else args.micro_batch_size
+    lim = recommend_compile_limits(
+        args.m1_base,
+        args.m2_base,
+        requested_micro_bs=args.micro_batch_size,
+        requested_cache_bs=args.cache_batch_size,
+        requested_grad_ckpt=args.grad_checkpointing,
     )
+    use_grad_ckpt = bool(lim["grad_ckpt"])
+    eff_mbs = int(lim["micro_bs"])
 
     tok_m1 = AutoTokenizer.from_pretrained(args.m1_base, trust_remote_code=True)
     tok_m2 = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)

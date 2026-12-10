@@ -26,7 +26,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.eval_harness.accounting import ComputeTracker
-from .offline_compiler import _build_response_gather_indices, _forward_selected_logits
+from .offline_compiler import _build_response_gather_indices, forward_selected_chosen_logprobs
 from .rank_adapter import RankKLinear, save_rank_adapters
 
 
@@ -76,17 +76,7 @@ def _batch_sequence_logps(
     msk = msk_cpu.to(device, non_blocking=True)
     b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, list(range(len(seqs))), device)
     t_ids = inp[b_idx, p_idx + 1]
-    logits_raw = _forward_selected_logits(model, inp, msk, b_idx, p_idx)
-    if not torch.is_grad_enabled() and int(logits_raw.shape[0]) > 512:
-        lp_chunks = []
-        for cs in range(0, int(logits_raw.shape[0]), 512):
-            ce = min(int(logits_raw.shape[0]), cs + 512)
-            ch = logits_raw[cs:ce].float()
-            lp_chunks.append(ch.gather(-1, t_ids[cs:ce].unsqueeze(-1)).squeeze(-1) - torch.logsumexp(ch, dim=-1))
-        tok_lp = torch.cat(lp_chunks, dim=0)
-    else:
-        logits = logits_raw.float()
-        tok_lp = logits.gather(-1, t_ids.unsqueeze(-1)).squeeze(-1) - torch.logsumexp(logits, dim=-1)
+    tok_lp = forward_selected_chosen_logprobs(model, inp, msk, b_idx, p_idx, t_ids, chunk_size=256)
 
     seq_lps: list[torch.Tensor] = []
     off = 0
@@ -124,8 +114,15 @@ def fit_rank1_offline_sft(
         ad.reset_adapter()
         ad.scale = 1.0
 
+    if device.startswith("cuda") and torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.set_float32_matmul_precision("high")
     params = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
-    opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
+    use_fused = device.startswith("cuda") and torch.cuda.is_available()
+    try:
+        opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0, fused=use_fused)
+    except (TypeError, RuntimeError):
+        opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
 
     n = len(teacher_seqs)
     steps_per_epoch = max(1, math.ceil(n / batch_size))
@@ -264,8 +261,15 @@ def fit_rank1_offline_dpo(
     # 2. Train Rank-1 LoRA with exact DPO objective
     for ad in adapters.values():
         ad.scale = 1.0
+    if device.startswith("cuda") and torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.set_float32_matmul_precision("high")
     params = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
-    opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
+    use_fused = device.startswith("cuda") and torch.cuda.is_available()
+    try:
+        opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0, fused=use_fused)
+    except (TypeError, RuntimeError):
+        opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.0)
 
     steps_per_epoch = max(1, math.ceil(n / batch_size))
     total_steps = epochs * steps_per_epoch
@@ -297,17 +301,16 @@ def fit_rank1_offline_dpo(
 
             for mst in range(0, b_len, micro_batch_size):
                 sub_idxs = b_idxs[mst : mst + micro_batch_size]
-                mb_w = [chosen_seqs[i] for i in sub_idxs]
-                mb_l = [rejected_seqs[i] for i in sub_idxs]
+                k_sub = len(sub_idxs)
+                mb_both = [chosen_seqs[i] for i in sub_idxs] + [rejected_seqs[i] for i in sub_idxs]
 
-                pi_w, _ = _batch_sequence_logps(
-                    student, mb_w, pad_token_id=pad_token_id, device=device, return_mean_per_token=length_normalize
+                # Single concatenated backbone forward for chosen + rejected (50% fewer kernel launches!)
+                pi_both, _ = _batch_sequence_logps(
+                    student, mb_both, pad_token_id=pad_token_id, device=device, return_mean_per_token=length_normalize
                 )
-                pi_l, _ = _batch_sequence_logps(
-                    student, mb_l, pad_token_id=pad_token_id, device=device, return_mean_per_token=length_normalize
-                )
-                rw = ref_lp_w[sub_idxs].to(device)
-                rl = ref_lp_l[sub_idxs].to(device)
+                pi_w, pi_l = pi_both[:k_sub], pi_both[k_sub:]
+                rw = ref_lp_w[sub_idxs].to(device, non_blocking=True)
+                rl = ref_lp_l[sub_idxs].to(device, non_blocking=True)
 
                 margin = beta * ((pi_w - rw) - (pi_l - rl))
                 mb_loss = (-F.logsigmoid(margin)).sum() / float(b_len)
@@ -315,7 +318,7 @@ def fit_rank1_offline_dpo(
 
                 step_loss += float(mb_loss.item())
                 step_margin += float(margin.detach().sum().item()) / float(b_len)
-                del pi_w, pi_l, rw, rl, margin, mb_loss
+                del pi_both, pi_w, pi_l, rw, rl, margin, mb_loss
 
             torch.nn.utils.clip_grad_norm_(params, grad_clip)
             opt.step()

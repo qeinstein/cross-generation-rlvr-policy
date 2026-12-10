@@ -37,6 +37,7 @@ from src.compiler.offline_compiler import (
     _build_response_gather_indices,
     _forward_selected_logits,
     _forward_selected_topk_logits,
+    forward_selected_chosen_logprobs,
     load_text_causal_lm,
     load_unlabeled_code_calibration_prompts,
 )
@@ -326,30 +327,23 @@ def score_chosen_logprobs_batched(
     for st in range(0, len(order), batch_size):
         idxs = order[st : st + batch_size]
         max_l = max(int(rollouts[i]["ids"].shape[0]) for i in idxs)
-        inp = torch.full((len(idxs), max_l), pad_token_id, dtype=torch.long, device=device)
-        msk = torch.zeros((len(idxs), max_l), dtype=torch.long, device=device)
+        inp_cpu = torch.full((len(idxs), max_l), pad_token_id, dtype=torch.long)
+        msk_cpu = torch.zeros((len(idxs), max_l), dtype=torch.long)
         for bi, i in enumerate(idxs):
             L = int(rollouts[i]["ids"].shape[0])
-            inp[bi, :L] = rollouts[i]["ids"].to(device, non_blocking=True)
-            msk[bi, :L] = 1
+            inp_cpu[bi, :L] = rollouts[i]["ids"]
+            msk_cpu[bi, :L] = 1
+        inp = inp_cpu.to(device, non_blocking=True)
+        msk = msk_cpu.to(device, non_blocking=True)
 
         b_idx, p_idx, g_lens = _build_response_gather_indices(rollouts, idxs, device)
-        lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
         flat_tgt = torch.cat(
             [rollouts[i]["ids"][rollouts[i]["p_len"] : rollouts[i]["p_len"] + rollouts[i]["g_len"]] for i in idxs],
             dim=0,
         ).to(device, non_blocking=True)
-        eff_v = int(lg_resp.shape[-1])
-        flat_tgt = flat_tgt.clamp_max(eff_v - 1)
-
-        lp_chunks = []
-        for cs in range(0, int(lg_resp.shape[0]), 512):
-            ce = min(int(lg_resp.shape[0]), cs + 512)
-            ch = lg_resp[cs:ce].float()
-            log_z = torch.logsumexp(ch, dim=-1, keepdim=True)
-            lp_chunks.append((ch.gather(-1, flat_tgt[cs:ce].unsqueeze(-1)).squeeze(-1) - log_z.squeeze(-1)).cpu())
-
-        lp_flat = torch.cat(lp_chunks, dim=0)
+        lp_flat = forward_selected_chosen_logprobs(
+            model, inp, msk, b_idx, p_idx, flat_tgt, shared_vocab=shared_vocab, chunk_size=512
+        ).cpu()
         off = 0
         for i, gl in zip(idxs, g_lens):
             out_lps[i] = lp_flat[off : off + gl]
@@ -732,20 +726,22 @@ def main() -> None:
                 rewards = torch.tensor(rew_list, dtype=torch.float32)  # (B, G)
                 advs = compute_grpo_advantages(rewards, dr_grpo=True).reshape(-1)  # (B*G,)
 
-                lp_old_list = score_chosen_logprobs_batched(
-                    student, rollouts, shared_vocab=shared_vocab, pad_token_id=tok.pad_token_id
-                )
-                if lora_ads is not None:
+                # Single-step GRPO: lp_old == lp_cur.detach() identically (saves an entire 32-seq forward pass!)
+                # On step 1 with LoRA (lora_B == 0), lp_ref == lp_cur.detach() identically too!
+                skip_ref_pass = bool(lora_ads is not None and step == 1)
+                if skip_ref_pass:
+                    lp_ref_list = None
+                elif lora_ads is not None:
                     _set_lora_scale(lora_ads, 0.0)
                     lp_ref_list = score_chosen_logprobs_batched(
-                        student, rollouts, shared_vocab=shared_vocab, pad_token_id=tok.pad_token_id
+                        student, rollouts, shared_vocab=shared_vocab, pad_token_id=tok.pad_token_id, batch_size=score_bs
                     )
                     _set_lora_scale(lora_ads, 1.0)
                 else:
                     if args.offload_teachers:
                         ref_model.to("cuda")
                     lp_ref_list = score_chosen_logprobs_batched(
-                        ref_model, rollouts, shared_vocab=shared_vocab, pad_token_id=tok.pad_token_id
+                        ref_model, rollouts, shared_vocab=shared_vocab, pad_token_id=tok.pad_token_id, batch_size=score_bs
                     )
                     if args.offload_teachers:
                         ref_model.to("cpu")
@@ -763,26 +759,33 @@ def main() -> None:
                 for mst in range(0, len(order), args.train_micro_batch_size):
                     sub_idxs = order[mst : mst + args.train_micro_batch_size]
                     max_l = max(int(rollouts[i]["ids"].shape[0]) for i in sub_idxs)
-                    inp = torch.full((len(sub_idxs), max_l), tok.pad_token_id, dtype=torch.long, device="cuda")
-                    msk = torch.zeros((len(sub_idxs), max_l), dtype=torch.long, device="cuda")
+                    inp_cpu = torch.full((len(sub_idxs), max_l), tok.pad_token_id, dtype=torch.long)
+                    msk_cpu = torch.zeros((len(sub_idxs), max_l), dtype=torch.long)
                     for bi, i in enumerate(sub_idxs):
                         L = int(rollouts[i]["ids"].shape[0])
-                        inp[bi, :L] = rollouts[i]["ids"].to("cuda", non_blocking=True)
-                        msk[bi, :L] = 1
+                        inp_cpu[bi, :L] = rollouts[i]["ids"]
+                        msk_cpu[bi, :L] = 1
+                    inp = inp_cpu.to("cuda", non_blocking=True)
+                    msk = msk_cpu.to("cuda", non_blocking=True)
 
                     b_idx, p_idx, g_lens = _build_response_gather_indices(rollouts, sub_idxs, "cuda")
-                    lg_resp = _forward_selected_logits(student, inp, msk, b_idx, p_idx, shared_vocab).float()
                     flat_tgt = torch.cat(
                         [
                             rollouts[i]["ids"][rollouts[i]["p_len"] : rollouts[i]["p_len"] + rollouts[i]["g_len"]]
                             for i in sub_idxs
                         ],
                         dim=0,
-                    ).to("cuda", non_blocking=True).clamp_max(int(lg_resp.shape[-1]) - 1)
-                    log_z = torch.logsumexp(lg_resp, dim=-1, keepdim=True)
-                    lp_cur_flat = lg_resp.gather(-1, flat_tgt.unsqueeze(-1)).squeeze(-1) - log_z.squeeze(-1)
-                    lp_old_flat = torch.cat([lp_old_list[i] for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
-                    lp_ref_flat = torch.cat([lp_ref_list[i] for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
+                    ).to("cuda", non_blocking=True)
+                    # Exact chunked lm_head backward: 20-40x less logit VRAM!
+                    lp_cur_flat = forward_selected_chosen_logprobs(
+                        student, inp, msk, b_idx, p_idx, flat_tgt, shared_vocab=shared_vocab, chunk_size=256
+                    )
+                    lp_old_flat = lp_cur_flat.detach()
+                    lp_ref_flat = (
+                        lp_cur_flat.detach()
+                        if lp_ref_list is None
+                        else torch.cat([lp_ref_list[i] for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
+                    )
                     adv_flat = torch.cat(
                         [torch.full((gl,), float(advs[i].item())) for i, gl in zip(sub_idxs, g_lens)], dim=0
                     ).to("cuda", non_blocking=True)

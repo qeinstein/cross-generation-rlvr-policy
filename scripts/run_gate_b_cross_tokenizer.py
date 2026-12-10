@@ -407,7 +407,7 @@ def main() -> None:
                             shared_vocab=stu_vocab,
                             top_k=args.top_k,
                             pad_token_id=tok_stu.pad_token_id,
-                            batch_size=args.cache_batch_size,
+                            batch_size=eff_cache_bs_m2,
                         )
                     for ad in adapters.values():
                         ad.scale = 1.0
@@ -418,7 +418,7 @@ def main() -> None:
                         ent_key="ent_pi1",
                         shared_vocab=stu_vocab,
                         pad_token_id=tok_stu.pad_token_id,
-                        batch_size=args.cache_batch_size,
+                        batch_size=eff_cache_bs_m2,
                     )
 
                 del student, adapters
@@ -474,10 +474,10 @@ def main() -> None:
                     shared_vocab=stu_vocab,
                     pad_token_id=tok_stu.pad_token_id,
                     epochs=args.epochs_r2,
-                    micro_batch_size=args.micro_batch_size,
+                    micro_batch_size=eff_micro_bs,
                     lr=args.lr,
                     eta_min=1e-5,
-                    grad_checkpointing=args.grad_checkpointing,
+                    grad_checkpointing=eff_grad_ckpt,
                     seed=args.seed + 1000,
                     save_path=ad_path,
                     tracker=v_tracker,

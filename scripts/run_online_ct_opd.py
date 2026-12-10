@@ -294,6 +294,9 @@ def main() -> None:
     else:
         train_prompts = [p for p, _ in raw_pool]
 
+    if args.device.startswith("cuda") and torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.set_float32_matmul_precision("high")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
@@ -302,8 +305,6 @@ def main() -> None:
         p.requires_grad = False
     adapters = attach_rank_adapters(student, rank=args.lora_rank)
     trainable = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
-    opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
-
     gpu_prof = get_gpu_profile()
     is_14b_tea = any(x in args.m1_base.lower() for x in ("14b", "32b", "70b"))
     tea_bs = (12 if is_14b_tea else 16) if gpu_prof.is_80gb_class else (4 if is_14b_tea else 8)
@@ -354,6 +355,13 @@ def main() -> None:
             vllm_rollout_engine = None
 
     need_student_offload = not (gpu_prof.is_80gb_class and (teacher_mode == "gpu" or (not is_14b_tea and vllm_rollout_engine is None)))
+    if not need_student_offload and args.device.startswith("cuda") and torch.cuda.is_available():
+        try:
+            opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
+        except (TypeError, RuntimeError):
+            opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+    else:
+        opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
 
     step_logs: list[dict[str, Any]] = []
     pool_idx = 0
@@ -449,8 +457,9 @@ def main() -> None:
                 ad.scale = 0.0
             aligned_items: list[dict[str, Any]] = []
             with torch.inference_mode():
-                for st in range(0, len(seqs), 4):
-                    b_s = seqs[st : st + 4]
+                stu_score_bs = 16 if gpu_prof.is_80gb_class else 8
+                for st in range(0, len(seqs), stu_score_bs):
+                    b_s = seqs[st : st + stu_score_bs]
                     ml = max(int(s["ids"].shape[0]) for s in b_s)
                     inp_cpu = torch.full((len(b_s), ml), pad_stu, dtype=torch.long)
                     msk_cpu = torch.zeros((len(b_s), ml), dtype=torch.long)
@@ -469,8 +478,8 @@ def main() -> None:
                     del h
 
                     cids_list, clgs_list = [], []
-                    for cs in range(0, int(rh.shape[0]), 256):
-                        lg = lm_head(rh[cs : cs + 256]).float()
+                    for cs in range(0, int(rh.shape[0]), tea_chunk):
+                        lg = lm_head(rh[cs : cs + tea_chunk]).float()
                         vals, tids = torch.topk(lg, k=min(args.top_k, int(lg.shape[-1])), dim=-1)
                         cids_list.append(tids.cpu())
                         clgs_list.append(vals.cpu())
