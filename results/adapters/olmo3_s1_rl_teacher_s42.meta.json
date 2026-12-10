@@ -1,0 +1,10 @@
+{
+  "base_model": "allenai/Olmo-3-1025-7B",
+  "revision": "stage1-step1413814",
+  "rank": 64,
+  "steps": 40,
+  "seed": 42,
+  "mean_reward_first5": 0.0125,
+  "mean_reward_last5": 0.0594,
+  "train_sec": 4907.4
+}

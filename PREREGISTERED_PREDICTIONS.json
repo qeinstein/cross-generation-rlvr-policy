@@ -1,0 +1,330 @@
+{
+  "schema_version": "1.0",
+  "protocol": "Prospective out-of-sample test of Proposition 1 cold-start-hard boundary (goal.md Section 4.2)",
+  "frozen_threshold_gamma_csh": 0.1,
+  "primary_evaluation_rule": "On full MATH-500 (N=500, avg@8), compare zero-tuning ForkCompile-Default (3-seed mean) against Standalone RELEX (matched evaluation). If gamma_CSH >= 0.10, predict ForkCompile-Default > Standalone RELEX; if gamma_CSH < 0.10, predict Standalone RELEX >= ForkCompile-Default.",
+  "n_unseen_pairs": 6,
+  "predictions": {
+    "qwen25_7b_to_qwen3_8b": {
+      "pillar": "Pillar 1 (Forward Same-Size)",
+      "mode": "same_tokenizer",
+      "prompt_mode": "base",
+      "models": {
+        "m1_base": {
+          "hf_id": "Qwen/Qwen2.5-7B",
+          "revision": null,
+          "is_14b": false,
+          "prompt_mode": "base"
+        },
+        "m1_rl": {
+          "hf_id": "hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo",
+          "revision": null,
+          "is_14b": false,
+          "prompt_mode": "base"
+        },
+        "m2_base": {
+          "hf_id": "Qwen/Qwen3-8B-Base",
+          "revision": null,
+          "is_14b": false,
+          "prompt_mode": "base"
+        }
+      },
+      "step0_diagnostics": {
+        "gamma_csh_math500_full": 0.058,
+        "gamma_csh_math500_hard_L4_5": 0.0954,
+        "gamma_csh_math500_120_stratified": 0.0583,
+        "m2_base_math500_avg8": 0.4873,
+        "m1_rl_math500_avg8": 0.5723,
+        "matched_null_T": 0.95,
+        "matched_null_boundary_saturated": false,
+        "forks_excess_absorption_over_null": 0.1373,
+        "routine_excess_absorption_over_null": 0.1918,
+        "forks_realized_token_median_abs_delta_rl": 0.08343
+      },
+      "primary_prediction_math500_full": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.058,
+        "predicted_regime": "relex_dominant",
+        "predicted_winner": "standalone_relex",
+        "description": "Self-Extrapolation Regime: Standalone RELEX predicted >= Offline Rank-1 ForkCompile-Default"
+      },
+      "hard_subset_prediction_L4_5": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.0954,
+        "predicted_regime": "relex_dominant",
+        "predicted_winner": "standalone_relex",
+        "description": "Self-Extrapolation Regime: Standalone RELEX predicted >= Offline Rank-1 ForkCompile-Default"
+      },
+      "outcome_observed": null,
+      "prediction_correct": null
+    },
+    "qwen25_14b_to_qwen3_14b": {
+      "pillar": "Pillar 1 (Forward Same-Size 14B)",
+      "mode": "same_tokenizer",
+      "prompt_mode": "base",
+      "models": {
+        "m1_base": {
+          "hf_id": "Qwen/Qwen2.5-14B",
+          "revision": null,
+          "is_14b": true,
+          "prompt_mode": "base"
+        },
+        "m1_rl": {
+          "hf_id": "hkust-nlp/Qwen-2.5-14B-SimpleRL-Zoo",
+          "revision": null,
+          "is_14b": true,
+          "prompt_mode": "base"
+        },
+        "m2_base": {
+          "hf_id": "Qwen/Qwen3-14B-Base",
+          "revision": null,
+          "is_14b": true,
+          "prompt_mode": "base"
+        }
+      },
+      "step0_diagnostics": {
+        "gamma_csh_math500_full": 0.05,
+        "gamma_csh_math500_hard_L4_5": 0.0878,
+        "gamma_csh_math500_120_stratified": 0.0417,
+        "m2_base_math500_avg8": 0.5567,
+        "m1_rl_math500_avg8": 0.5823,
+        "matched_null_T": 0.9,
+        "matched_null_boundary_saturated": false,
+        "forks_excess_absorption_over_null": 0.0651,
+        "routine_excess_absorption_over_null": 0.1861,
+        "forks_realized_token_median_abs_delta_rl": 0.08505
+      },
+      "primary_prediction_math500_full": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.05,
+        "predicted_regime": "relex_dominant",
+        "predicted_winner": "standalone_relex",
+        "description": "Self-Extrapolation Regime: Standalone RELEX predicted >= Offline Rank-1 ForkCompile-Default"
+      },
+      "hard_subset_prediction_L4_5": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.0878,
+        "predicted_regime": "relex_dominant",
+        "predicted_winner": "standalone_relex",
+        "description": "Self-Extrapolation Regime: Standalone RELEX predicted >= Offline Rank-1 ForkCompile-Default"
+      },
+      "outcome_observed": null,
+      "prediction_correct": null
+    },
+    "olmo3_s1_to_s2_7b": {
+      "pillar": "Pillar 2 (Open-Data Causal OLMo-3)",
+      "mode": "same_tokenizer",
+      "prompt_mode": "base",
+      "models": {
+        "m1_base": {
+          "hf_id": "allenai/Olmo-3-1025-7B",
+          "revision": "stage1-step1413814",
+          "is_14b": false,
+          "prompt_mode": "base"
+        },
+        "m1_rl": {
+          "hf_id": "allenai/Olmo-3-1025-7B",
+          "revision": "stage1-step1413814",
+          "adapter_path": "results/adapters/olmo3_s1_rl_teacher_s42.pt",
+          "is_14b": false,
+          "prompt_mode": "base"
+        },
+        "m2_base": {
+          "hf_id": "allenai/Olmo-3-1025-7B",
+          "revision": "stage2-step47684",
+          "is_14b": false,
+          "prompt_mode": "base"
+        }
+      },
+      "step0_diagnostics": {
+        "gamma_csh_math500_full": 0.062,
+        "gamma_csh_math500_hard_L4_5": 0.0649,
+        "gamma_csh_math500_120_stratified": 0.05,
+        "m2_base_math500_avg8": 0.2258,
+        "m1_rl_math500_avg8": 0.0555,
+        "matched_null_T": 0.55,
+        "matched_null_boundary_saturated": false,
+        "forks_excess_absorption_over_null": 0.0891,
+        "routine_excess_absorption_over_null": 0.1176,
+        "forks_realized_token_median_abs_delta_rl": 0.18243
+      },
+      "primary_prediction_math500_full": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.062,
+        "predicted_regime": "relex_dominant",
+        "predicted_winner": "standalone_relex",
+        "description": "Self-Extrapolation Regime: Standalone RELEX predicted >= Offline Rank-1 ForkCompile-Default"
+      },
+      "hard_subset_prediction_L4_5": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.0649,
+        "predicted_regime": "relex_dominant",
+        "predicted_winner": "standalone_relex",
+        "description": "Self-Extrapolation Regime: Standalone RELEX predicted >= Offline Rank-1 ForkCompile-Default"
+      },
+      "outcome_observed": null,
+      "prediction_correct": null
+    },
+    "qwen25_14b_to_llama31_8b": {
+      "pillar": "Pillar 3 (Cross-Lab + Cross-Tokenizer)",
+      "mode": "cross_tokenizer",
+      "prompt_mode": "math_4shot",
+      "models": {
+        "m1_base": {
+          "hf_id": "Qwen/Qwen2.5-14B",
+          "revision": null,
+          "is_14b": true,
+          "prompt_mode": "base"
+        },
+        "m1_rl": {
+          "hf_id": "hkust-nlp/Qwen-2.5-14B-SimpleRL-Zoo",
+          "revision": null,
+          "is_14b": true,
+          "prompt_mode": "math_4shot"
+        },
+        "m2_base": {
+          "hf_id": "NousResearch/Meta-Llama-3.1-8B",
+          "revision": null,
+          "is_14b": false,
+          "prompt_mode": "math_4shot"
+        }
+      },
+      "step0_diagnostics": {
+        "gamma_csh_math500_full": 0.392,
+        "gamma_csh_math500_hard_L4_5": 0.4656,
+        "gamma_csh_math500_120_stratified": 0.325,
+        "m2_base_math500_avg8": 0.1603,
+        "m1_rl_math500_avg8": 0.573,
+        "matched_null_T": 1.1,
+        "matched_null_boundary_saturated": false,
+        "forks_excess_absorption_over_null": 0.0669,
+        "routine_excess_absorption_over_null": 0.0999,
+        "forks_realized_token_median_abs_delta_rl": 0.07405
+      },
+      "primary_prediction_math500_full": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.392,
+        "predicted_regime": "migration_dominant",
+        "predicted_winner": "offline_fork_compile",
+        "description": "Migration-Dominant Regime: Offline Rank-1 ForkCompile-Default predicted > Standalone RELEX"
+      },
+      "hard_subset_prediction_L4_5": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.4656,
+        "predicted_regime": "migration_dominant",
+        "predicted_winner": "offline_fork_compile",
+        "description": "Migration-Dominant Regime: Offline Rank-1 ForkCompile-Default predicted > Standalone RELEX"
+      },
+      "outcome_observed": null,
+      "prediction_correct": null
+    },
+    "olmo3_7b_rlzero_to_qwen3_8b": {
+      "pillar": "Pillar 3 (Cross-Lab + Cross-Tokenizer)",
+      "mode": "cross_tokenizer",
+      "prompt_mode": "base",
+      "models": {
+        "m1_base": {
+          "hf_id": "allenai/Olmo-3-1025-7B",
+          "revision": "main",
+          "is_14b": false,
+          "prompt_mode": "base"
+        },
+        "m1_rl": {
+          "hf_id": "allenai/Olmo-3-7B-RL-Zero-Math",
+          "revision": null,
+          "is_14b": false,
+          "prompt_mode": "base"
+        },
+        "m2_base": {
+          "hf_id": "Qwen/Qwen3-8B-Base",
+          "revision": null,
+          "is_14b": false,
+          "prompt_mode": "base"
+        }
+      },
+      "step0_diagnostics": {
+        "gamma_csh_math500_full": 0.02,
+        "gamma_csh_math500_hard_L4_5": 0.0267,
+        "gamma_csh_math500_120_stratified": 0.0167,
+        "m2_base_math500_avg8": 0.4873,
+        "m1_rl_math500_avg8": 0.0828,
+        "matched_null_T": 0.85,
+        "matched_null_boundary_saturated": false,
+        "forks_excess_absorption_over_null": 0.0451,
+        "routine_excess_absorption_over_null": 0.0545,
+        "forks_realized_token_median_abs_delta_rl": 0.14639
+      },
+      "primary_prediction_math500_full": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.02,
+        "predicted_regime": "relex_dominant",
+        "predicted_winner": "standalone_relex",
+        "description": "Self-Extrapolation Regime: Standalone RELEX predicted >= Offline Rank-1 ForkCompile-Default"
+      },
+      "hard_subset_prediction_L4_5": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.0267,
+        "predicted_regime": "relex_dominant",
+        "predicted_winner": "standalone_relex",
+        "description": "Self-Extrapolation Regime: Standalone RELEX predicted >= Offline Rank-1 ForkCompile-Default"
+      },
+      "outcome_observed": null,
+      "prediction_correct": null
+    },
+    "qwen25_14b_to_qwen35_9b": {
+      "pillar": "Pillar 4 (Cross-Arch + Cross-Tokenizer)",
+      "mode": "cross_tokenizer",
+      "prompt_mode": "base",
+      "models": {
+        "m1_base": {
+          "hf_id": "Qwen/Qwen2.5-14B",
+          "revision": null,
+          "is_14b": true,
+          "prompt_mode": "base"
+        },
+        "m1_rl": {
+          "hf_id": "hkust-nlp/Qwen-2.5-14B-SimpleRL-Zoo",
+          "revision": null,
+          "is_14b": true,
+          "prompt_mode": "base"
+        },
+        "m2_base": {
+          "hf_id": "Qwen/Qwen3.5-9B-Base",
+          "revision": null,
+          "is_14b": false,
+          "prompt_mode": "base"
+        }
+      },
+      "step0_diagnostics": {
+        "gamma_csh_math500_full": 0.122,
+        "gamma_csh_math500_hard_L4_5": 0.1794,
+        "gamma_csh_math500_120_stratified": 0.1417,
+        "m2_base_math500_avg8": 0.478,
+        "m1_rl_math500_avg8": 0.5823,
+        "matched_null_T": 0.6,
+        "matched_null_boundary_saturated": false,
+        "forks_excess_absorption_over_null": -0.3626,
+        "routine_excess_absorption_over_null": -0.311,
+        "forks_realized_token_median_abs_delta_rl": 0.11939
+      },
+      "primary_prediction_math500_full": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.122,
+        "predicted_regime": "migration_dominant",
+        "predicted_winner": "offline_fork_compile",
+        "description": "Migration-Dominant Regime: Offline Rank-1 ForkCompile-Default predicted > Standalone RELEX"
+      },
+      "hard_subset_prediction_L4_5": {
+        "threshold_gamma_csh": 0.1,
+        "observed_gamma_csh": 0.1794,
+        "predicted_regime": "migration_dominant",
+        "predicted_winner": "offline_fork_compile",
+        "description": "Migration-Dominant Regime: Offline Rank-1 ForkCompile-Default predicted > Standalone RELEX"
+      },
+      "outcome_observed": null,
+      "prediction_correct": null
+    }
+  },
+  "locked_at_utc": "2026-12-10T04:41:43.098181+00:00",
+  "content_sha256": "87ebf4fba7d6ec06fbe694193eb8cd3c135954779697edc3ad05f6744c2bbf2b"
+}

@@ -31,8 +31,8 @@ Follow strictly in order (`1` → `28`). Do not jump ahead until the current box
 ---
 
 ### Phase 4: Prospective Pre-Registration Lock (§4.2)
-11. [ ] Run **Step-0 audits ONLY** (excess fork absorption, $T^*$, and $\gamma_{\mathrm{CSH}}$) on all unseen pairs: `Qwen2.5-7B → Qwen3-8B`, `Qwen2.5-14B → Qwen3-14B`, `OLMo-3 Stage 1 → Stage 2 (7B)`, `Qwen2.5-14B → Llama-3.1-8B`, `OLMo-3-7B-RLZero-Math → Qwen3-8B`, and `Qwen2.5-14B → Qwen3.5-9B`.
-12. [ ] Write binary out-of-sample regime predictions (using the frozen $\gamma_{\mathrm{CSH}}^* = 10\%$ threshold) into `PREREGISTERED_PREDICTIONS.json` and lock it with a timestamped `git commit` **before** running any unseen transfers or RELEX baselines.
+11. [x] Run **Step-0 audits ONLY** (excess fork absorption, $T^*$, and $\gamma_{\mathrm{CSH}}$) on all unseen pairs: `Qwen2.5-7B → Qwen3-8B`, `Qwen2.5-14B → Qwen3-14B`, `OLMo-3 Stage 1 → Stage 2 (7B)`, `Qwen2.5-14B → Llama-3.1-8B`, `OLMo-3-7B-RLZero-Math → Qwen3-8B`, and `Qwen2.5-14B → Qwen3.5-9B`.
+12. [x] Write binary out-of-sample regime predictions (using the frozen $\gamma_{\mathrm{CSH}}^* = 10\%$ threshold) into `PREREGISTERED_PREDICTIONS.json` and lock it with a timestamped `git commit` **before** running any unseen transfers or RELEX baselines.
 
 ---
 
