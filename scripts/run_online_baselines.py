@@ -71,6 +71,7 @@ from src.online.losses import (
 )
 from src.online.relex import extrapolate_relex_lora_into_base_sd, extrapolate_relex_state_dicts
 from src.online.vllm_rollout import BatchStopStringsCriteria, ColocatedVLLMRolloutEngine
+from src.online.vllm_rollout import truncate_at_stop_strings as _truncate_at_stop_strings
 
 BASE_MATH_STOPS = ["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"]
 BASE_CODE_STOPS = ["\n```", "```", "\n\nTask:", "\nTask:"]
@@ -200,28 +201,6 @@ def _move_optimizer_state(opt: torch.optim.Optimizer, device: str) -> None:
         for k, v in state.items():
             if torch.is_tensor(v):
                 state[k] = v.to(device, non_blocking=(device == "cuda"))
-
-
-def _truncate_at_stop_strings(tok, gen_ids: torch.Tensor, stop_strings: list[str]) -> tuple[int, str]:
-    """Strip any stop-string suffix AFTER fast pure-GPU generate() (zero per-token GPU->CPU syncs!)."""
-    text = tok.decode(gen_ids, skip_special_tokens=True)
-    cut_char = len(text)
-    for st in stop_strings:
-        pos = text.find(st)
-        if 0 <= pos < cut_char:
-            cut_char = pos
-    if cut_char == len(text):
-        return int(gen_ids.shape[0]), text
-    # Binary-search exact token boundary whose decoded prefix stays within cut_char
-    lo, hi = 1, int(gen_ids.shape[0])
-    while lo < hi:
-        mid = (lo + hi + 1) // 2
-        if len(tok.decode(gen_ids[:mid], skip_special_tokens=True)) <= cut_char:
-            lo = mid
-        else:
-            hi = mid - 1
-    g_len = max(1, lo)
-    return g_len, tok.decode(gen_ids[:g_len], skip_special_tokens=True)
 
 
 def _set_use_cache(model, flag: bool) -> None:

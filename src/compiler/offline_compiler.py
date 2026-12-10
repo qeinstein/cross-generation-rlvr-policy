@@ -255,6 +255,19 @@ def generate_unlabeled_prefixes_vllm(
     return seqs
 
 
+def _prefix_outputs_to_seqs(outputs: Sequence[Any]) -> list[dict[str, Any]]:
+    """Convert one group's vLLM outputs (in prompt order) to prefix records; drops <8-token generations."""
+    seqs: list[dict[str, Any]] = []
+    for idx, out in enumerate(outputs):
+        p_ids = list(out.prompt_token_ids)
+        g_ids = list(out.outputs[0].token_ids)
+        if len(p_ids) < 1 or len(g_ids) < 8:
+            continue
+        full_ids = torch.tensor(p_ids + g_ids, dtype=torch.long)
+        seqs.append({"ids": full_ids, "p_len": len(p_ids), "g_len": len(g_ids), "prompt_idx": idx})
+    return seqs
+
+
 def generate_unlabeled_prefixes_vllm_grouped(
     model_path: str,
     groups: Sequence[dict[str, Any]],
@@ -306,10 +319,14 @@ def generate_unlabeled_prefixes_vllm_grouped(
             llm_kwargs["language_model_only"] = True
     except Exception:
         pass
+    # Fuse every group into ONE generate() call when all groups agree on LoRA vs no-LoRA: requests keep
+    # their own group's seed and adapter, but the GPU batch stays full instead of draining each group's
+    # long-tail stragglers before the next group starts.
+    n_lora_groups = sum(1 for g in groups if g.get("lora_path") is not None)
+    fuse_groups = len(groups) > 1 and n_lora_groups in (0, len(groups))
     if has_loras:
-        # Groups run sequentially (one adapter active at a time), so max_loras=1 saves VRAM!
         llm_kwargs["enable_lora"] = True
-        llm_kwargs["max_loras"] = 1
+        llm_kwargs["max_loras"] = max(1, n_lora_groups) if fuse_groups else 1
         llm_kwargs["max_lora_rank"] = max(8, max_lora_rank)
 
     try:
@@ -328,31 +345,59 @@ def generate_unlabeled_prefixes_vllm_grouped(
 
     stop_list = list(stop) if stop else None
     all_results: list[list[dict[str, Any]]] = []
-    try:
-        for gi, grp in enumerate(groups):
-            g_prompts = list(grp["prompts"])
-            g_seed = int(grp["seed"])
-            sp = SamplingParams(
-                n=1, temperature=temperature, top_p=top_p, max_tokens=max_new_tokens, stop=stop_list, seed=g_seed
-            )
-            lpath = grp.get("lora_path")
-            if lpath is not None:
-                from vllm.lora.request import LoRARequest
 
-                lreq = LoRARequest(f"grp_lora_{gi}", gi + 1, str(lpath))
+    def _group_request_args(gi: int, grp: dict[str, Any]) -> tuple[list[str], Any, Any]:
+        g_prompts = list(grp["prompts"])
+        sp = SamplingParams(
+            n=1, temperature=temperature, top_p=top_p, max_tokens=max_new_tokens, stop=stop_list, seed=int(grp["seed"])
+        )
+        lreq = None
+        if grp.get("lora_path") is not None:
+            from vllm.lora.request import LoRARequest
+
+            lreq = LoRARequest(f"grp_lora_{gi}", gi + 1, str(grp["lora_path"]))
+        return g_prompts, sp, lreq
+
+    def _run_sequential() -> None:
+        for gi, grp in enumerate(groups):
+            g_prompts, sp, lreq = _group_request_args(gi, grp)
+            if lreq is not None:
                 outputs = llm.generate(g_prompts, sp, lora_request=lreq, use_tqdm=True)
             else:
                 outputs = llm.generate(g_prompts, sp, use_tqdm=True)
+            all_results.append(_prefix_outputs_to_seqs(outputs))
 
-            seqs: list[dict[str, Any]] = []
-            for idx, out in enumerate(outputs):
-                p_ids = list(out.prompt_token_ids)
-                g_ids = list(out.outputs[0].token_ids)
-                if len(p_ids) < 1 or len(g_ids) < 8:
-                    continue
-                full_ids = torch.tensor(p_ids + g_ids, dtype=torch.long)
-                seqs.append({"ids": full_ids, "p_len": len(p_ids), "g_len": len(g_ids), "prompt_idx": idx})
-            all_results.append(seqs)
+    try:
+        if fuse_groups:
+            flat_prompts: list[str] = []
+            flat_sps: list[Any] = []
+            flat_lreqs: list[Any] = []
+            sizes: list[int] = []
+            for gi, grp in enumerate(groups):
+                g_prompts, sp, lreq = _group_request_args(gi, grp)
+                flat_prompts.extend(g_prompts)
+                flat_sps.extend([sp] * len(g_prompts))
+                flat_lreqs.extend([lreq] * len(g_prompts))
+                sizes.append(len(g_prompts))
+            try:
+                if n_lora_groups:
+                    outputs = llm.generate(flat_prompts, flat_sps, lora_request=flat_lreqs, use_tqdm=True)
+                else:
+                    outputs = llm.generate(flat_prompts, flat_sps, use_tqdm=True)
+                if len(outputs) != len(flat_prompts):
+                    raise RuntimeError(f"vLLM returned {len(outputs)} outputs for {len(flat_prompts)} prompts")
+            except (TypeError, ValueError, RuntimeError) as e:
+                print(f"[prefix_gen] fused multi-group generate failed ({e}); falling back to per-group calls", flush=True)
+                outputs = None
+            if outputs is None:
+                _run_sequential()
+            else:
+                off = 0
+                for n_g in sizes:
+                    all_results.append(_prefix_outputs_to_seqs(outputs[off : off + n_g]))
+                    off += n_g
+        else:
+            _run_sequential()
     finally:
         del llm
         gc.collect()

@@ -198,3 +198,169 @@ def test_compute_tracker_stage_seconds_property():
     tr.record_stage("logit_cache", 7.5)
     assert tr.stage_seconds["prefix_gen"] == 12.5
     assert tr.stage_seconds["logit_cache"] == 7.5
+
+
+class _CharTok:
+    """Toy tokenizer: one token per character (id = ord(ch)); id 0 is a special token."""
+
+    eos_token_id = 0
+
+    def decode(self, ids, skip_special_tokens=True):
+        ids = ids.tolist() if hasattr(ids, "tolist") else list(ids)
+        return "".join(chr(i) for i in ids if not (skip_special_tokens and i == 0))
+
+
+def _ids(text):
+    return [ord(c) for c in text]
+
+
+def test_peft_export_reproduces_rank_adapter_forward(tmp_path):
+    from safetensors.torch import load_file
+
+    torch.manual_seed(0)
+    ad = RankKLinear(nn.Linear(16, 8, bias=False), rank=4)
+    with torch.no_grad():
+        ad.lora_A.normal_()
+        ad.lora_B.normal_()
+    ad.scale = 0.7
+    _export_live_lora_to_peft_dir({"model.layers.0.mlp.up_proj": ad}, tmp_path / "peft")
+    cfg = json.loads((tmp_path / "peft" / "adapter_config.json").read_text())
+    st = load_file(str(tmp_path / "peft" / "adapter_model.safetensors"))
+    a = st["base_model.model.model.layers.0.mlp.up_proj.lora_A.weight"].float()
+    b = st["base_model.model.model.layers.0.mlp.up_proj.lora_B.weight"].float()
+
+    x = torch.randn(5, 16)
+    peft_out = ad.base(x) + (x @ a.T @ b.T) * (cfg["lora_alpha"] / cfg["r"])  # PEFT/vLLM LoRA formula
+    with torch.no_grad():
+        ours = ad(x)
+    assert torch.allclose(peft_out, ours, atol=2e-2, rtol=2e-2)  # bf16 export tolerance
+
+
+def test_truncate_at_stop_strings_matches_hf_rule():
+    from src.online.vllm_rollout import truncate_at_stop_strings
+
+    tok = _CharTok()
+    ids = torch.tensor(_ids("x = \\boxed{4}\n\nProblem: next"))
+    g_len, text = truncate_at_stop_strings(tok, ids, ["\n\nProblem:", "\nProblem:"])
+    assert text == "x = \\boxed{4}" and g_len == len("x = \\boxed{4}")
+    g_len2, text2 = truncate_at_stop_strings(tok, torch.tensor(_ids("no stop here")), ["\n\nProblem:"])
+    assert (g_len2, text2) == (len("no stop here"), "no stop here")
+    # The script-level name used by HF rollout paths is the same function
+    from scripts.run_online_baselines import _truncate_at_stop_strings
+
+    assert _truncate_at_stop_strings is truncate_at_stop_strings
+
+
+def test_vllm_rollouts_drop_stop_string_tokens(monkeypatch):
+    import sys
+    import types
+
+    from src.online.vllm_rollout import ColocatedVLLMRolloutEngine
+
+    fake_vllm = types.ModuleType("vllm")
+    fake_vllm.SamplingParams = lambda **kw: kw  # type: ignore[attr-defined]
+    fake_lora = types.ModuleType("vllm.lora.request")
+    fake_lora.LoRARequest = lambda *a: a  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+    monkeypatch.setitem(sys.modules, "vllm.lora", types.ModuleType("vllm.lora"))
+    monkeypatch.setitem(sys.modules, "vllm.lora.request", fake_lora)
+
+    class _Cand:
+        def __init__(self, gen_text, shown_text):
+            self.token_ids = _ids(gen_text)
+            self.text = shown_text
+
+    class _Out:
+        def __init__(self, prompt, cands):
+            self.prompt_token_ids = _ids(prompt)
+            self.outputs = cands
+
+    class _LLM:
+        def generate(self, prompts, sp, lora_request=None, use_tqdm=False):
+            # vLLM keeps the stop-string tokens in token_ids but strips them from text
+            return [
+                _Out(
+                    prompts[0],
+                    [_Cand("ans \\boxed{2}\n\nProblem:", "ans \\boxed{2}"), _Cand("ends cleanly", "ends cleanly")],
+                )
+            ]
+
+    eng = object.__new__(ColocatedVLLMRolloutEngine)
+    eng.llm = _LLM()
+    eng.tokenizer = _CharTok()
+    eng.max_prompt_len = 64
+    eng._step_counter = 0
+    eng._prev_step_dir = None
+    monkeypatch.setattr("src.online.vllm_rollout._export_live_lora_to_peft_dir", lambda ads, d: str(d))
+    import tempfile
+    from pathlib import Path
+
+    eng._tmp_root = Path(tempfile.mkdtemp())
+    rolls = eng.generate_rollouts(["Q: "], {}, group_size=2, stop_strings=["\n\nProblem:", "\nProblem:"])
+    assert [r["text"] for r in rolls] == ["ans \\boxed{2}", "ends cleanly"]
+    assert rolls[0]["g_len"] == len("ans \\boxed{2}") and rolls[1]["g_len"] == len("ends cleanly")
+    assert rolls[0]["ids"].tolist() == _ids("Q: ans \\boxed{2}")
+
+
+def test_grouped_prefix_generation_fuses_groups_with_per_request_seed_and_lora(monkeypatch):
+    import sys
+    import types
+
+    from src.compiler import offline_compiler as oc
+
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    calls = []
+
+    class _Out:
+        def __init__(self, prompt, gen_ids):
+            self.prompt_token_ids = _ids(prompt)
+            self.outputs = [types.SimpleNamespace(token_ids=gen_ids)]
+
+    class _LLM:
+        def __init__(self, **kw):
+            self.kw = kw
+
+        def generate(self, prompts, sps, lora_request=None, use_tqdm=True):
+            calls.append((list(prompts), sps, lora_request))
+            sps_l = sps if isinstance(sps, list) else [sps] * len(prompts)
+            lr_l = lora_request if isinstance(lora_request, list) else [lora_request] * len(prompts)
+            outs = []
+            for p, sp, lr in zip(prompts, sps_l, lr_l):
+                tag = sp["seed"] * 10 + (lr[1] if lr is not None else 0)
+                n_gen = 4 if p.endswith("short") else 9  # <8 generated tokens get dropped
+                outs.append(_Out(p, [tag] * n_gen))
+            return outs
+
+    created = {}
+
+    def _make_llm(**kw):
+        created.update(kw)
+        return _LLM(**kw)
+
+    fake_vllm = types.ModuleType("vllm")
+    fake_vllm.LLM = _make_llm  # type: ignore[attr-defined]
+    fake_vllm.SamplingParams = lambda **kw: kw  # type: ignore[attr-defined]
+    fake_lora = types.ModuleType("vllm.lora.request")
+    fake_lora.LoRARequest = lambda name, lid, path: (name, lid, path)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+    monkeypatch.setitem(sys.modules, "vllm.lora", types.ModuleType("vllm.lora"))
+    monkeypatch.setitem(sys.modules, "vllm.lora.request", fake_lora)
+
+    groups = [
+        {"prompts": ["a0", "a1 short", "a2"], "seed": 1, "lora_path": "/l/a"},
+        {"prompts": ["b0", "b1"], "seed": 2, "lora_path": "/l/b"},
+    ]
+    res = oc.generate_unlabeled_prefixes_vllm_grouped("/nonexistent/model", groups, max_lora_rank=1)
+    assert len(calls) == 1  # one fused generate() call
+    assert created["max_loras"] == 2 and created["enable_lora"] is True
+    # Per-group split, original prompt indices, and each request used its own group's seed + adapter
+    assert [s["prompt_idx"] for s in res[0]] == [0, 2] and [s["prompt_idx"] for s in res[1]] == [0, 1]
+    assert {int(s["ids"][-1]) for s in res[0]} == {1 * 10 + 1}
+    assert {int(s["ids"][-1]) for s in res[1]} == {2 * 10 + 2}
+
+    # Mixed LoRA / no-LoRA groups stay on the per-group path
+    calls.clear()
+    mixed = [{"prompts": ["c0"], "seed": 3, "lora_path": None}, {"prompts": ["d0"], "seed": 4, "lora_path": "/l/d"}]
+    res2 = oc.generate_unlabeled_prefixes_vllm_grouped("/nonexistent/model", mixed)
+    assert len(calls) == 2 and created["max_loras"] == 1
+    assert int(res2[0][0]["ids"][-1]) == 30 and int(res2[1][0]["ids"][-1]) == 42

@@ -35,6 +35,34 @@ def _normalize_eos_ids(eos_token_id: int | Sequence[int] | None) -> list[int]:
     return [int(eos_token_id)]
 
 
+def truncate_at_stop_strings(tok, gen_ids: torch.Tensor, stop_strings: Sequence[str]) -> tuple[int, str]:
+    """Cut generated ids just before the first stop string; return (kept token count, kept text).
+
+    Shared by the HF and vLLM rollout paths so both train on identical response spans. vLLM
+    truncates only the output *text* at a stop string; its `token_ids` still carry the stop tokens.
+    """
+    text = tok.decode(gen_ids, skip_special_tokens=True)
+    cut_char = len(text)
+    for st in stop_strings or ():
+        if not st:
+            continue
+        pos = text.find(st)
+        if 0 <= pos < cut_char:
+            cut_char = pos
+    if cut_char == len(text):
+        return int(gen_ids.shape[0]), text
+    # Binary-search the longest token prefix whose decoded text stays within cut_char
+    lo, hi = 1, int(gen_ids.shape[0])
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if len(tok.decode(gen_ids[:mid], skip_special_tokens=True)) <= cut_char:
+            lo = mid
+        else:
+            hi = mid - 1
+    g_len = max(1, lo)
+    return g_len, tok.decode(gen_ids[:g_len], skip_special_tokens=True)
+
+
 def _export_live_lora_to_peft_dir(
     lora_adapters: dict[str, RankKLinear],
     out_dir: Path,
@@ -227,6 +255,7 @@ class ColocatedVLLMRolloutEngine:
 
         eos_ids = _normalize_eos_ids(getattr(self.tokenizer, "eos_token_id", None))
         fallback_eos = eos_ids[0] if eos_ids else 0
+        stops = [s for s in (stop_strings or []) if s]
         rollouts: list[dict[str, Any]] = []
         for out in outputs:
             p_ids = list(out.prompt_token_ids)
@@ -234,13 +263,18 @@ class ColocatedVLLMRolloutEngine:
                 g_ids = list(cand.token_ids)
                 if not g_ids:
                     g_ids = [fallback_eos]
+                text = cand.text
+                if stops:
+                    # Drop the stop-string tokens vLLM keeps in token_ids (same rule as the HF path; no-op otherwise)
+                    g_len, text = truncate_at_stop_strings(self.tokenizer, torch.tensor(g_ids, dtype=torch.long), stops)
+                    g_ids = g_ids[:g_len]
                 full_ids = torch.tensor(p_ids + g_ids, dtype=torch.long)
                 rollouts.append(
                     {
                         "ids": full_ids,
                         "p_len": len(p_ids),
                         "g_len": len(g_ids),
-                        "text": cand.text,
+                        "text": text,
                     }
                 )
         return rollouts

@@ -455,11 +455,14 @@ def main() -> None:
             backbone, lm_head = resolve_text_backbone_and_lm_head(student)
             for ad in adapters.values():
                 ad.scale = 0.0
-            aligned_items: list[dict[str, Any]] = []
+            # Length-sorted batches (less padding); results are written back by original index
+            aligned_slots: list[dict[str, Any] | None] = [None] * len(seqs)
+            stu_order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]))
             with torch.inference_mode():
                 stu_score_bs = 16 if gpu_prof.is_80gb_class else 8
-                for st in range(0, len(seqs), stu_score_bs):
-                    b_s = seqs[st : st + stu_score_bs]
+                for st in range(0, len(stu_order), stu_score_bs):
+                    b_ix = stu_order[st : st + stu_score_bs]
+                    b_s = [seqs[i] for i in b_ix]
                     ml = max(int(s["ids"].shape[0]) for s in b_s)
                     inp_cpu = torch.full((len(b_s), ml), pad_stu, dtype=torch.long)
                     msk_cpu = torch.zeros((len(b_s), ml), dtype=torch.long)
@@ -489,7 +492,7 @@ def main() -> None:
                     flat_clgs = torch.cat(clgs_list, dim=0)
 
                     off = 0
-                    for s in b_s:
+                    for s_i, s in zip(b_ix, b_s):
                         gl = int(s["g_len"])
                         c_stu = flat_cids[off : off + gl]
                         c_lgs = flat_clgs[off : off + gl]
@@ -506,7 +509,7 @@ def main() -> None:
                         c_tea, v_cand = _dedup_topk_teacher_ids(c_stu, stu_to_tea)
                         v_tok = (al["teacher_pos"] >= 0) & (v_cand.sum(dim=-1) >= 2)
                         lp_ref_s = F.log_softmax(c_lgs.masked_fill(~v_cand, -1e9), dim=-1).masked_fill(~v_cand, 0.0)
-                        aligned_items.append(
+                        aligned_slots[s_i] = (
                             {
                                 "teacher_ids": al["teacher_ids"],
                                 "teacher_pos": al["teacher_pos"],
@@ -517,6 +520,9 @@ def main() -> None:
                                 "lp_ref_s": lp_ref_s,
                             }
                         )
+            aligned_items: list[dict[str, Any]] = [it for it in aligned_slots if it is not None]
+            if len(aligned_items) != len(seqs):
+                raise RuntimeError("CT-OPD student scoring left a rollout unscored")
 
             # 3. Teacher scoring (GPU-resident, Pinned RAM offload ~1s, or disk fallback)
             if need_student_offload:
