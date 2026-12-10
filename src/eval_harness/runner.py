@@ -48,13 +48,21 @@ def score_math_generations(
 
     counts: list[int] = []
     think_violations = 0
+    match_cache: dict[tuple[str | None, Any], bool] = {}
     for item, resps in zip(spec.items, generations):
         gold = item["gold"]
+        gold_key = tuple(gold) if isinstance(gold, list) else gold
         c = 0
         for r in resps:
             if assert_no_think and "<think>" in r:
                 think_violations += 1
-            if math_answers_match(extract_boxed(r), gold, use_sympy=use_sympy):
+            pred = extract_boxed(r)
+            ckey = (pred, gold_key)
+            ok = match_cache.get(ckey)
+            if ok is None:
+                ok = math_answers_match(pred, gold, use_sympy=use_sympy)
+                match_cache[ckey] = ok
+            if ok:
                 c += 1
         counts.append(c)
 
@@ -723,7 +731,7 @@ def evaluate_variants_single_vllm_session(
                             per_v_sec = round(ch_sec / len(chunk), 2)
                             for vname, _, _ in chunk:
                                 gen_sec_by_var[vname] = per_v_sec
-                        except (TypeError, ValueError, AttributeError) as e:
+                        except (TypeError, ValueError, AttributeError, NotImplementedError) as e:
                             print(f"[vLLM] Multi-LoRA list fallback ({e}); running per-variant megabatch.", flush=True)
                             multi_lora_supported = False
 
@@ -783,6 +791,7 @@ def evaluate_variants_single_vllm_session(
                 max_model_len=eff_max_len,
                 max_num_seqs=eff_max_seqs,
                 max_num_batched_tokens=eff_max_batched,
+                kv_cache_dtype=kv_cache_dtype,
             )
             try:
                 specs = [

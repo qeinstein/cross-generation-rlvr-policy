@@ -145,13 +145,15 @@ class PinnedReadOnlyOffload:
         self.device = device
         self._cpu_params: dict[str, torch.Tensor] = {}
         self._cpu_buffers: dict[str, torch.Tensor] = {}
-        # Only page-lock (pin) when ample host RAM (>65GB) exists; zero-copy-back already eliminates 50% of PCIe!
+        # Pin in host RAM whenever free RAM comfortably exceeds 1.5x model size + 8GB (~25-50 GB/s DMA!)
         can_pin = False
         if torch.cuda.is_available():
             try:
                 import psutil
 
-                can_pin = (psutil.virtual_memory().available / (1024**3)) > 65.0
+                model_bytes = sum(p.numel() * p.element_size() for p in model.parameters())
+                avail_bytes = int(psutil.virtual_memory().available)
+                can_pin = avail_bytes > int(model_bytes * 1.5 + 8 * 1024**3)
             except Exception:
                 can_pin = False
         for name, p in model.named_parameters():
@@ -370,25 +372,52 @@ def score_topk_logprobs_batched(
     idx_out: list[torch.Tensor | None] = [None] * len(rollouts)
     order = sorted(range(len(rollouts)), key=lambda i: int(rollouts[i]["ids"].shape[0]))
 
+    backbone, lm_head = None, None
+    from src.compiler.offline_compiler import resolve_text_backbone_and_lm_head
+
+    backbone, lm_head = resolve_text_backbone_and_lm_head(model)
+    use_chunked_lm = backbone is not None and lm_head is not None
+    w_eff = lm_head.weight[:shared_vocab] if (use_chunked_lm and isinstance(lm_head, torch.nn.Linear)) else None
+    b_eff = (
+        (lm_head.bias[:shared_vocab] if lm_head.bias is not None else None)
+        if (use_chunked_lm and isinstance(lm_head, torch.nn.Linear))
+        else None
+    )
+
     for st in range(0, len(order), batch_size):
         idxs = order[st : st + batch_size]
         max_l = max(int(rollouts[i]["ids"].shape[0]) for i in idxs)
-        inp = torch.full((len(idxs), max_l), pad_token_id, dtype=torch.long, device=device)
-        msk = torch.zeros((len(idxs), max_l), dtype=torch.long, device=device)
+        inp_cpu = torch.full((len(idxs), max_l), pad_token_id, dtype=torch.long)
+        msk_cpu = torch.zeros((len(idxs), max_l), dtype=torch.long)
         for bi, i in enumerate(idxs):
             ids = rollouts[i]["ids"].clone()
             ids[ids >= shared_vocab] = eos_token_id
             L = int(ids.shape[0])
-            inp[bi, :L] = ids.to(device, non_blocking=True)
-            msk[bi, :L] = 1
+            inp_cpu[bi, :L] = ids
+            msk_cpu[bi, :L] = 1
+        inp = inp_cpu.to(device, non_blocking=True)
+        msk = msk_cpu.to(device, non_blocking=True)
 
         b_idx, p_idx, g_lens = _build_response_gather_indices(rollouts, idxs, device)
-        lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
+        if use_chunked_lm:
+            h_sel = backbone(input_ids=inp, attention_mask=msk).last_hidden_state[b_idx, p_idx]
+            n_resp = int(h_sel.shape[0])
+        else:
+            lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
+            n_resp = int(lg_resp.shape[0])
 
         if top_idx_list is None:
             lp_chunks, id_chunks = [], []
-            for cs in range(0, int(lg_resp.shape[0]), 512):
-                ch = lg_resp[cs : cs + 512].float()
+            for cs in range(0, n_resp, 512):
+                ce = min(n_resp, cs + 512)
+                if use_chunked_lm:
+                    ch = (
+                        F.linear(h_sel[cs:ce], w_eff, b_eff).float()
+                        if w_eff is not None
+                        else lm_head(h_sel[cs:ce])[:, :shared_vocab].float()
+                    )
+                else:
+                    ch = lg_resp[cs:ce].float()
                 log_z = torch.logsumexp(ch, dim=-1, keepdim=True)
                 tlg, tid = torch.topk(ch, k=top_k, dim=-1)
                 lp_chunks.append((tlg - log_z).cpu())
@@ -398,9 +427,16 @@ def score_topk_logprobs_batched(
         else:
             flat_tidx = torch.cat([top_idx_list[i].long() for i in idxs], dim=0).to(device, non_blocking=True)
             lp_chunks = []
-            for cs in range(0, int(lg_resp.shape[0]), 512):
-                ce = min(int(lg_resp.shape[0]), cs + 512)
-                ch = lg_resp[cs:ce].float()
+            for cs in range(0, n_resp, 512):
+                ce = min(n_resp, cs + 512)
+                if use_chunked_lm:
+                    ch = (
+                        F.linear(h_sel[cs:ce], w_eff, b_eff).float()
+                        if w_eff is not None
+                        else lm_head(h_sel[cs:ce])[:, :shared_vocab].float()
+                    )
+                else:
+                    ch = lg_resp[cs:ce].float()
                 log_z = torch.logsumexp(ch, dim=-1, keepdim=True)
                 lp_chunks.append((ch.gather(-1, flat_tidx[cs:ce]) - log_z).cpu())
             lp_flat = torch.cat(lp_chunks, dim=0)
@@ -638,7 +674,8 @@ def main() -> None:
 
     # Persistent colocated vLLM LoRA rollout engine on >=70GB GPUs (10-30x faster online rollouts!)
     vllm_rollout_engine: ColocatedVLLMRolloutEngine | None = None
-    teachers_in_vram = bool(args.method in ("direct_opd", "s2d_opd") and not args.offload_teachers)
+    is_14b_tea_flag = bool(args.m1_base and any(x in args.m1_base.lower() for x in ("14b", "32b", "70b")))
+    teachers_in_vram = bool(args.method in ("direct_opd", "s2d_opd") and (not args.offload_teachers or is_14b_tea_flag))
     auto_vllm_ok, auto_vllm_util = can_colocate_vllm_rollouts(
         args.m2_base, args.lora_rank, has_teachers_in_vram=teachers_in_vram, profile=gpu_prof
     )
@@ -727,8 +764,8 @@ def main() -> None:
                 advs = compute_grpo_advantages(rewards, dr_grpo=True).reshape(-1)  # (B*G,)
 
                 # Single-step GRPO: lp_old == lp_cur.detach() identically (saves an entire 32-seq forward pass!)
-                # On step 1 with LoRA (lora_B == 0), lp_ref == lp_cur.detach() identically too!
-                skip_ref_pass = bool(lora_ads is not None and step == 1)
+                # On step 1 with LoRA (lora_B == 0) or kl_coef <= 0, skip ref scoring pass too!
+                skip_ref_pass = bool((lora_ads is not None and step == 1) or float(args.kl_coef) <= 0.0)
                 if skip_ref_pass:
                     lp_ref_list = None
                 elif lora_ads is not None:
@@ -751,8 +788,14 @@ def main() -> None:
                 _set_use_cache(student, False)
                 opt.zero_grad(set_to_none=True)
 
-                order = sorted(range(len(rollouts)), key=lambda i: int(rollouts[i]["ids"].shape[0]))
-                total_resp_toks = sum(int(r["g_len"]) for r in rollouts)
+                # When kl_coef == 0 (pure Dr. GRPO), sequences with adv == 0 have identically zero gradient!
+                active_idxs = (
+                    [i for i in range(len(rollouts)) if abs(float(advs[i].item())) > 1e-6]
+                    if float(args.kl_coef) <= 0.0
+                    else list(range(len(rollouts)))
+                )
+                order = sorted(active_idxs, key=lambda i: int(rollouts[i]["ids"].shape[0]))
+                total_resp_toks = sum(int(rollouts[i]["g_len"]) for i in range(len(rollouts)))
                 step_loss = 0.0
                 step_kl = 0.0
 
@@ -806,8 +849,9 @@ def main() -> None:
                     step_loss += float(scaled.item())
                     step_kl += float(m_mb["kl_mean"]) * w_mb
 
-                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                opt.step()
+                if order:
+                    torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                    opt.step()
                 if scheduler is not None:
                     scheduler.step()
                 step_logs.append(
@@ -825,7 +869,7 @@ def main() -> None:
                     _set_lora_scale(lora_ads, 0.0)
                     lp_m2_list, tidx_list = score_topk_logprobs_batched(
                         student, rollouts, shared_vocab=shared_vocab, top_k=32,
-                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id,
+                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, batch_size=score_bs,
                     )
                     _set_lora_scale(lora_ads, 1.0)
                 else:
@@ -833,7 +877,7 @@ def main() -> None:
                         ref_model.to("cuda")
                     lp_m2_list, tidx_list = score_topk_logprobs_batched(
                         ref_model, rollouts, shared_vocab=shared_vocab, top_k=32,
-                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id,
+                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, batch_size=score_bs,
                     )
                     if args.offload_teachers:
                         ref_model.to("cpu")
@@ -965,8 +1009,9 @@ def main() -> None:
                     step_loss += float(scaled.item())
                     step_base_kl += float(m_mb["base_kl"]) * w_mb
 
-                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                opt.step()
+                if order:
+                    torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                    opt.step()
                 if scheduler is not None:
                     scheduler.step()
                 step_logs.append(

@@ -148,21 +148,35 @@ def recommend_compile_limits(
     if prof.is_80gb_class:
         return {
             "vllm_max_num_seqs": 256 if is_14b_m2 else 512,
-            "cache_bs_m2": min(requested_cache_bs, 12) if is_14b_m2 else requested_cache_bs,
-            "cache_bs_m1": min(requested_cache_bs, 12) if is_14b_m1 else requested_cache_bs,
+            "cache_bs_m2": min(requested_cache_bs, 20) if is_14b_m2 else requested_cache_bs,
+            "cache_bs_m1": min(requested_cache_bs, 20) if is_14b_m1 else requested_cache_bs,
             "softmax_chunk": 1024 if (is_14b_m2 or is_14b_m1) else 2048,
             "grad_ckpt": bool(requested_grad_ckpt or is_14b_m2),
-            "micro_bs": min(requested_micro_bs, 4 if is_14b_m2 else (8 if is_mid_m2 else requested_micro_bs)),
+            "micro_bs": min(requested_micro_bs, 8 if is_14b_m2 else (8 if is_mid_m2 else requested_micro_bs)),
         }
 
     return {
         "vllm_max_num_seqs": 64 if is_14b_m2 else 512,
-        "cache_bs_m2": min(requested_cache_bs, 4) if is_14b_m2 else (min(requested_cache_bs, 8) if is_mid_m2 else requested_cache_bs),
-        "cache_bs_m1": min(requested_cache_bs, 4) if is_14b_m1 else min(16, requested_cache_bs),
+        "cache_bs_m2": min(requested_cache_bs, 8) if is_14b_m2 else (min(requested_cache_bs, 12) if is_mid_m2 else requested_cache_bs),
+        "cache_bs_m1": min(requested_cache_bs, 8) if is_14b_m1 else min(16, requested_cache_bs),
         "softmax_chunk": 512 if (is_14b_m2 or is_14b_m1 or is_mid_m2) else 2048,
         "grad_ckpt": bool(requested_grad_ckpt or is_14b_m2 or is_mid_m2),
         "micro_bs": min(requested_micro_bs, 2 if is_14b_m2 else (4 if is_mid_m2 else requested_micro_bs)),
     }
+
+
+def can_keep_student_on_gpu_during_teacher(
+    m1_id: str,
+    m2_id: str,
+    *,
+    profile: GPUProfile | None = None,
+) -> bool:
+    """True when M2_base + one M1 teacher + inference activations fit comfortably in VRAM together."""
+    prof = profile or get_gpu_profile()
+    if not prof.is_80gb_class:
+        return False
+    # 14B (28GB) + 14B (28GB) + activations (~10GB) = 66GB (< 80GB), <=9B (18GB) + 14B (28GB) = 46GB
+    return not (is_14b_plus_model(m1_id) and is_14b_plus_model(m2_id))
 
 
 def can_colocate_vllm_rollouts(

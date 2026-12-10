@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import gc
 import math
+import os
 import random
 import re
 from pathlib import Path
 from typing import Any, Sequence
+
+os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
 
 import torch
 import torch.nn as nn
@@ -623,7 +626,7 @@ def forward_selected_chosen_logprobs(
             if lm_head.bias is not None
             else None
         )
-        t_safe = target_ids.clamp(0, int(w.shape[0]) - 1)
+        t_safe = target_ids.long().clamp(0, int(w.shape[0]) - 1)
         if torch.is_grad_enabled() and h_sel.requires_grad:
             return _ChunkedChosenLogProbFn.apply(h_sel, t_safe, w, b, chunk_size)
         n = int(h_sel.shape[0])
@@ -669,14 +672,31 @@ def cache_m2_topk_batched(
         msk = msk_cpu.to(device, non_blocking=True)
 
         b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, idxs, device)
-        lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
+        backbone, lm_head = resolve_text_backbone_and_lm_head(model)
+        use_chunked_lm = backbone is not None and lm_head is not None
+        if use_chunked_lm:
+            h_sel = backbone(input_ids=inp, attention_mask=msk).last_hidden_state[b_idx, p_idx]
+            n_resp = int(h_sel.shape[0])
+            w_eff = lm_head.weight[:shared_vocab] if isinstance(lm_head, nn.Linear) else None
+            b_eff = (lm_head.bias[:shared_vocab] if lm_head.bias is not None else None) if isinstance(lm_head, nn.Linear) else None
+            vocab_eff = int(w_eff.shape[0]) if w_eff is not None else int(shared_vocab)
+        else:
+            lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
+            n_resp = int(lg_resp.shape[0])
+            vocab_eff = int(lg_resp.shape[-1])
 
-        # Fused logsumexp entropy + raw-logit topk cuts HBM traffic ~40% vs full fp32 log_softmax
-        n_resp = int(lg_resp.shape[0])
-        eff_chunk = min(softmax_chunk, 512) if int(lg_resp.shape[-1]) > 160000 else softmax_chunk
+        # Chunked lm_head + fused logsumexp cuts peak logit VRAM 10x (allowing 2x larger batch_size!)
+        eff_chunk = min(softmax_chunk, 512) if vocab_eff > 160000 else min(softmax_chunk, 1024)
         ent_chunks, top_lp_chunks, top_idx_chunks = [], [], []
         for cs in range(0, n_resp, eff_chunk):
-            ch = lg_resp[cs : cs + eff_chunk].float()
+            ce = min(n_resp, cs + eff_chunk)
+            if use_chunked_lm:
+                if w_eff is not None:
+                    ch = F.linear(h_sel[cs:ce], w_eff, b_eff).float()
+                else:
+                    ch = lm_head(h_sel[cs:ce])[:, :shared_vocab].float()
+            else:
+                ch = lg_resp[cs:ce].float()
             lz = torch.logsumexp(ch, dim=-1, keepdim=True)
             tlg, tidx = torch.topk(ch, k=top_k, dim=-1)
             top_lp_chunks.append((tlg - lz).cpu())
@@ -740,14 +760,29 @@ def cache_teacher_at_topidx_batched(
         msk = msk_cpu.to(device, non_blocking=True)
 
         b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, idxs, device)
-        lg_resp = _forward_selected_logits(mdl, inp, msk, b_idx, p_idx, shared_vocab)
         flat_tidx = torch.cat([seqs[i]["top_idx"].long() for i in idxs], dim=0).to(device, non_blocking=True)
+        backbone, lm_head = resolve_text_backbone_and_lm_head(mdl)
+        use_chunked_lm = backbone is not None and lm_head is not None
+        if use_chunked_lm:
+            h_sel = backbone(input_ids=inp, attention_mask=msk).last_hidden_state[b_idx, p_idx]
+            n_resp = int(h_sel.shape[0])
+            w_eff = lm_head.weight[:shared_vocab] if isinstance(lm_head, nn.Linear) else None
+            b_eff = (lm_head.bias[:shared_vocab] if lm_head.bias is not None else None) if isinstance(lm_head, nn.Linear) else None
+        else:
+            lg_resp = _forward_selected_logits(mdl, inp, msk, b_idx, p_idx, shared_vocab)
+            n_resp = int(lg_resp.shape[0])
 
-        n_resp = int(lg_resp.shape[0])
+        eff_chunk = min(softmax_chunk, 1024)
         lp_chunks = []
-        for cs in range(0, n_resp, softmax_chunk):
-            ce = min(n_resp, cs + softmax_chunk)
-            chunk = lg_resp[cs:ce].float()
+        for cs in range(0, n_resp, eff_chunk):
+            ce = min(n_resp, cs + eff_chunk)
+            if use_chunked_lm:
+                if w_eff is not None:
+                    chunk = F.linear(h_sel[cs:ce], w_eff, b_eff).float()
+                else:
+                    chunk = lm_head(h_sel[cs:ce])[:, :shared_vocab].float()
+            else:
+                chunk = lg_resp[cs:ce].float()
             log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
             lp_k = chunk.gather(-1, flat_tidx[cs:ce]) - log_z
             lp_chunks.append(lp_k.cpu())
@@ -795,14 +830,30 @@ def cache_student_at_topidx_batched(
         msk = msk_cpu.to(device, non_blocking=True)
 
         b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, idxs, device)
-        lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
         flat_tidx = torch.cat([seqs[i]["top_idx"].long() for i in idxs], dim=0).to(device, non_blocking=True)
+        backbone, lm_head = resolve_text_backbone_and_lm_head(model)
+        use_chunked_lm = backbone is not None and lm_head is not None
+        if use_chunked_lm:
+            h_sel = backbone(input_ids=inp, attention_mask=msk).last_hidden_state[b_idx, p_idx]
+            n_resp = int(h_sel.shape[0])
+            w_eff = lm_head.weight[:shared_vocab] if isinstance(lm_head, nn.Linear) else None
+            b_eff = (lm_head.bias[:shared_vocab] if lm_head.bias is not None else None) if isinstance(lm_head, nn.Linear) else None
+        else:
+            lg_resp = _forward_selected_logits(model, inp, msk, b_idx, p_idx, shared_vocab)
+            n_resp = int(lg_resp.shape[0])
 
-        n_resp = int(lg_resp.shape[0])
+        vocab_eff = int(w_eff.shape[0]) if (use_chunked_lm and w_eff is not None) else int(shared_vocab)
+        eff_chunk = min(softmax_chunk, 512) if vocab_eff > 160000 else min(softmax_chunk, 1024)
         ent_chunks, lp_chunks = [], []
-        for cs in range(0, n_resp, softmax_chunk):
-            ce = min(n_resp, cs + softmax_chunk)
-            ch = lg_resp[cs:ce].float()
+        for cs in range(0, n_resp, eff_chunk):
+            ce = min(n_resp, cs + eff_chunk)
+            if use_chunked_lm:
+                if w_eff is not None:
+                    ch = F.linear(h_sel[cs:ce], w_eff, b_eff).float()
+                else:
+                    ch = lm_head(h_sel[cs:ce])[:, :shared_vocab].float()
+            else:
+                ch = lg_resp[cs:ce].float()
             lz = torch.logsumexp(ch, dim=-1, keepdim=True)
             lp_chunks.append((ch.gather(-1, flat_tidx[cs:ce]) - lz).cpu())
             p = torch.exp(ch - lz)

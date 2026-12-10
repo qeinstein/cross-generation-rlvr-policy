@@ -92,6 +92,10 @@ class ComputeTracker:
         self._stage_calls: dict[str, int] = {}
         self._reset_cuda_peak_memory()
 
+    @property
+    def stage_seconds(self) -> dict[str, float]:
+        return dict(self._stage_sec)
+
     @staticmethod
     def _reset_cuda_peak_memory() -> None:
         try:

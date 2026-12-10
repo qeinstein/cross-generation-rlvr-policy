@@ -55,9 +55,15 @@ def test_gpu_profile_40gb_vs_80gb_limits():
     lim_80_small = recommend_compile_limits(
         "Qwen/Qwen2.5-7B", "Qwen/Qwen3-8B-Base", requested_micro_bs=8, requested_cache_bs=6, requested_grad_ckpt=False, profile=prof_80_h100
     )
-    assert lim_40["micro_bs"] == 2 and lim_40["cache_bs_m2"] == 4 and lim_40["grad_ckpt"] is True
-    assert lim_80["micro_bs"] == 4 and lim_80["cache_bs_m2"] == 12 and lim_80["grad_ckpt"] is True
+    assert lim_40["micro_bs"] == 2 and lim_40["cache_bs_m2"] == 8 and lim_40["grad_ckpt"] is True
+    assert lim_80["micro_bs"] == 8 and lim_80["cache_bs_m2"] == 20 and lim_80["grad_ckpt"] is True
     assert lim_80_small["cache_bs_m2"] == 6
+
+    from src.eval_harness.gpu_profile import can_keep_student_on_gpu_during_teacher
+
+    assert not can_keep_student_on_gpu_during_teacher("Qwen/Qwen2.5-14B", "Qwen/Qwen3-8B-Base", profile=prof_40)
+    assert not can_keep_student_on_gpu_during_teacher("Qwen/Qwen2.5-14B", "Qwen/Qwen3-14B-Base", profile=prof_80_h100)
+    assert can_keep_student_on_gpu_during_teacher("Qwen/Qwen2.5-14B", "Qwen/Qwen3-8B-Base", profile=prof_80_h100)
 
     # Colocated vLLM rollouts: off on 40GB / 14B / Qwen3.5 / full-param; ON for <=8B LoRA on 80GB
     assert can_colocate_vllm_rollouts("Qwen/Qwen3-8B-Base", 64, profile=prof_40) == (False, 0.0)
@@ -182,3 +188,13 @@ def test_ljf_interleaved_multi_lora_scatter_exact(monkeypatch):
     assert by_var["v2"]["long_suite"][0] == [["L0|LORA2"], ["L1|LORA2"]]
     assert by_var["v1"]["short_suite"][0] == [["S0|LORA1"], ["S1|LORA1"]]
     assert by_var["v2"]["short_suite"][0] == [["S0|LORA2"], ["S1|LORA2"]]
+
+
+def test_compute_tracker_stage_seconds_property():
+    from src.eval_harness.accounting import ComputeTracker
+
+    tr = ComputeTracker(run_id="t1", scale="1.7B", method="test")
+    tr.record_stage("prefix_gen", 12.5)
+    tr.record_stage("logit_cache", 7.5)
+    assert tr.stage_seconds["prefix_gen"] == 12.5
+    assert tr.stage_seconds["logit_cache"] == 7.5

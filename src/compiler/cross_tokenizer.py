@@ -658,6 +658,7 @@ def cache_cross_tokenizer_teacher_on_forks(
     revision: str | None = None,
     fork_frac: float = 0.20,
     fork_ent_key: str = "ent_m2",
+    group_lengths: Sequence[int] | None = None,
     only_missing: bool = False,
     use_bpm: bool = False,
     bpm_min_prob: float = 0.01,
@@ -677,8 +678,23 @@ def cache_cross_tokenizer_teacher_on_forks(
     stu_to_tea = build_student_to_teacher_id_tensor(
         student_tokenizer, teacher_tokenizer, student_pieces=stu_p, teacher_pieces=tea_p
     )
-    all_ent = torch.cat([s[fork_ent_key].float() for s in seqs], dim=0)
-    fork_mask, _ = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
+    if group_lengths is not None:
+        if sum(int(g) for g in group_lengths) != len(seqs):
+            raise ValueError(f"group_lengths sum ({sum(group_lengths)}) != len(seqs) ({len(seqs)})")
+        mask_parts: list[torch.Tensor] = []
+        g_off = 0
+        for g_cnt in group_lengths:
+            sub = seqs[g_off : g_off + int(g_cnt)]
+            g_off += int(g_cnt)
+            if not sub:
+                continue
+            sub_ent = torch.cat([s[fork_ent_key].float() for s in sub], dim=0)
+            sub_mask, _ = build_token_mask(sub_ent, mask_mode="fork", fork_frac=fork_frac)
+            mask_parts.append(sub_mask)
+        fork_mask = torch.cat(mask_parts, dim=0) if mask_parts else torch.empty(0, dtype=torch.bool)
+    else:
+        all_ent = torch.cat([s[fork_ent_key].float() for s in seqs], dim=0)
+        fork_mask, _ = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
     mask_key = f"shared_mask_{key}"
     scored_key = f"_scored_{key}"

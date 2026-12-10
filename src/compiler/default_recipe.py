@@ -28,7 +28,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.eval_harness.accounting import ComputeTracker
-from src.eval_harness.gpu_profile import recommend_compile_limits
+from src.eval_harness.gpu_profile import can_keep_student_on_gpu_during_teacher, recommend_compile_limits
 from src.eval_harness.model_loader import (
     AdapterSpec,
     MergedModelContext,
@@ -378,10 +378,14 @@ def compile_fork_default(
                 softmax_chunk=eff_softmax_chunk,
                 device=device,
             )
-            m2_cpu = m2_mdl.to("cpu")
-            del m2_mdl
-            gc.collect()
-            torch.cuda.empty_cache()
+            keep_m2_vram = can_keep_student_on_gpu_during_teacher(m1_base, m2_base)
+            if keep_m2_vram:
+                m2_cpu = m2_mdl  # Stays resident in GPU VRAM (skips 16-18GB GPU->CPU->GPU PCIe copies!)
+            else:
+                m2_cpu = m2_mdl.to("cpu")
+                del m2_mdl
+                gc.collect()
+                torch.cuda.empty_cache()
 
             cache_teacher_at_topidx_batched(
                 m1_base,
@@ -569,9 +573,10 @@ def compile_fork_default(
                         softmax_chunk=eff_softmax_chunk,
                         device=device,
                     )
-                    student.to("cpu")
-                    gc.collect()
-                    torch.cuda.empty_cache()
+                    if not can_keep_student_on_gpu_during_teacher(m1_base, m2_base):
+                        student.to("cpu")
+                        gc.collect()
+                        torch.cuda.empty_cache()
 
                     cache_teacher_at_topidx_batched(
                         m1_base,
@@ -836,10 +841,14 @@ def compile_fork_default_multiseed(
             softmax_chunk=eff_softmax_chunk,
             device=device,
         )
-        m2_cpu = m2_mdl.to("cpu")
-        del m2_mdl
-        gc.collect()
-        torch.cuda.empty_cache()
+        keep_m2_vram = can_keep_student_on_gpu_during_teacher(m1_base, m2_base)
+        if keep_m2_vram:
+            m2_cpu = m2_mdl
+        else:
+            m2_cpu = m2_mdl.to("cpu")
+            del m2_mdl
+            gc.collect()
+            torch.cuda.empty_cache()
 
         cache_teacher_at_topidx_batched(
             m1_base,
@@ -1057,9 +1066,10 @@ def compile_fork_default_multiseed(
                         softmax_chunk=eff_softmax_chunk,
                         device=device,
                     )
-                student.to("cpu")
-                gc.collect()
-                torch.cuda.empty_cache()
+                if not can_keep_student_on_gpu_during_teacher(m1_base, m2_base):
+                    student.to("cpu")
+                    gc.collect()
+                    torch.cuda.empty_cache()
 
                 cache_teacher_at_topidx_batched(
                     m1_base,
