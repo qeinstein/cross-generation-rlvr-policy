@@ -313,6 +313,13 @@ _SANDBOX_BOOT = (
 )
 
 
+# Single-threaded math libraries in every test program. OpenBLAS otherwise starts one thread per visible core; on
+# a 256-core host under the 1 GB RLIMIT_AS that makes `import numpy` hang until the wall timeout, so every
+# HumanEval+/MBPP+ program (their checkers import numpy) failed. Threads only change speed, never results.
+_SANDBOX_THREAD_VARS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS")
+_SANDBOX_ENV = {**os.environ, **{v: "1" for v in _SANDBOX_THREAD_VARS}}
+
+
 def effective_cpu_count() -> int:
     """CPUs this process may actually use: the min of affinity and the cgroup CPU quota.
 
@@ -417,6 +424,7 @@ def run_code_test_isolated(
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
+            env=_SANDBOX_ENV,
             start_new_session=True,  # setsid(): killpg(proc.pid) reaps the whole tree; vfork-compatible
         )
         out, _ = proc.communicate(input=stdin_data, timeout=timeout_sec)

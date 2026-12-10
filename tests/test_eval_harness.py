@@ -375,3 +375,19 @@ def test_sandbox_slots_are_shared_across_processes(tmp_path):
     slots.release(fd)
     holder.wait()
     assert waited > 0.5
+
+
+def test_sandbox_children_run_single_threaded_math_libs():
+    """OpenBLAS with one thread per core hangs `import numpy` under RLIMIT_AS on many-core hosts."""
+    from src.eval_harness import verifiers as V
+
+    script = "import os\nassert all(os.environ.get(v) == '1' for v in %r)\n" % (V._SANDBOX_THREAD_VARS,)
+    assert V.run_code_test_isolated(script, timeout_sec=5)[0]
+
+
+def test_sandbox_numpy_reference_check_passes():
+    pytest.importorskip("numpy")
+    from src.eval_harness import verifiers as V
+
+    ok, _ = V.run_code_test_isolated("import numpy as np\nassert np.allclose(np.ones(3).sum(), 3.0)\n", timeout_sec=5)
+    assert ok
