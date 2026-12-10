@@ -37,6 +37,9 @@ that subtracting the generational drift lowers pass@1:
 | Qwen3-1.7B | **53.61** | 51.43 | 52.68 | 49.29 | 43.78 | 43.08 | 41.75 |
 | Qwen3-4B | **48.31** | 47.07 | 45.47 | 44.94 | 42.52 | 43.35 | 42.25 |
 
+Every compile job (Steps 13, 14 and 16) now also fits and evaluates this AllTok-raw arm, so the
+fork-versus-all-token tradeoff (pass@1 against pass@k support) is measured at every scale.
+
 Absorption is therefore what the paper *measures* (Step-0 audits, OLMo 3 checkpoint trajectory). It is not the transfer target.
 The paper text and Theorem 1 framing are being revised to match (plan Steps 23–25).
 
