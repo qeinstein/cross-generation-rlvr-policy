@@ -115,3 +115,38 @@ def test_evict_prefers_never_needed_then_furthest(monkeypatch):
     monkeypatch.setattr(gp, "free_gb", lambda *a: next(frees))
     gp.evict_for([["running"], ["near"], ["x"], ["far"]], protect={"running"}, need_gb=50.0)
     assert deleted == ["never", "far"]
+
+
+def test_gpu_release_overlap_runs_independent_job_and_holds_dependent_job(tmp_path, monkeypatch, capsys):
+    """A releases the GPU then verifies on CPU; B (independent) overlaps A; C (needs A's output) waits."""
+    import sys as _sys
+    import time as _t
+
+    monkeypatch.setattr(gp, "REPO", tmp_path)
+    monkeypatch.setattr(gp, "LOG_DIR", tmp_path / "logs")
+    monkeypatch.setattr(gp, "STATE_FILE", tmp_path / "state.json")
+    (tmp_path / "out").mkdir()
+
+    def script(body: str) -> list[str]:
+        return [_sys.executable, "-c", "import os, time, pathlib\n" + body]
+
+    a_out, b_out, c_out = "out/a.json", "out/b.json", "out/c.json"
+    stamp = "pathlib.Path('out/{n}.t').write_text(str(time.time()))\n"
+    jobs = [
+        gp.Job("A", 13, script("pathlib.Path(os.environ['RLVR_GPU_RELEASE_FILE']).write_text('x')\n"
+                               "time.sleep(1.5)\n" + stamp.format(n="a_end") + f"pathlib.Path('{a_out}').write_text('1')\n"),
+               lambda: (tmp_path / a_out).exists(), [], outputs=[a_out]),
+        gp.Job("B", 13, script(stamp.format(n="b_start") + f"pathlib.Path('{b_out}').write_text('1')\n"),
+               lambda: (tmp_path / b_out).exists(), []),
+        gp.Job("C", 13, script(stamp.format(n="c_start") + f"pathlib.Path('{c_out}').write_text('1')\n"),
+               lambda: (tmp_path / c_out).exists(), [], requires=[a_out]),
+    ]
+    pl = gp.Pipeline(jobs, stall_minutes=5, backup=False)
+    pl.poll_sec = 0.1
+    pl.run(retry_failed=False)
+    r = lambda n: float((tmp_path / f"out/{n}.t").read_text())
+    assert r("b_start") < r("a_end"), "independent job must overlap the CPU finisher"
+    assert r("c_start") > r("a_end"), "dependent job must wait for the finisher"
+    assert all(pl.state["jobs"][n]["status"] == "done" for n in "ABC")
+    out = capsys.readouterr().out
+    assert "GPU released by A" in out and "waiting for A" in out

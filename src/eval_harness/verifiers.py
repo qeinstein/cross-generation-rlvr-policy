@@ -11,7 +11,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 from typing import Any, Sequence
 
 
@@ -339,12 +338,55 @@ def effective_cpu_count() -> int:
     return max(1, n)
 
 
-# Process-wide cap on concurrently *executing* sandboxed programs. Tests are CPU-bound and judged
-# against a wall-clock timeout, so running more of them than there are CPUs makes correct-but-slow
-# programs time out spuriously (scoring depends on machine load, not on the program). Several
-# verification pools may run at once (overlapped with generation), so the cap must be global.
-# The wall-clock timeout only starts once a slot is held. Two CPUs are left for the evaluator.
-_SANDBOX_SLOTS = threading.BoundedSemaphore(max(1, effective_cpu_count() - 2))
+class SandboxSlots:
+    """Machine-wide cap on concurrently *executing* sandboxed programs (threads AND processes).
+
+    Tests are CPU-bound and judged against a wall-clock timeout, so running more of them than there are
+    CPUs makes correct-but-slow programs time out spuriously (scoring would depend on machine load, not
+    on the program). Several verification pools may run at once (overlapped with generation, and in
+    separate processes when the pipeline overlaps a CPU-verifying job with the next GPU job), so the cap
+    is enforced with one flock()ed file per slot: every acquisition opens its own descriptor, so the
+    same mechanism arbitrates between threads and processes, and a crashed holder releases automatically.
+    The wall-clock timeout only starts once a slot is held.
+    """
+
+    def __init__(self, n: int, directory: str | None = None):
+        import tempfile as _tf
+
+        self.n = max(1, int(n))
+        base = directory or os.environ.get("RLVR_SANDBOX_SLOT_DIR") or (
+            "/dev/shm/rlvr_sandbox_slots" if os.path.isdir("/dev/shm") else os.path.join(_tf.gettempdir(), "rlvr_sandbox_slots")
+        )
+        os.makedirs(base, exist_ok=True)
+        self.paths = [os.path.join(base, f"slot_{i}") for i in range(self.n)]
+
+    def acquire(self) -> int:
+        import fcntl
+        import random
+        import time as _time
+
+        order = list(range(self.n))
+        while True:
+            random.shuffle(order)
+            for i in order:
+                fd = os.open(self.paths[i], os.O_CREAT | os.O_RDWR, 0o666)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return fd
+                except OSError:
+                    os.close(fd)
+            _time.sleep(0.01)
+
+    def release(self, fd: int) -> None:
+        os.close(fd)  # closing the descriptor drops its flock
+
+
+def _default_slot_count() -> int:
+    env = os.environ.get("RLVR_SANDBOX_SLOTS")
+    return int(env) if env else max(1, effective_cpu_count() - 2)  # two CPUs left for the evaluator
+
+
+_SANDBOX_SLOTS = SandboxSlots(_default_slot_count())
 
 
 def run_code_test_isolated(
@@ -363,7 +405,7 @@ def run_code_test_isolated(
     mem_bytes = int(mem_limit_mb) * 1024 * 1024 if mem_limit_mb > 0 else 0
     tmp_path = None
     proc = None
-    _SANDBOX_SLOTS.acquire()
+    slot = _SANDBOX_SLOTS.acquire()
     try:
         with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
             f.write(script)
@@ -398,7 +440,7 @@ def run_code_test_isolated(
                 pass
         return False, ""
     finally:
-        _SANDBOX_SLOTS.release()
+        _SANDBOX_SLOTS.release(slot)
         if tmp_path and os.path.exists(tmp_path):
             try:
                 os.remove(tmp_path)
@@ -412,18 +454,49 @@ def verify_code_scripts_parallel(
     timeout_sec: float = 3.0,
     mem_limit_mb: int = 1024,
     max_workers: int | None = None,
+    progress_label: str | None = None,
 ) -> list[bool]:
-    """Execute a batch of unit-test Python scripts concurrently in isolated subprocesses."""
+    """Execute a batch of unit-test Python scripts concurrently in isolated subprocesses.
+
+    Byte-identical scripts (frequent at k=64 sampling) are executed once and the verdict is shared.
+    """
     if not scripts:
         return []
-    workers = max_workers or min(32, max(4, (os.cpu_count() or 8) * 2))
+    uniq: dict[str, int] = {}
+    order = [uniq.setdefault(s, len(uniq)) for s in scripts]
+    uniq_list = list(uniq)
+    workers = max_workers or min(32, max(4, effective_cpu_count()))
 
     def _run_one(s: str) -> bool:
         ok, _ = run_code_test_isolated(s, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
         return ok
 
+    verdicts = run_parallel_with_progress(_run_one, uniq_list, workers=workers, label=progress_label)
+    return [verdicts[i] for i in order]
+
+
+def run_parallel_with_progress(fn, items: Sequence[Any], *, workers: int, label: str | None = None,
+                               every_sec: float = 120.0) -> list:
+    """Thread-pool map preserving order, printing throughput every `every_sec` when `label` is set."""
+    import time as _time
+
+    results: list = [None] * len(items)
+    t0 = last = _time.time()
+    done = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        return list(ex.map(_run_one, scripts))
+        futs = {ex.submit(fn, it): i for i, it in enumerate(items)}
+        for fut in concurrent.futures.as_completed(futs):
+            results[futs[fut]] = fut.result()
+            done += 1
+            now = _time.time()
+            if label and now - last >= every_sec:
+                rate = done / max(now - t0, 1e-9)
+                print(f"[verify {label}] {done}/{len(items)} unique programs, {rate:.1f}/s, "
+                      f"eta {(len(items) - done) / max(rate, 1e-9) / 60:.1f} min", flush=True)
+                last = now
+    if label:
+        print(f"[verify {label}] done {len(items)} unique programs in {(_time.time() - t0) / 60:.1f} min", flush=True)
+    return results
 
 
 def verify_stdio_problem(

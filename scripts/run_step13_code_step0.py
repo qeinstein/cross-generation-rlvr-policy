@@ -85,11 +85,12 @@ def main() -> None:
     report.setdefault("pairs", {})
 
     t0 = time.time()
+    todo = []
     for mode in sorted({m for _, _, m in args.pairs}):
-        done = report["m1_rl_eval"].get(mode, {})
-        missing = [s for s in args.suites if s not in done]
-        if not missing:
-            continue
+        missing = [s for s in args.suites if s not in report["m1_rl_eval"].get(mode, {})]
+        if missing:
+            todo.append((mode, missing))
+    for idx, (mode, missing) in enumerate(todo):
 
         def _on_done(vname: str, v_bench: dict, _mode: str = mode) -> None:
             report["m1_rl_eval"].setdefault(_mode, {}).update(v_bench)
@@ -105,6 +106,7 @@ def main() -> None:
             max_model_len=args.max_model_len,
             gpu_memory_utilization=args.gpu_mem_util,
             on_variant_done=_on_done,
+            release_gpu_when_generated=idx == len(todo) - 1,
         )
 
     for name, path, mode in args.pairs:

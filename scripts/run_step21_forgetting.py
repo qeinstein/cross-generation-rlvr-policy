@@ -73,6 +73,7 @@ def main() -> None:
         seed=seed_paths[0][0],
         gpu_memory_utilization=args.gpu_mem_util,
         on_variant_done=_on_done,
+        release_gpu_when_generated=True,
     )
     report["complete"] = True
     atomic_write_json(out_path, report)

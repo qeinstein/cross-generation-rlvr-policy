@@ -287,7 +287,9 @@ def test_sandbox_concurrency_never_exceeds_cpu_slots(monkeypatch):
 
     import src.eval_harness.verifiers as V
 
-    monkeypatch.setattr(V, "_SANDBOX_SLOTS", _th.BoundedSemaphore(2))
+    import tempfile as _tf
+
+    monkeypatch.setattr(V, "_SANDBOX_SLOTS", V.SandboxSlots(2, _tf.mkdtemp()))
     live, peak, lock = [0], [0], _th.Lock()
     real_popen = V.subprocess.Popen
 
@@ -306,6 +308,70 @@ def test_sandbox_concurrency_never_exceeds_cpu_slots(monkeypatch):
                     live[0] -= 1
 
     monkeypatch.setattr(V.subprocess, "Popen", Spy)
-    res = V.verify_code_scripts_parallel(["import time; time.sleep(0.2)"] * 8, max_workers=8)
+    res = V.verify_code_scripts_parallel([f"import time; time.sleep(0.2)  # {i}" for i in range(8)], max_workers=8)
     assert all(res) and peak[0] == 2
     assert V.effective_cpu_count() >= 1
+
+
+def test_code_verification_dedups_identical_programs_and_preserves_order(monkeypatch):
+    import src.eval_harness.verifiers as V
+
+    calls = []
+    real = V.run_code_test_isolated
+
+    def spy(script, **kw):
+        calls.append(script)
+        return real(script, **kw)
+
+    monkeypatch.setattr(V, "run_code_test_isolated", spy)
+    scripts = ["assert True", "assert False", "assert True", "assert 1 == 1", "assert False"]
+    assert V.verify_code_scripts_parallel(scripts, max_workers=3) == [True, False, True, True, False]
+    assert sorted(calls) == sorted({*scripts})  # each distinct program executed exactly once
+
+
+def test_stdio_scoring_dedups_per_problem_and_archives_generations(tmp_path, monkeypatch):
+    import gzip
+    import json as _json
+
+    import src.eval_harness.runner as R
+    from src.eval_harness.benchmarks import BenchmarkSpec
+
+    calls = []
+    real = R.verify_stdio_problem
+    monkeypatch.setattr(R, "verify_stdio_problem", lambda c, t, **kw: (calls.append(c), real(c, t, **kw))[1])
+    spec = BenchmarkSpec(name="lcb_toy", kind="code_stdio", n_samples=3, max_new_tokens=64, stop=[], items=[
+        {"id": "p0", "prompt": "", "test_cases": [{"input": "2\n", "output": "4"}]},
+        {"id": "p1", "prompt": "", "test_cases": [{"input": "3\n", "output": "9"}]},
+    ])
+    sq = "```python\nn=int(input())\nprint(n*n)\n```"
+    dbl = "```python\nn=int(input())\nprint(2*n)\n```"
+    gens = [[sq, sq, dbl], [sq, dbl, dbl]]
+    res = R.score_code_stdio_generations(spec, gens)
+    assert res["per_problem_correct"] == [3, 1]  # 2*2 == 2**2 for p0, so dbl also passes there
+    assert len(calls) == 4  # (p0,sq) (p0,dbl) (p1,sq) (p1,dbl)
+    monkeypatch.setenv("RLVR_GENERATIONS_DIR", str(tmp_path))
+    path = R.save_generations(spec, gens, "model__base__s42_default")
+    payload = _json.load(gzip.open(path, "rt"))
+    assert payload["generations"] == gens and payload["problem_ids"] == ["p0", "p1"]
+
+
+def test_sandbox_slots_are_shared_across_processes(tmp_path):
+    """A slot held by another process is unavailable here (machine-wide cap)."""
+    import subprocess as _sp
+    import sys as _sys
+    import time as _t
+
+    import src.eval_harness.verifiers as V
+
+    slots = V.SandboxSlots(1, str(tmp_path))
+    holder = _sp.Popen([_sys.executable, "-c",
+                        "import fcntl,os,time,sys; fd=os.open(sys.argv[1], os.O_CREAT|os.O_RDWR); "
+                        "fcntl.flock(fd, fcntl.LOCK_EX); print('held', flush=True); time.sleep(1.0)",
+                        slots.paths[0]], stdout=_sp.PIPE, text=True)
+    assert holder.stdout.readline().strip() == "held"
+    t0 = _t.time()
+    fd = slots.acquire()  # must wait for the other process to exit
+    waited = _t.time() - t0
+    slots.release(fd)
+    holder.wait()
+    assert waited > 0.5

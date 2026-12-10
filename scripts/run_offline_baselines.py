@@ -295,6 +295,7 @@ def main() -> None:
         max_model_len=eval_max_len,
         max_lora_rank=8,
         max_loras=2,
+        release_gpu_when_generated=True,
     )
 
     payload: dict[str, Any] = {

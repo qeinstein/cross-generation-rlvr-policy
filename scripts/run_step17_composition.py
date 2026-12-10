@@ -464,6 +464,7 @@ def main() -> None:
         seed=args.seed,
         max_lora_rank=8,
         max_loras=6,
+        release_gpu_when_generated=True,
     )
 
     payload = {

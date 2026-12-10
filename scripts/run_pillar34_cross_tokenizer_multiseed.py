@@ -587,6 +587,7 @@ def main() -> None:
         max_loras=max(1, min(8, len(seed_by_vname))),
         gpu_memory_utilization=args.gpu_mem_util,
         on_variant_done=_on_done,
+        release_gpu_when_generated=True,
     )
 
 

@@ -35,6 +35,8 @@ from pathlib import Path
 from typing import Callable
 
 REPO = Path(__file__).resolve().parent.parent
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
 EVALS = "results/evals"
 ADAPTERS = "results/adapters/default_v1"
 CKPT_ONLINE = "artifacts/checkpoints/online"
@@ -82,6 +84,7 @@ class Job:
     models: list[tuple[str, str | None]]
     requires: list[str] = field(default_factory=list)  # files that must exist before starting
     cleanup_dirs: list[str] = field(default_factory=list)  # deleted after success (bulky merged ckpts)
+    outputs: list[str] = field(default_factory=list)  # result files; jobs requiring them never overlap
 
 
 # ---- Helpers --------------------------------------------------------------------------------
@@ -118,6 +121,14 @@ def done_has_key(path: str, *keys: str) -> Callable[[], bool]:
     def _f() -> bool:
         d = _load_json(path)
         return d is not None and all(d.get(k) for k in keys)
+
+    return _f
+
+
+def done_diag_keys(path: str, keys: list[str]) -> Callable[[], bool]:
+    def _f() -> bool:
+        d = _load_json(path)
+        return d is not None and all(k in d for k in keys)
 
     return _f
 
@@ -159,7 +170,7 @@ def compile_job(
     models = [(m1b, m1_rev), (m1rl, m1_rev if m1rl_adapter else None), (m2, m2_rev)]
     return Job(
         name, step, argv, done_eval_keys(step5_outputs(prefix, scale, SEEDS), suites), models,
-        requires=[m1rl_adapter] if m1rl_adapter else [],
+        requires=[m1rl_adapter] if m1rl_adapter else [], outputs=step5_outputs(prefix, scale, SEEDS),
     )
 
 
@@ -246,7 +257,7 @@ def online_job(
     keys = ("final_eval", "relex_eval") if relex else ("final_eval",)
     ck = f"{CKPT_ONLINE}/{scale}_{method}_{tag}_s{seed}"
     return Job(name, step, argv, done_has_key(out, *keys), models, requires=requires,
-               cleanup_dirs=[f"{ck}/final", f"{ck}/relex_t80", f"{ck}/warmstart_base"])
+               cleanup_dirs=[f"{ck}/final", f"{ck}/relex_t80", f"{ck}/warmstart_base"], outputs=[out])
 
 
 # ---- The queue ------------------------------------------------------------------------------
@@ -262,6 +273,29 @@ def build_jobs() -> list[Job]:
                                 suites=CODE_SUITES,
                                 extra=["--domain", "code", "--prompt-mode", pm, "--max-model-len", "3072",
                                        "--micro-batch-size", "8", "--cache-batch-size", "16"]))
+    # Step 13 (diagnostic): is a low MATH-500 score real or an evaluation-format artifact? Feeds the
+    # Gate B (Llama 0-shot) withdrawal and the OLMo pre-registered gamma audit. One job per model so each
+    # vLLM engine is torn down by process exit.
+    diag_out = f"{EVALS}/diag_math_eval_format.json"
+    olmo_settings = ["base:768", "base:4096", "instruct:4096"]
+    for dname, spec, settings in (
+        ("olmo_rlzero_math", OLMO_RLZ_MATH, olmo_settings),
+        ("olmo_main_base", f"{OLMO}@main", olmo_settings),
+        ("olmo_s1_base", f"{OLMO}@stage1-step1413814", olmo_settings),
+        ("olmo_s1_teacher", f"{OLMO}@stage1-step1413814+{OLMO_TEACHER}:1.0", olmo_settings),
+        ("olmo_s2_base", f"{OLMO}@{OLMO_S2}", olmo_settings),
+        ("llama31_8b_base", LLAMA_8, ["base:768", "math_4shot:768"]),
+    ):
+        repo, _, rest = spec.partition("@")
+        rev = rest.split("+")[0] if rest else None
+        jobs.append(Job(
+            f"13_diag_{dname}", 13,
+            _py("diag_math_eval_format.py", "--model", f"{dname}={spec}", "--settings", *settings,
+                "--output", diag_out),
+            done_diag_keys(diag_out, [f"{dname}|{x}" for x in settings]),
+            [(repo, rev)], requires=[OLMO_TEACHER] if "+" in spec else [],
+        ))
+
     # Step 13 (code Step-0): re-measure code gamma_CSH under the fixed sandbox (supersedes the legacy
     # phase6_step0_code_rlvr audit). Symmetric prompt mode per pair; M2 arrays come from 13d/13e.
     s13_base = step5_outputs("step13_code_base", "1.7B_code_base", SEEDS)[0]
@@ -272,7 +306,7 @@ def build_jobs() -> list[Job]:
         _py("run_step13_code_step0.py", "--m1-rl", model_arg(ACECODER),
             "--pair", f"code_base={s13_base}:base", "--pair", f"code_inst={s13_inst}:instruct",
             "--suites", *CODE_SUITES, "--max-model-len", "3072", "--output", s0_out),
-        done_has_key(s0_out, "complete"), [(ACECODER, None)], requires=[s13_base, s13_inst],
+        done_has_key(s0_out, "complete"), [(ACECODER, None)], requires=[s13_base, s13_inst], outputs=[s0_out],
     ))
 
     # Step 14: forward same-size 8B and 14B, full + hard math
@@ -303,7 +337,7 @@ def build_jobs() -> list[Job]:
             if mml:
                 off_argv += ["--max-model-len", str(mml)]
             jobs.append(Job(f"15_offline_{scale}_s{s}", 15, off_argv, done_has_key(off_out, "variants"),
-                            [(m1rl, None), (m2, None)]))
+                            [(m1rl, None), (m2, None)], outputs=[off_out]))
             common = dict(m2=m2, scale=scale, seed=s, suites=suites, domain=dom, prompt_mode=pm, big=big,
                           max_model_len=mml)
             jobs.append(online_job(f"15_grpo_{scale}_s{s}", 15, "grpo", **common))
@@ -342,7 +376,7 @@ def build_jobs() -> list[Job]:
                        model_arg(mcr), "--scale", scale, "--seed", str(s), "--grad-checkpointing",
                        "--suites", *comp_suites, "--output", out)
             jobs.append(Job(f"17_{scale}_s{s}", 17, argv, done_has_key(out, "variants"),
-                            [(m2, None), (mmb, None), (mmr, None), (mcb, None), (mcr, None)]))
+                            [(m2, None), (mmb, None), (mmr, None), (mcb, None), (mcr, None)], outputs=[out]))
 
     # Steps 18 / 19: cross-tokenizer (+ cross-architecture) offline compile, RELEX, online CT-OPD
     ct_pairs = [
@@ -359,7 +393,8 @@ def build_jobs() -> list[Job]:
             argv += ["--m1-revision", m1rev]
         jobs.append(Job(f"{step}_ct_compile_{scale}", step, argv,
                         done_eval_keys([f"{EVALS}/{prefix}_s{s}.json" for s in SEEDS], CT_SUITES),
-                        [(m1b, m1rev), (m1rl, None), (m2, None)]))
+                        [(m1b, m1rev), (m1rl, None), (m2, None)],
+                        outputs=[f"{EVALS}/{prefix}_s{s}.json" for s in SEEDS]))
         for s in SEEDS:
             if m2 != Q3_8:  # Qwen3-8B-Base Standalone RELEX is the Step 15 8B GRPO run (same protocol)
                 jobs.append(online_job(f"{step}_grpo_{scale}_s{s}", step, "grpo", m2=m2, scale=scale, seed=s,
@@ -371,7 +406,7 @@ def build_jobs() -> list[Job]:
             if m1rev:
                 c_argv += ["--m1-revision", m1rev]
             jobs.append(Job(f"{step}_ct_opd_{scale}_s{s}", step, c_argv, done_has_key(out, "variants"),
-                            [(m1b, m1rev), (m1rl, None), (m2, None)]))
+                            [(m1b, m1rev), (m1rl, None), (m2, None)], outputs=[out]))
 
     # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B)
     for scale, m1b, m1rl, m2 in (("4B", Q25_14, Q25_14_RL, Q3_4), ("8B", Q25_7, Q25_7_RL, Q3_8)):
@@ -380,7 +415,7 @@ def build_jobs() -> list[Job]:
                    "--scale", scale, "--run-rank-sweep", "--run-prefix-sweep", "--grad-checkpointing",
                    "--output", out)
         jobs.append(Job(f"20_sweeps_{scale}", 20, argv, done_has_key(out, "variants"),
-                        [(m1b, None), (m1rl, None), (m2, None)]))
+                        [(m1b, None), (m1rl, None), (m2, None)], outputs=[out]))
 
     # Step 21: non-domain forgetting (composed adapters are covered by Step 17's MMLU/ARC suites)
     for scale, m2, rev in (("1.7B", Q3_17, None), ("8B", Q3_8, None), ("14B", Q3_14, None),
@@ -392,7 +427,7 @@ def build_jobs() -> list[Job]:
         if rev:
             argv += ["--revision", rev]
         jobs.append(Job(f"21_forgetting_{scale}", 21, argv, done_has_key(out, "complete"), [(m2, rev)],
-                        requires=ads))
+                        requires=ads, outputs=[out]))
     return jobs
 
 
@@ -453,6 +488,8 @@ def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float)
 class Pipeline:
     def __init__(self, jobs: list[Job], stall_minutes: float, backup: bool):
         self.jobs = jobs
+        self.finisher: dict | None = None
+        self.poll_sec = 15.0
         self.stall_sec = stall_minutes * 60.0
         self.backup = backup
         self.state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {"jobs": {}}
@@ -533,28 +570,102 @@ class Pipeline:
         self.backup_thread = threading.Thread(target=_up, daemon=True)
         self.backup_thread.start()
 
-    def _run_job(self, job: Job) -> int:
+    # ---- Job execution ------------------------------------------------------------------------
+    # A job that evaluates with `release_gpu_when_generated=True` writes RLVR_GPU_RELEASE_FILE once its
+    # generation is done and vLLM is shut down. The pipeline then starts the next GPU job while the first
+    # finishes CPU verification ("finisher"). At most one finisher exists; a job whose `requires` touch
+    # the finisher's outputs waits for it. The sandbox CPU cap is machine-wide (flock slots), and
+    # RLVR_SANDBOX_SLOTS leaves CPUs for the concurrent GPU job so wall-clock test timeouts stay fair.
+    def _launch(self, job: Job) -> dict:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         log_path = LOG_DIR / f"{job.name}.log"
+        release = LOG_DIR / f"{job.name}.gpu_released"
+        release.unlink(missing_ok=True)
         argv = job.argv() if callable(job.argv) else job.argv
         env = dict(os.environ)
         env.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
         env.setdefault("TOKENIZERS_PARALLELISM", "false")
         env["PYTHONPATH"] = str(REPO)
-        with open(log_path, "a", encoding="utf-8") as lf:
-            lf.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {' '.join(argv)}\n")
-            lf.flush()
-            proc = subprocess.Popen(argv, cwd=str(REPO), stdout=lf, stderr=subprocess.STDOUT, env=env,
-                                    start_new_session=True)
-            while proc.poll() is None:
-                time.sleep(15)
-                if time.time() - log_path.stat().st_mtime > self.stall_sec:
-                    lf.write(f"\n[pipeline] watchdog: no output for {self.stall_sec / 60:.0f} min, killing\n")
-                    lf.flush()
-                    os.killpg(proc.pid, 9)
-                    proc.wait()
-                    return -9
-        return int(proc.returncode)
+        env["RLVR_GPU_RELEASE_FILE"] = str(release)
+        env["RLVR_GENERATIONS_DIR"] = str(REPO / "results" / "generations" / job.name)
+        env.setdefault("RLVR_SANDBOX_SLOTS", str(sandbox_slots()))
+        lf = open(log_path, "a", encoding="utf-8")
+        lf.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {' '.join(argv)}\n")
+        lf.flush()
+        proc = subprocess.Popen(argv, cwd=str(REPO), stdout=lf, stderr=subprocess.STDOUT, env=env,
+                                start_new_session=True)
+        return {"job": job, "proc": proc, "lf": lf, "log": log_path, "release": release, "t0": time.time()}
+
+    def _watchdog(self, h: dict) -> bool:
+        """Kill a silent job; returns True if it was killed."""
+        if time.time() - h["log"].stat().st_mtime > self.stall_sec:
+            h["lf"].write(f"\n[pipeline] watchdog: no output for {self.stall_sec / 60:.0f} min, killing\n")
+            h["lf"].flush()
+            try:
+                os.killpg(h["proc"].pid, 9)
+            except ProcessLookupError:
+                pass
+            h["proc"].wait()
+            h["killed"] = True
+            return True
+        return False
+
+    def _finalize(self, h: dict) -> None:
+        job, proc = h["job"], h["proc"]
+        rc = -9 if h.get("killed") else int(proc.returncode)
+        h["lf"].close()
+        ok = rc == 0 and job.done()
+        wall = round(time.time() - h["t0"], 1)
+        self.state["jobs"][job.name] = {"status": "done" if ok else "failed", "rc": rc, "wall_sec": wall}
+        self._save()
+        print(f"[pipeline] {'DONE' if ok else 'FAILED'} {job.name} rc={rc} wall={wall / 60:.1f}min", flush=True)
+        if ok:
+            for d in job.cleanup_dirs:
+                shutil.rmtree(REPO / d, ignore_errors=True)
+            self._backup_async()
+
+    def _poll_finisher(self) -> None:
+        h = self.finisher
+        if h is None:
+            return
+        if h["proc"].poll() is not None or self._watchdog(h):
+            self._finalize(h)
+            self.finisher = None
+
+    def _join_finisher(self, why: str) -> None:
+        if self.finisher is None:
+            return
+        print(f"[pipeline] waiting for {self.finisher['job'].name} to finish CPU verification ({why})", flush=True)
+        while self.finisher is not None:
+            self._poll_finisher()
+            if self.finisher is not None:
+                time.sleep(self.poll_sec)
+
+    def _conflicts_with_finisher(self, job: Job) -> bool:
+        if self.finisher is None:
+            return False
+        outs = set(self.finisher["job"].outputs)
+        if not outs:  # unknown outputs: never let a dependent job overlap
+            return bool(job.requires)
+        return bool(outs & set(job.requires))
+
+    def _run_job(self, job: Job) -> str:
+        """Run `job` until it exits or releases the GPU. Returns 'exited' or 'released'."""
+        h = self._launch(job)
+        while True:
+            time.sleep(self.poll_sec)
+            self._poll_finisher()
+            if h["proc"].poll() is not None or self._watchdog(h):
+                self._finalize(h)
+                return "exited"
+            if h["release"].exists():
+                self._join_finisher("only one background finisher at a time")
+                self.state["jobs"][job.name] = {"status": "finishing", "start": h["t0"]}
+                self._save()
+                print(f"[pipeline] GPU released by {job.name}; it finishes CPU verification in the background",
+                      flush=True)
+                self.finisher = h
+                return "released"
 
     def run(self, retry_failed: bool) -> None:
         stop = threading.Event()
@@ -562,6 +673,7 @@ class Pipeline:
         try:
             for i, job in enumerate(self.jobs):
                 self.cur = i
+                self._poll_finisher()
                 st = self.state["jobs"].get(job.name, {})
                 if job.done():
                     if st.get("status") != "done":
@@ -570,6 +682,8 @@ class Pipeline:
                     continue
                 if st.get("status") == "failed" and not retry_failed:
                     continue
+                if self._conflicts_with_finisher(job):
+                    self._join_finisher(f"{job.name} needs its outputs")
                 missing = [r for r in job.requires if not (REPO / r).exists()]
                 if missing:
                     self.state["jobs"][job.name] = {"status": "blocked", "missing": missing}
@@ -578,19 +692,10 @@ class Pipeline:
                     continue
                 self._ensure_models(i)
                 print(f"[pipeline] START {job.name} (step {job.step}) free={free_gb():.0f}GB", flush=True)
-                t0 = time.time()
-                self.state["jobs"][job.name] = {"status": "running", "start": t0}
+                self.state["jobs"][job.name] = {"status": "running", "start": time.time()}
                 self._save()
-                rc = self._run_job(job)
-                ok = rc == 0 and job.done()
-                wall = round(time.time() - t0, 1)
-                self.state["jobs"][job.name] = {"status": "done" if ok else "failed", "rc": rc, "wall_sec": wall}
-                self._save()
-                print(f"[pipeline] {'DONE' if ok else 'FAILED'} {job.name} rc={rc} wall={wall / 60:.1f}min", flush=True)
-                if ok:
-                    for d in job.cleanup_dirs:
-                        shutil.rmtree(REPO / d, ignore_errors=True)
-                    self._backup_async()
+                self._run_job(job)
+            self._join_finisher("end of queue")
         finally:
             stop.set()
         (REPO / "PIPELINE_FINISHED").write_text(time.strftime("%Y-%m-%d %H:%M:%S\n"))
@@ -599,6 +704,13 @@ class Pipeline:
         self._backup_async()
         if self.backup_thread is not None:
             self.backup_thread.join()
+
+
+def sandbox_slots() -> int:
+    """Machine-wide concurrent test programs: usable CPUs minus 4 (the evaluator + a concurrent GPU job)."""
+    from src.eval_harness.verifiers import effective_cpu_count
+
+    return max(1, effective_cpu_count() - 4)
 
 
 def _enable_fast_downloads() -> None:

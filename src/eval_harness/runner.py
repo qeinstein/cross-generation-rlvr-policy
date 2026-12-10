@@ -17,9 +17,11 @@ from .gpu_profile import best_kv_cache_dtype, get_gpu_profile, is_14b_plus_model
 from .metrics import aggregate_problem_outcomes
 from .model_loader import AdapterSpec, MergedModelContext, export_adapters_as_peft_dir
 from .verifiers import (
+    effective_cpu_count,
     extract_boxed,
     extract_python_code,
     math_answers_match,
+    run_parallel_with_progress,
     verify_code_scripts_parallel,
     verify_stdio_problem,
 )
@@ -108,6 +110,7 @@ def score_code_exec_generations(
     mem_limit_mb: int = 1024,
     max_workers: int | None = None,
     assert_no_think: bool = False,
+    progress_label: str | None = None,
 ) -> dict[str, Any]:
     """Score HumanEval+ / MBPP+ generations in parallel hardened subprocesses."""
     if len(generations) != len(spec.items):
@@ -135,6 +138,7 @@ def score_code_exec_generations(
         timeout_sec=timeout_sec,
         mem_limit_mb=mem_limit_mb,
         max_workers=max_workers,
+        progress_label=progress_label or spec.name,
     )
 
     counts: list[int] = []
@@ -162,9 +166,9 @@ def score_code_stdio_generations(
     mem_limit_mb: int = 1024,
     max_workers: int | None = None,
     assert_no_think: bool = False,
+    progress_label: str | None = None,
 ) -> dict[str, Any]:
     """Score LiveCodeBench stdin/stdout generations in parallel hardened subprocesses."""
-    import concurrent.futures
 
     if len(generations) != len(spec.items):
         raise ValueError(f"Expected {len(spec.items)} problem groups, got {len(generations)}")
@@ -184,14 +188,20 @@ def score_code_stdio_generations(
             f"enable_thinking=False violated: detected {think_violations} '<think>' emissions on {spec.name}"
         )
 
-    workers = max_workers or min(32, max(4, (os.cpu_count() or 8) * 2))
+    workers = max_workers or min(32, max(4, effective_cpu_count()))
+
+    # Identical code for the same problem (same test cases) is verified once; verdict is shared.
+    n_per = spec.n_samples
+    uniq: dict[tuple[int, str], int] = {}
+    order = [uniq.setdefault((i // n_per, code), len(uniq)) for i, (code, _) in enumerate(tasks)]
+    uniq_tasks = [(code, spec.items[pi]["test_cases"]) for (pi, code) in uniq]
 
     def _check(pair):
         code, tcs = pair
         return verify_stdio_problem(code, tcs, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        passed = list(ex.map(_check, tasks))
+    verdicts = run_parallel_with_progress(_check, uniq_tasks, workers=workers, label=progress_label or spec.name)
+    passed = [verdicts[i] for i in order]
 
     n = spec.n_samples
     counts = [int(sum(passed[i * n : (i + 1) * n])) for i in range(len(spec.items))]
@@ -538,6 +548,27 @@ class VLLMEvaluator:
         return by_variant, chunk_gen_sec
 
 
+def save_generations(spec: BenchmarkSpec, gens: Sequence[Sequence[str]], tag: str | None) -> Path | None:
+    """Archive raw generations to $RLVR_GENERATIONS_DIR/<tag>__<suite>.json.gz (no-op if unset)."""
+    import gzip
+    import re
+
+    root = os.environ.get("RLVR_GENERATIONS_DIR")
+    if not root:
+        return None
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{tag or 'run'}__{spec.name}")
+    path = Path(root) / f"{safe}.json.gz"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"suite": spec.name, "n_samples": spec.n_samples, "max_new_tokens": spec.max_new_tokens,
+               "temperature": spec.temperature, "problem_ids": [it["id"] for it in spec.items],
+               "generations": [list(g) for g in gens]}
+    tmp = path.with_suffix(".tmp")
+    with gzip.open(tmp, "wt", encoding="utf-8") as f:
+        json.dump(payload, f)
+    os.replace(tmp, path)
+    return path
+
+
 def _score_raw_suites_cpu(
     specs: Sequence[BenchmarkSpec],
     raw_by_suite: dict[str, tuple[list[list[str]], list[int]]],
@@ -547,23 +578,32 @@ def _score_raw_suites_cpu(
     assert_no_think: bool = False,
     code_timeout_sec: float = 3.0,
     code_mem_limit_mb: int = 1024,
+    tag: str | None = None,
 ) -> dict[str, Any]:
-    """Pure-CPU verification of mega-batched vLLM outputs (runs overlapped with next GPU variant!)."""
+    """Pure-CPU verification of mega-batched vLLM outputs (runs overlapped with next GPU variant!).
+
+    If RLVR_GENERATIONS_DIR is set, every raw generation is archived first (gzip JSON per suite), so any
+    later scoring change can be re-applied without regenerating on the GPU.
+    """
     out: dict[str, Any] = dict(mc_results)
     for spec in specs:
         if spec.kind == "mc":
             continue
         gens, tok_lens = raw_by_suite[spec.name]
+        save_generations(spec, gens, tag)
+        label = f"{tag}|{spec.name}" if tag else spec.name
         t_ver = time.perf_counter()
         if spec.kind == "math":
             res = score_math_generations(spec, gens, assert_no_think=assert_no_think)
         elif spec.kind == "code_exec":
             res = score_code_exec_generations(
-                spec, gens, timeout_sec=code_timeout_sec, mem_limit_mb=code_mem_limit_mb, assert_no_think=assert_no_think
+                spec, gens, timeout_sec=code_timeout_sec, mem_limit_mb=code_mem_limit_mb,
+                assert_no_think=assert_no_think, progress_label=label,
             )
         elif spec.kind == "code_stdio":
             res = score_code_stdio_generations(
-                spec, gens, timeout_sec=code_timeout_sec, mem_limit_mb=code_mem_limit_mb, assert_no_think=assert_no_think
+                spec, gens, timeout_sec=code_timeout_sec, mem_limit_mb=code_mem_limit_mb,
+                assert_no_think=assert_no_think, progress_label=label,
             )
         else:
             raise ValueError(f"Unsupported benchmark kind: {spec.kind}")
@@ -612,8 +652,13 @@ def evaluate_variants_single_vllm_session(
     max_new_tokens_override: int | None = None,
     on_variant_done=None,
     prefer_merged: bool | None = None,
+    release_gpu_when_generated: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Evaluate Base + N adapter variants in ONE persistent vLLM session with simultaneous multi-LoRA batching.
+
+    release_gpu_when_generated: set ONLY on the calling script's last GPU use. Once every chunk is generated,
+    vLLM is shut down and `signal_gpu_released()` tells the pipeline it may start the next GPU job while this
+    process finishes CPU verification.
 
     Combines 5 systems wins:
       1. Zero-restart native vLLM LoRA hot-swap (1 CUDA-graph compile & shared prefix cache).
@@ -752,7 +797,8 @@ def evaluate_variants_single_vllm_session(
                             gs=gen_sec_by_var[vname],
                         ):
                             v_bench = _score_raw_suites_cpu(
-                                specs, raw, mcr, gs, assert_no_think=assert_no_think
+                                specs, raw, mcr, gs, assert_no_think=assert_no_think,
+                                tag=f"{Path(str(base_model)).name}__{prompt_mode}__{vn}",
                             )
                             for sname, sres in v_bench.items():
                                 print(
@@ -768,6 +814,9 @@ def evaluate_variants_single_vllm_session(
 
                         pending_futs.append(verify_pool.submit(_verify_and_cb))
 
+                if release_gpu_when_generated:
+                    evaluator.close()
+                    signal_gpu_released()
                 for fut in pending_futs:
                     fut.result()
         finally:
@@ -808,7 +857,10 @@ def evaluate_variants_single_vllm_session(
                 raw_by_suite, gen_sec = ev.generate_suites_megabatch(
                     [sp for sp in specs if sp.kind != "mc"], seed=v_seed
                 )
-                v_bench = _score_raw_suites_cpu(specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think)
+                v_bench = _score_raw_suites_cpu(
+                    specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think,
+                    tag=f"{Path(str(base_model)).name}__{prompt_mode}__{vname}",
+                )
                 for sname, sres in v_bench.items():
                     print(
                         f"[{vname} | {sname}] avg@k={sres['avg_at_k']:.4f} "
@@ -820,7 +872,40 @@ def evaluate_variants_single_vllm_session(
         results[vname] = v_bench
         if on_variant_done is not None:
             on_variant_done(vname, v_bench)
+    if release_gpu_when_generated:
+        signal_gpu_released()
     return results
+
+
+def signal_gpu_released(*, min_free_frac: float = 0.90, wait_sec: float = 180.0) -> bool:
+    """Tell the pipeline this process no longer needs the GPU (writes $RLVR_GPU_RELEASE_FILE).
+
+    Only signals once the device is actually free (>= min_free_frac of memory, which also covers the vLLM
+    engine subprocess shutting down); otherwise it does nothing and the pipeline simply waits for exit.
+    """
+    path = os.environ.get("RLVR_GPU_RELEASE_FILE")
+    if not path:
+        return False
+    import gc
+
+    import torch
+
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        t0 = time.time()
+        while True:
+            free, total = torch.cuda.mem_get_info()
+            if free / total >= min_free_frac:
+                break
+            if time.time() - t0 > wait_sec:
+                print(f"[gpu-release] not signalling: only {free / total:.0%} of GPU memory free", flush=True)
+                return False
+            time.sleep(2.0)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+    print("[gpu-release] GPU released; CPU verification continues", flush=True)
+    return True
 
 
 def run_evaluation_job(

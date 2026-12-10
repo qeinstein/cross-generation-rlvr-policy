@@ -681,6 +681,7 @@ def main() -> None:
         max_model_len=eval_max_len,
         max_lora_rank=max(64, args.lora_rank),
         max_loras=1,
+        release_gpu_when_generated=True,
     )
 
     payload = {

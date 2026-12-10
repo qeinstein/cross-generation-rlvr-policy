@@ -340,6 +340,7 @@ def main() -> None:
         seed=args.seed,
         max_lora_rank=max_r,
         max_loras=min(8, max(1, len(variants_to_eval) - 1)),
+        release_gpu_when_generated=True,
     )
     if args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets:
         eval_res[f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}"] = eval_res["rank_r1"]
