@@ -1,0 +1,622 @@
+#!/usr/bin/env python3
+"""Unattended single-GPU pipeline for plan.md Step 13 (remainder) -> Step 21.
+
+Keeps the GPU busy end to end:
+  * Jobs run back to back as separate processes (clean CUDA state per job), in plan order.
+  * A background thread prefetches the next jobs' model weights while the current job computes,
+    downloading ONLY the shards a model's safetensors index references (some repos ship two full
+    shard sets; vLLM would otherwise download both).
+  * Disk is managed against the future job queue: HF-cache models no remaining job needs are evicted
+    first, then those needed furthest in the future (never the running or next job's models).
+  * Resumable: a job whose completion marker is already on disk is skipped; per-seed scripts also
+    resume internally. Failures are recorded and the queue moves on (dependents are skipped).
+  * Finished results/adapters are backed up to the private HF artifacts repo in the background, and
+    bulky merged checkpoints of finished online runs are deleted (the LoRA .pt files are kept).
+  * A watchdog kills a job whose log has been silent for --stall-minutes.
+
+Usage on the pod:
+  python3 -u scripts/gpu_pipeline.py                # run everything still missing
+  python3 -u scripts/gpu_pipeline.py --list         # show the queue and done/pending status
+  python3 -u scripts/gpu_pipeline.py --steps 13 14  # restrict to some plan steps
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+REPO = Path(__file__).resolve().parent.parent
+EVALS = "results/evals"
+ADAPTERS = "results/adapters/default_v1"
+CKPT_ONLINE = "artifacts/checkpoints/online"
+STATE_FILE = REPO / "results" / "pipeline_state.json"
+LOG_DIR = REPO / "logs" / "pipeline"
+LOCAL_MODELS = REPO / "models_local"
+ARTIFACT_REPO = "Fluxx08/cross-generation-rlvr-artifacts"
+SEEDS = [42, 123, 456]
+MIN_FREE_GB = 90.0  # headroom for merged checkpoints, vLLM merge dirs, logit caches
+
+# Repos that ship duplicate shard sets: served from an index-only local snapshot (same weights).
+LOCAL_SNAPSHOT_REPOS = {"TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule"}
+
+# ---- Models ---------------------------------------------------------------------------------
+Q25_15, Q25_15_RL = "Qwen/Qwen2.5-1.5B", "hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo"
+Q25_7, Q25_7_RL = "Qwen/Qwen2.5-7B", "hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo"
+Q25_14, Q25_14_RL = "Qwen/Qwen2.5-14B", "hkust-nlp/Qwen-2.5-14B-SimpleRL-Zoo"
+CODER_7, ACECODER = "Qwen/Qwen2.5-Coder-7B-Instruct", "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule"
+Q3_06, Q3_17, Q3_17_INST = "Qwen/Qwen3-0.6B-Base", "Qwen/Qwen3-1.7B-Base", "Qwen/Qwen3-1.7B"
+Q3_4, Q3_8, Q3_14 = "Qwen/Qwen3-4B-Base", "Qwen/Qwen3-8B-Base", "Qwen/Qwen3-14B-Base"
+Q35_9 = "Qwen/Qwen3.5-9B-Base"
+LLAMA_8 = "NousResearch/Meta-Llama-3.1-8B"
+OLMO = "allenai/Olmo-3-1025-7B"
+OLMO_S1, OLMO_S2 = "stage1-step1413814", "stage2-step47684"
+OLMO_RLZ_MATH, OLMO_RLZ_CODE = "allenai/Olmo-3-7B-RL-Zero-Math", "allenai/Olmo-3-7B-RL-Zero-Code"
+OLMO_TEACHER = "results/adapters/olmo3_s1_rl_teacher_s42.pt"
+
+MATH_SUITES = ["math500", "gsm8k", "amc23", "aime_24_26"]
+MATH_SUITES_HARD = MATH_SUITES + ["olympiadbench"]
+CT_SUITES = ["math500", "amc23", "aime_24_26"]
+CODE_SUITES = ["humaneval_plus", "mbpp_plus", "livecodebench"]
+
+Argv = list[str] | Callable[[], list[str]]
+
+
+@dataclass
+class Job:
+    name: str
+    step: int
+    argv: Argv
+    done: Callable[[], bool]
+    models: list[tuple[str, str | None]]
+    requires: list[str] = field(default_factory=list)  # files that must exist before starting
+    cleanup_dirs: list[str] = field(default_factory=list)  # deleted after success (bulky merged ckpts)
+
+
+# ---- Helpers --------------------------------------------------------------------------------
+def model_arg(repo: str) -> str:
+    """CLI value for a model: local index-only snapshot for duplicate-shard repos, else the repo id."""
+    if repo in LOCAL_SNAPSHOT_REPOS:
+        return str(LOCAL_MODELS / repo.replace("/", "--"))
+    return repo
+
+
+def _py(script: str, *args: str) -> list[str]:
+    return [sys.executable, "-u", f"scripts/{script}", *args]
+
+
+def _load_json(rel: str) -> dict | None:
+    try:
+        return json.loads((REPO / rel).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def done_eval_keys(paths: list[str], suites: list[str], key: str = "eval") -> Callable[[], bool]:
+    def _f() -> bool:
+        for p in paths:
+            d = _load_json(p)
+            if d is None or not set(suites) <= set((d.get(key) or {}).keys()):
+                return False
+        return True
+
+    return _f
+
+
+def done_has_key(path: str, *keys: str) -> Callable[[], bool]:
+    def _f() -> bool:
+        d = _load_json(path)
+        return d is not None and all(d.get(k) for k in keys)
+
+    return _f
+
+
+def step5_outputs(prefix: str, scale: str, seeds: list[int]) -> list[str]:
+    return [f"{EVALS}/{prefix}_{scale.lower()}_s{s}.json" for s in seeds]
+
+
+def adapter_path(scale: str, seed: int) -> str:
+    return f"{ADAPTERS}/fork_default_{scale.lower()}_s{seed}.pt"
+
+
+def compile_job(
+    name: str,
+    step: int,
+    *,
+    m1b: str,
+    m1rl: str,
+    m2: str,
+    scale: str,
+    prefix: str,
+    suites: list[str],
+    extra: list[str],
+    m1_rev: str | None = None,
+    m2_rev: str | None = None,
+    m1rl_adapter: str | None = None,
+) -> Job:
+    argv = _py(
+        "run_step5_verify_default.py",
+        "--m1-base", model_arg(m1b), "--m1-rl", model_arg(m1rl), "--m2-base", model_arg(m2),
+        "--scale", scale, "--seeds", *map(str, SEEDS), "--benchmarks", *suites, "--out-prefix", prefix, *extra,
+    )
+    if m1_rev:
+        argv += ["--m1-revision", m1_rev]
+    if m2_rev:
+        argv += ["--m2-revision", m2_rev]
+    if m1rl_adapter:
+        argv += ["--m1-rl-adapter", m1rl_adapter]
+    models = [(m1b, m1_rev), (m1rl, m1_rev if m1rl_adapter else None), (m2, m2_rev)]
+    return Job(
+        name, step, argv, done_eval_keys(step5_outputs(prefix, scale, SEEDS), suites), models,
+        requires=[m1rl_adapter] if m1rl_adapter else [],
+    )
+
+
+def online_job(
+    name: str,
+    step: int,
+    method: str,
+    *,
+    m2: str,
+    scale: str,
+    seed: int,
+    suites: list[str],
+    domain: str = "math",
+    prompt_mode: str = "base",
+    m2_rev: str | None = None,
+    m1b: str | None = None,
+    m1rl: str | None = None,
+    m1_rev: str | None = None,
+    m1rl_adapter: str | None = None,
+    init_adapter: str | None = None,
+    compile_json: str | None = None,
+    big: bool = False,
+    max_model_len: int | None = None,
+) -> Job:
+    """Online baseline with the tuned Step 9 (OPD) / Step 10 (GRPO, Compile->RELEX) protocols."""
+    out = f"{EVALS}/step{step}_{method}_{scale.lower()}_s{seed}.json"
+    tag = f"step{step}"
+    base = [
+        "--method", method, "--m2-base", model_arg(m2), "--scale", scale, "--seed", str(seed),
+        "--domain", domain, "--prompt-mode", prompt_mode, "--lora-rank", "64", "--run-tag", tag,
+        "--suites", *suites, "--output", out, "--ckpt-dir", CKPT_ONLINE,
+    ]
+    if m2_rev:
+        base += ["--m2-revision", m2_rev]
+    if max_model_len:
+        base += ["--max-model-len", str(max_model_len)]
+    if big:
+        base += ["--grad-checkpointing"]
+    if method in ("grpo", "compile_relex"):
+        # Step 10 protocol (Gate C): 80 steps x 4 prompts x G=8, KL 0.01 to pi_ref, RELEX from steps 15/20 -> 80
+        base += [
+            "--steps", "80", "--prompts-per-step", "4", "--group-size", "8", "--max-new-tokens", "768",
+            "--lr", "3e-5", "--kl-coef", "0.01", "--relex-steps", "15", "20", "--relex-target-step", "80",
+            "--train-micro-batch-size", "2" if big else "4", "--curve-steps",
+        ]
+    else:
+        # Step 9 tuned 100%-budget protocol: 20 steps x 16 prompts, lr 1e-4 cosine, KL 0, 512 tokens
+        base += [
+            "--m1-base", model_arg(m1b or ""), "--m1-rl", model_arg(m1rl or ""),
+            "--steps", "20", "--prompts-per-step", "16", "--max-new-tokens", "512", "--lr", "1e-4",
+            "--cosine-lr", "--kl-coef", "0.0", "--train-micro-batch-size", "2" if big else "4",
+            "--offload-teachers", "--curve-steps",
+        ]
+        if m1_rev:
+            base += ["--m1-revision", m1_rev]
+        if m1rl_adapter:
+            base += ["--m1-rl-adapter", m1rl_adapter]
+        if method == "s2d_opd":
+            base += ["--s2d-keep-frac", "0.2"]
+
+    requires: list[str] = []
+    if method == "compile_relex":
+        assert init_adapter and compile_json
+        requires = [init_adapter, compile_json]
+
+        def _argv() -> list[str]:
+            comp = (_load_json(compile_json) or {}).get("compile", {}).get("compute", {})
+            prior = float(comp.get("offline_e2e_sec", 0.0))
+            return _py("run_online_baselines.py", *base, "--init-adapter", f"{init_adapter}:1.0",
+                       "--prior-compile-sec", f"{prior:.2f}")
+
+        argv: Argv = _argv
+    else:
+        argv = _py("run_online_baselines.py", *base)
+    if m1rl_adapter:
+        requires.append(m1rl_adapter)
+
+    models: list[tuple[str, str | None]] = [(m2, m2_rev)]
+    if m1b:
+        models.append((m1b, m1_rev))
+    if m1rl:
+        models.append((m1rl, m1_rev if m1rl_adapter else None))
+    relex = method in ("grpo", "compile_relex")
+    keys = ("final_eval", "relex_eval") if relex else ("final_eval",)
+    ck = f"{CKPT_ONLINE}/{scale}_{method}_{tag}_s{seed}"
+    return Job(name, step, argv, done_has_key(out, *keys), models, requires=requires,
+               cleanup_dirs=[f"{ck}/final", f"{ck}/relex_t80", f"{ck}/warmstart_base"])
+
+
+# ---- The queue ------------------------------------------------------------------------------
+def build_jobs() -> list[Job]:
+    jobs: list[Job] = []
+
+    # Step 13 (remainder): 1.7B Code, Base and Instruct targets
+    for nm, m2, pm, scale, prefix in (
+        ("13d_code_base", Q3_17, "base", "1.7B_code_base", "step13_code_base"),
+        ("13e_code_inst", Q3_17_INST, "instruct", "1.7B_code_inst", "step13_code_inst"),
+    ):
+        jobs.append(compile_job(nm, 13, m1b=CODER_7, m1rl=ACECODER, m2=m2, scale=scale, prefix=prefix,
+                                suites=CODE_SUITES,
+                                extra=["--domain", "code", "--prompt-mode", pm, "--max-model-len", "3072",
+                                       "--micro-batch-size", "8", "--cache-batch-size", "16"]))
+
+    # Step 14: forward same-size 8B and 14B, full + hard math
+    jobs.append(compile_job("14a_8b", 14, m1b=Q25_7, m1rl=Q25_7_RL, m2=Q3_8, scale="8B", prefix="step14_default",
+                            suites=MATH_SUITES_HARD,
+                            extra=["--micro-batch-size", "8", "--cache-batch-size", "16", "--grad-checkpointing"]))
+    jobs.append(compile_job("14b_14b", 14, m1b=Q25_14, m1rl=Q25_14_RL, m2=Q3_14, scale="14B", prefix="step14_default",
+                            suites=MATH_SUITES_HARD,
+                            extra=["--micro-batch-size", "4", "--cache-batch-size", "8", "--grad-checkpointing"]))
+
+    # Step 15: Pillar 1 offline (Rank-1 SFT / DPO) + 100%-budget online baselines, 3 seeds each.
+    p1 = [
+        # scale, m1b, m1rl, m2, domain, prompt_mode, suites, compile json prefix, big, max_model_len
+        ("0.6B", Q25_7, Q25_7_RL, Q3_06, "math", "base", MATH_SUITES, "step5_default", False, None),
+        ("1.7B", Q25_15, Q25_15_RL, Q3_17, "math", "base", MATH_SUITES, "step5_default", False, None),
+        ("1.7B_code_base", CODER_7, ACECODER, Q3_17, "code", "base", CODE_SUITES, "step13_code_base", False, 3072),
+        ("4B", Q25_14, Q25_14_RL, Q3_4, "math", "base", MATH_SUITES, "step5_default", False, None),
+        ("8B", Q25_7, Q25_7_RL, Q3_8, "math", "base", MATH_SUITES_HARD, "step14_default", True, None),
+    ]
+    for scale, m1b, m1rl, m2, dom, pm, suites, cprefix, big, mml in p1:
+        for s in SEEDS:
+            off_out = f"{EVALS}/step15_offline_{scale.lower()}_s{s}.json"
+            off_argv = _py("run_offline_baselines.py", "--m1-rl", model_arg(m1rl), "--m2-base", model_arg(m2),
+                           "--scale", scale, "--seed", str(s), "--domain", dom, "--prompt-mode", pm,
+                           "--suites", *suites, "--output", off_out)
+            if big:
+                off_argv += ["--grad-checkpointing"]
+            if mml:
+                off_argv += ["--max-model-len", str(mml)]
+            jobs.append(Job(f"15_offline_{scale}_s{s}", 15, off_argv, done_has_key(off_out, "variants"),
+                            [(m1rl, None), (m2, None)]))
+            common = dict(m2=m2, scale=scale, seed=s, suites=suites, domain=dom, prompt_mode=pm, big=big,
+                          max_model_len=mml)
+            jobs.append(online_job(f"15_grpo_{scale}_s{s}", 15, "grpo", **common))
+            cj = step5_outputs(cprefix, scale, [s])[0]
+            jobs.append(online_job(f"15_compile_relex_{scale}_s{s}", 15, "compile_relex",
+                                   init_adapter=adapter_path(scale, s), compile_json=cj, **common))
+            for meth in ("direct_opd", "s2d_opd"):
+                jobs.append(online_job(f"15_{meth}_{scale}_s{s}", 15, meth, m1b=m1b, m1rl=m1rl, **common))
+    # 14B Standalone RELEX: required by Step 22 to score the preregistered Qwen2.5-14B -> Qwen3-14B pair
+    for s in SEEDS:
+        jobs.append(online_job(f"15_grpo_14B_s{s}", 15, "grpo", m2=Q3_14, scale="14B", seed=s,
+                               suites=MATH_SUITES_HARD, big=True))
+
+    # Step 16: OLMo-3 7B Stage 1 -> Stage 2 (compile + RELEX + Direct-OPD / S2D-OPD)
+    jobs.append(compile_job("16_olmo_compile", 16, m1b=OLMO, m1rl=OLMO, m2=OLMO, scale="olmo3_7b_s1s2",
+                            prefix="step16_default", suites=MATH_SUITES, m1_rev=OLMO_S1, m2_rev=OLMO_S2,
+                            m1rl_adapter=OLMO_TEACHER,
+                            extra=["--micro-batch-size", "8", "--cache-batch-size", "16", "--grad-checkpointing"]))
+    for s in SEEDS:
+        oc = dict(m2=OLMO, m2_rev=OLMO_S2, scale="olmo3_7b_s1s2", seed=s, suites=MATH_SUITES, big=True)
+        jobs.append(online_job(f"16_grpo_olmo_s{s}", 16, "grpo", **oc))
+        for meth in ("direct_opd", "s2d_opd"):
+            jobs.append(online_job(f"16_{meth}_olmo_s{s}", 16, meth, m1b=OLMO, m1rl=OLMO, m1_rev=OLMO_S1,
+                                   m1rl_adapter=OLMO_TEACHER, **oc))
+
+    # Step 17: same-format multi-domain composition (+ MMLU-500 / ARC-C retention for Step 21)
+    comp_suites = ["math500", "humaneval_plus", "mbpp_plus", "mmlu_500", "arc_challenge"]
+    for scale, m2, mmb, mmr, mcb, mcr in (
+        ("olmo3_7b", OLMO, OLMO, OLMO_RLZ_MATH, OLMO, OLMO_RLZ_CODE),
+        ("qwen3_8b", Q3_8, Q25_7, Q25_7_RL, CODER_7, ACECODER),
+    ):
+        for s in SEEDS:
+            out = f"{EVALS}/step17_composition_{scale}_s{s}.json"
+            argv = _py("run_step17_composition.py", "--m2-base", model_arg(m2), "--m1-math-base", model_arg(mmb),
+                       "--m1-math-rl", model_arg(mmr), "--m1-code-base", model_arg(mcb), "--m1-code-rl",
+                       model_arg(mcr), "--scale", scale, "--seed", str(s), "--grad-checkpointing",
+                       "--suites", *comp_suites, "--output", out)
+            jobs.append(Job(f"17_{scale}_s{s}", 17, argv, done_has_key(out, "variants"),
+                            [(m2, None), (mmb, None), (mmr, None), (mcb, None), (mcr, None)]))
+
+    # Steps 18 / 19: cross-tokenizer (+ cross-architecture) offline compile, RELEX, online CT-OPD
+    ct_pairs = [
+        (18, "llama31_8b", Q25_14, Q25_14_RL, None, LLAMA_8, "math_4shot"),
+        (18, "olmo_to_qwen3_8b", OLMO, OLMO_RLZ_MATH, "main", Q3_8, "base"),
+        (19, "qwen35_9b", Q25_14, Q25_14_RL, None, Q35_9, "base"),
+    ]
+    for step, scale, m1b, m1rl, m1rev, m2, pm in ct_pairs:
+        prefix = f"step{step}_ct_{scale}"
+        argv = _py("run_pillar34_cross_tokenizer_multiseed.py", "--m1-base", m1b, "--m1-rl", m1rl,
+                   "--m2-base", m2, "--scale", scale, "--prompt-mode", pm, "--seeds", *map(str, SEEDS),
+                   "--suites", *CT_SUITES, "--out-prefix", prefix, "--grad-checkpointing")
+        if m1rev:
+            argv += ["--m1-revision", m1rev]
+        jobs.append(Job(f"{step}_ct_compile_{scale}", step, argv,
+                        done_eval_keys([f"{EVALS}/{prefix}_s{s}.json" for s in SEEDS], CT_SUITES),
+                        [(m1b, m1rev), (m1rl, None), (m2, None)]))
+        for s in SEEDS:
+            if m2 != Q3_8:  # Qwen3-8B-Base Standalone RELEX is the Step 15 8B GRPO run (same protocol)
+                jobs.append(online_job(f"{step}_grpo_{scale}_s{s}", step, "grpo", m2=m2, scale=scale, seed=s,
+                                       suites=CT_SUITES, prompt_mode=pm, big=True))
+            out = f"{EVALS}/step{step}_ct_opd_{scale}_s{s}.json"
+            c_argv = _py("run_online_ct_opd.py", "--m1-base", m1b, "--m1-rl", m1rl, "--m2-base", m2,
+                         "--scale", scale, "--prompt-mode", pm, "--seed", str(s), "--suites", *CT_SUITES,
+                         "--output", out)
+            if m1rev:
+                c_argv += ["--m1-revision", m1rev]
+            jobs.append(Job(f"{step}_ct_opd_{scale}_s{s}", step, c_argv, done_has_key(out, "variants"),
+                            [(m1b, m1rev), (m1rl, None), (m2, None)]))
+
+    # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B)
+    for scale, m1b, m1rl, m2 in (("4B", Q25_14, Q25_14_RL, Q3_4), ("8B", Q25_7, Q25_7_RL, Q3_8)):
+        out = f"{EVALS}/step20_sweeps_{scale.lower()}.json"
+        argv = _py("run_step20_mechanism_sweeps.py", "--m1-base", m1b, "--m1-rl", m1rl, "--m2-base", m2,
+                   "--scale", scale, "--run-rank-sweep", "--run-prefix-sweep", "--grad-checkpointing",
+                   "--output", out)
+        jobs.append(Job(f"20_sweeps_{scale}", 20, argv, done_has_key(out, "variants"),
+                        [(m1b, None), (m1rl, None), (m2, None)]))
+
+    # Step 21: non-domain forgetting (composed adapters are covered by Step 17's MMLU/ARC suites)
+    for scale, m2, rev in (("1.7B", Q3_17, None), ("8B", Q3_8, None), ("14B", Q3_14, None),
+                           ("olmo3_7b_s1s2", OLMO, OLMO_S2)):
+        out = f"{EVALS}/step21_forgetting_{scale.lower()}.json"
+        ads = [adapter_path(scale, s) for s in SEEDS]
+        argv = _py("run_step21_forgetting.py", "--base", m2, "--scale", scale,
+                   "--adapters", *[f"{s}={a}" for s, a in zip(SEEDS, ads)], "--output", out)
+        if rev:
+            argv += ["--revision", rev]
+        jobs.append(Job(f"21_forgetting_{scale}", 21, argv, done_has_key(out, "complete"), [(m2, rev)],
+                        requires=ads))
+    return jobs
+
+
+# ---- Disk / cache management ----------------------------------------------------------------
+def free_gb(path: Path = REPO) -> float:
+    return shutil.disk_usage(path).free / 1024**3
+
+
+def _needed_files(repo: str, revision: str | None) -> list[str]:
+    """Config/tokenizer files plus exactly the weight shards the safetensors index references."""
+    from huggingface_hub import HfApi, hf_hub_download
+
+    files = HfApi().list_repo_files(repo, revision=revision)
+    weights: set[str] = set()
+    if "model.safetensors.index.json" in files:
+        idx = hf_hub_download(repo, "model.safetensors.index.json", revision=revision)
+        weights = set(json.loads(Path(idx).read_text())["weight_map"].values()) | {"model.safetensors.index.json"}
+    elif "model.safetensors" in files:
+        weights = {"model.safetensors"}
+    small_ext = (".json", ".txt", ".model", ".py", ".tiktoken", ".jinja")
+    small = {f for f in files if "/" not in f and f.endswith(small_ext) and not f.endswith(".safetensors")}
+    return sorted(weights | small)
+
+
+def fetch_model(repo: str, revision: str | None) -> None:
+    from huggingface_hub import snapshot_download
+
+    allow = _needed_files(repo, revision)
+    if repo in LOCAL_SNAPSHOT_REPOS:
+        snapshot_download(repo, revision=revision, allow_patterns=allow,
+                          local_dir=str(LOCAL_MODELS / repo.replace("/", "--")))
+    else:
+        snapshot_download(repo, revision=revision, allow_patterns=allow)
+
+
+def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float) -> None:
+    """Free HF-cache space: drop models no future job needs, then those needed furthest away."""
+    if free_gb() >= need_gb:
+        return
+    from huggingface_hub import scan_cache_dir
+
+    info = scan_cache_dir()
+    next_use: dict[str, int] = {}
+    for i, ms in enumerate(future_models):
+        for m in ms:
+            next_use.setdefault(m, i)
+    cands = [r for r in info.repos if r.repo_type == "model" and r.repo_id not in protect]
+    cands.sort(key=lambda r: -next_use.get(r.repo_id, 10**9))  # never-needed first, then furthest
+    for r in cands:
+        if free_gb() >= need_gb:
+            break
+        print(f"[pipeline] evicting {r.repo_id} ({r.size_on_disk / 1e9:.1f} GB, next use: "
+              f"{next_use.get(r.repo_id, 'never')})", flush=True)
+        info.delete_revisions(*[rev.commit_hash for rev in r.revisions]).execute()
+
+
+# ---- Runner ---------------------------------------------------------------------------------
+class Pipeline:
+    def __init__(self, jobs: list[Job], stall_minutes: float, backup: bool):
+        self.jobs = jobs
+        self.stall_sec = stall_minutes * 60.0
+        self.backup = backup
+        self.state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {"jobs": {}}
+        self.fetched: set[tuple[str, str | None]] = set()
+        self.evict_lock = threading.Lock()
+        self.model_locks: dict[tuple[str, str | None], threading.Lock] = {}
+        self.locks_guard = threading.Lock()
+        self.backup_lock = threading.Lock()
+        self.backup_thread: threading.Thread | None = None
+        self.cur = 0
+
+    def _model_lock(self, key: tuple[str, str | None]) -> threading.Lock:
+        with self.locks_guard:
+            return self.model_locks.setdefault(key, threading.Lock())
+
+    def _save(self) -> None:
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = STATE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.state, indent=2))
+        tmp.replace(STATE_FILE)
+
+    def _future_models(self, start: int) -> list[list[str]]:
+        return [[m for m, _ in j.models] for j in self.jobs[start:]]
+
+    def _ensure_models(self, idx: int) -> None:
+        job = self.jobs[idx]
+        protect = {m for m, _ in job.models}
+        if idx + 1 < len(self.jobs):
+            protect |= {m for m, _ in self.jobs[idx + 1].models}
+        protect |= {m for m, _ in self.jobs[self.cur].models}
+        for repo, rev in job.models:
+            if (repo, rev) in self.fetched:
+                continue
+            # Per-model lock: the main thread only ever waits for a model its own job needs
+            with self._model_lock((repo, rev)):
+                if (repo, rev) in self.fetched:
+                    continue
+                with self.evict_lock:
+                    evict_for(self._future_models(self.cur), protect, MIN_FREE_GB + 35.0)
+                t0 = time.time()
+                try:
+                    fetch_model(repo, rev)
+                    self.fetched.add((repo, rev))
+                    print(f"[pipeline] cached {repo}@{rev or 'main'} in {time.time() - t0:.0f}s", flush=True)
+                except Exception as e:  # the job itself will retry the download if needed
+                    print(f"[pipeline] prefetch {repo} failed: {e}", flush=True)
+
+    def _prefetch_loop(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            for k in range(self.cur + 1, min(len(self.jobs), self.cur + 3)):
+                if stop.is_set():
+                    return
+                if not self.jobs[k].done():
+                    self._ensure_models(k)
+            stop.wait(30.0)
+
+    def _backup_async(self) -> None:
+        if not self.backup or not os.environ.get("HF_TOKEN"):
+            return
+
+        def _up() -> None:
+            if not self.backup_lock.acquire(blocking=False):
+                return  # a backup is already uploading; the next finished job triggers another
+            try:
+                from huggingface_hub import HfApi
+
+                HfApi().upload_folder(
+                    repo_id=ARTIFACT_REPO, folder_path=str(REPO / "results"), path_in_repo="pod_results",
+                    allow_patterns=["evals/*.json", "compute_ledger.jsonl", "pipeline_state.json", "adapters/**/*.pt",
+                                    "adapters/*.pt"],
+                    ignore_patterns=["**/cache_*"], commit_message="pod pipeline backup",
+                )
+            except Exception as e:
+                print(f"[pipeline] backup failed (will retry after next job): {e}", flush=True)
+            finally:
+                self.backup_lock.release()
+
+        self.backup_thread = threading.Thread(target=_up, daemon=True)
+        self.backup_thread.start()
+
+    def _run_job(self, job: Job) -> int:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        log_path = LOG_DIR / f"{job.name}.log"
+        argv = job.argv() if callable(job.argv) else job.argv
+        env = dict(os.environ)
+        env.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
+        env.setdefault("TOKENIZERS_PARALLELISM", "false")
+        env["PYTHONPATH"] = str(REPO)
+        with open(log_path, "a", encoding="utf-8") as lf:
+            lf.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {' '.join(argv)}\n")
+            lf.flush()
+            proc = subprocess.Popen(argv, cwd=str(REPO), stdout=lf, stderr=subprocess.STDOUT, env=env,
+                                    start_new_session=True)
+            while proc.poll() is None:
+                time.sleep(15)
+                if time.time() - log_path.stat().st_mtime > self.stall_sec:
+                    lf.write(f"\n[pipeline] watchdog: no output for {self.stall_sec / 60:.0f} min, killing\n")
+                    lf.flush()
+                    os.killpg(proc.pid, 9)
+                    proc.wait()
+                    return -9
+        return int(proc.returncode)
+
+    def run(self, retry_failed: bool) -> None:
+        stop = threading.Event()
+        threading.Thread(target=self._prefetch_loop, args=(stop,), daemon=True).start()
+        try:
+            for i, job in enumerate(self.jobs):
+                self.cur = i
+                st = self.state["jobs"].get(job.name, {})
+                if job.done():
+                    if st.get("status") != "done":
+                        self.state["jobs"][job.name] = {**st, "status": "done"}
+                        self._save()
+                    continue
+                if st.get("status") == "failed" and not retry_failed:
+                    continue
+                missing = [r for r in job.requires if not (REPO / r).exists()]
+                if missing:
+                    self.state["jobs"][job.name] = {"status": "blocked", "missing": missing}
+                    self._save()
+                    print(f"[pipeline] SKIP {job.name}: missing {missing}", flush=True)
+                    continue
+                self._ensure_models(i)
+                print(f"[pipeline] START {job.name} (step {job.step}) free={free_gb():.0f}GB", flush=True)
+                t0 = time.time()
+                self.state["jobs"][job.name] = {"status": "running", "start": t0}
+                self._save()
+                rc = self._run_job(job)
+                ok = rc == 0 and job.done()
+                wall = round(time.time() - t0, 1)
+                self.state["jobs"][job.name] = {"status": "done" if ok else "failed", "rc": rc, "wall_sec": wall}
+                self._save()
+                print(f"[pipeline] {'DONE' if ok else 'FAILED'} {job.name} rc={rc} wall={wall / 60:.1f}min", flush=True)
+                if ok:
+                    for d in job.cleanup_dirs:
+                        shutil.rmtree(REPO / d, ignore_errors=True)
+                    self._backup_async()
+        finally:
+            stop.set()
+        (REPO / "PIPELINE_FINISHED").write_text(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+        if self.backup_thread is not None:
+            self.backup_thread.join()
+        self._backup_async()
+        if self.backup_thread is not None:
+            self.backup_thread.join()
+
+
+def _enable_fast_downloads() -> None:
+    import importlib.util
+
+    if importlib.util.find_spec("hf_transfer") is not None:
+        os.environ.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "1")  # only when installed, else hub raises
+    os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
+
+
+def main() -> None:
+    _enable_fast_downloads()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--steps", type=int, nargs="*", default=None)
+    ap.add_argument("--only", nargs="*", default=None, help="Run only jobs whose name starts with one of these")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--retry-failed", action="store_true")
+    ap.add_argument("--stall-minutes", type=float, default=60.0)
+    ap.add_argument("--no-backup", action="store_true")
+    args = ap.parse_args()
+
+    jobs = build_jobs()
+    if args.steps:
+        jobs = [j for j in jobs if j.step in set(args.steps)]
+    if args.only:
+        jobs = [j for j in jobs if any(j.name.startswith(p) for p in args.only)]
+    if args.list:
+        for j in jobs:
+            print(f"{'done   ' if j.done() else 'pending'} step {j.step:>2}  {j.name}")
+        print(f"{sum(not j.done() for j in jobs)} pending / {len(jobs)} jobs")
+        return
+    Pipeline(jobs, args.stall_minutes, backup=not args.no_backup).run(args.retry_failed)
+
+
+if __name__ == "__main__":
+    main()
