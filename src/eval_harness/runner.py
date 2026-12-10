@@ -13,6 +13,7 @@ import numpy as np
 
 from .accounting import ComputeTracker
 from .benchmarks import BenchmarkSpec, load_benchmark
+from .gpu_profile import best_kv_cache_dtype, get_gpu_profile, is_14b_plus_model, recommend_vllm_limits
 from .metrics import aggregate_problem_outcomes
 from .model_loader import AdapterSpec, MergedModelContext, export_adapters_as_peft_dir
 from .verifiers import (
@@ -221,10 +222,11 @@ class VLLMEvaluator:
     ):
         from vllm import LLM
 
+        eff_kv = best_kv_cache_dtype(model_path, kv_cache_dtype)
         kwargs: dict[str, Any] = {
             "model": model_path,
             "dtype": "bfloat16",
-            "kv_cache_dtype": kv_cache_dtype,
+            "kv_cache_dtype": eff_kv,
             "tensor_parallel_size": tensor_parallel_size,
             "gpu_memory_utilization": gpu_memory_utilization,
             "max_num_seqs": max_num_seqs,
@@ -558,12 +560,20 @@ def _score_raw_suites_cpu(
     return out
 
 
-def recommend_max_model_len(suites: Sequence[str], max_new_tokens_override: int | None = None) -> int:
-    """Choose a tight max_model_len so vLLM allocates maximum KV-cache concurrency on 80GB GPUs."""
+def recommend_max_model_len(
+    suites: Sequence[str],
+    max_new_tokens_override: int | None = None,
+    *,
+    model_id: str = "",
+) -> int:
+    """Choose a tight yet prompt-safe max_model_len (6144 on 80GB/<=9B; 5632 on 40GB 14B)."""
     heavy = {"aime_24_26", "olympiadbench"}
     if max_new_tokens_override is not None:
         return int(max_new_tokens_override) + 1536
     if any(s in heavy for s in suites):
+        prof = get_gpu_profile()
+        if model_id and prof.is_40gb_or_less and is_14b_plus_model(model_id):
+            return 5632
         return 6144
     return 2048
 
@@ -605,14 +615,10 @@ def evaluate_variants_single_vllm_session(
     import shutil
     import tempfile
 
-    eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override)
-    is_14b = any(tok in base_model.lower() for tok in ("14b", "32b", "70b"))
-    eff_max_seqs = (
-        max_num_seqs
-        if max_num_seqs is not None
-        else (32 if (is_14b and eff_max_len >= 4096) else (64 if is_14b else 1024))
-    )
-    eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else (4096 if is_14b else 32768)
+    eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override, model_id=base_model)
+    rec_seqs, rec_batched = recommend_vllm_limits(base_model, eff_max_len)
+    eff_max_seqs = max_num_seqs if max_num_seqs is not None else rec_seqs
+    eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else rec_batched
     has_adapters = any(len(v[1]) > 0 for v in variants)
 
     use_merged = bool(prefer_merged)
@@ -848,10 +854,8 @@ def run_evaluation_job(
     if not pending:
         return report
 
-    eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override)
-    is_14b = any(tok in model.lower() for tok in ("14b", "32b", "70b"))
-    eff_max_seqs = 32 if (is_14b and eff_max_len >= 4096) else (64 if is_14b else 1024)
-    eff_max_batched = 4096 if is_14b else 32768
+    eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override, model_id=model)
+    eff_max_seqs, eff_max_batched = recommend_vllm_limits(model, eff_max_len)
     ctx = MergedModelContext(model, adapters)
     with ctx as resolved_path:
         if ctx.merge_sec > 0:

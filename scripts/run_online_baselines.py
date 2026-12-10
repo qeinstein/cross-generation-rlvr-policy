@@ -48,6 +48,7 @@ from src.compiler.rank_adapter import (
 )
 from src.eval_harness.accounting import ComputeTracker
 from src.eval_harness.benchmarks import format_math_prompt, format_mbpp_prompt
+from src.eval_harness.gpu_profile import can_colocate_vllm_rollouts, get_gpu_profile
 from src.eval_harness.model_loader import AdapterSpec, merge_rank_adapters_into_model
 from src.eval_harness.runner import (
     atomic_write_json,
@@ -68,6 +69,7 @@ from src.online.losses import (
     compute_s2d_opd_loss,
 )
 from src.online.relex import extrapolate_relex_lora_into_base_sd, extrapolate_relex_state_dicts
+from src.online.vllm_rollout import BatchStopStringsCriteria, ColocatedVLLMRolloutEngine
 
 BASE_MATH_STOPS = ["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"]
 BASE_CODE_STOPS = ["\n```", "```", "\n\nTask:", "\nTask:"]
@@ -256,6 +258,8 @@ def sample_rollouts_hf(
     pad_id = tok.pad_token_id
     gbs = max(1, int(gen_batch_size))
 
+    from transformers import StoppingCriteriaList
+
     for st in range(0, len(flat_p), gbs):
         chunk_p = flat_p[st : st + gbs]
         enc = tok(chunk_p, return_tensors="pt", padding=True, truncation=True, max_length=max_prompt_length).to(device)
@@ -269,6 +273,14 @@ def sample_rollouts_hf(
             pad_token_id=tok.pad_token_id,
             eos_token_id=tok.eos_token_id,
         )
+        if active_stops:
+            gen_kwargs["stopping_criteria"] = StoppingCriteriaList(
+                [
+                    BatchStopStringsCriteria(
+                        tok, active_stops, prompt_len=in_len, eos_token_id=eos_id, check_every=16
+                    )
+                ]
+            )
         try:
             out = model.generate(**enc, logits_to_keep=1, **gen_kwargs)
         except TypeError:
@@ -452,6 +464,8 @@ def main() -> None:
     parser.add_argument("--lora-rank", type=int, default=0, help="0 = full-parameter; >0 = LoRA (e.g. 64)")
     parser.add_argument("--offload-teachers", action="store_true", help="Offload teachers/ref to CPU between steps")
     parser.add_argument("--grad-checkpointing", action="store_true")
+    parser.add_argument("--vllm-rollouts", dest="vllm_rollouts", action="store_true", default=None)
+    parser.add_argument("--no-vllm-rollouts", dest="vllm_rollouts", action="store_false")
     parser.add_argument("--relex-steps", nargs="*", type=int, default=[15, 20], help="Checkpoints for CPU RELEX")
     parser.add_argument("--relex-target-step", type=int, default=80)
     parser.add_argument("--curve-steps", nargs="*", type=int, default=[], help="Matched GPU-minute checkpoints to save")
@@ -500,7 +514,7 @@ def main() -> None:
         shared_vocab = min(shared_vocab, len(tok_m1))
 
     student = load_text_causal_lm(
-        args.m2_base, revision=args.m2_revision, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa"
+        args.m2_base, revision=args.m2_revision, device="cuda", dtype=torch.bfloat16, attn_implementation="auto"
     )
     if args.init_adapter:
         merge_rank_adapters_into_model(student, [AdapterSpec.parse(args.init_adapter)])
@@ -539,11 +553,12 @@ def main() -> None:
             student.enable_input_require_grads()
 
     # On <=48GB GPUs (L4 / A100-40GB) with offloaded 7B-14B teachers, offload student+opt during teacher scoring
-    gpu_total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3) if torch.cuda.is_available() else 80.0
+    gpu_prof = get_gpu_profile()
+    gpu_total_gb = gpu_prof.gpu_total_gb if gpu_prof.has_cuda else 80.0
     need_student_offload = bool(
         args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 50.0
     )
-    score_bs = 4 if (args.offload_teachers or gpu_total_gb < 50.0) else 16
+    score_bs = 16 if (gpu_prof.is_80gb_class and not args.offload_teachers) else (8 if gpu_prof.is_80gb_class else 4)
     if need_student_offload:
         opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
     else:
@@ -566,21 +581,31 @@ def main() -> None:
 
     m1_base_mdl, m1_rl_mdl = None, None
     m1_base_offload, m1_rl_offload = None, None
+    stream_teachers_from_disk = False
     if args.method in ("direct_opd", "s2d_opd"):
-        m1_base_mdl = load_text_causal_lm(
-            args.m1_base, revision=args.m1_revision, device=ref_device, dtype=torch.bfloat16, attn_implementation="sdpa"
-        )
-        m1_base_mdl.eval()
-        m1_rl_rev = args.m1_revision if args.m1_rl_adapter is not None else None
-        m1_rl_mdl = load_text_causal_lm(
-            args.m1_rl, revision=m1_rl_rev, device=ref_device, dtype=torch.bfloat16, attn_implementation="sdpa"
-        )
-        if args.m1_rl_adapter is not None:
-            merge_rank_adapters_into_model(m1_rl_mdl, [AdapterSpec(path=str(args.m1_rl_adapter), scale=1.0)])
-        m1_rl_mdl.eval()
-        if args.offload_teachers:
-            m1_base_offload = PinnedReadOnlyOffload(m1_base_mdl, device="cuda")
-            m1_rl_offload = PinnedReadOnlyOffload(m1_rl_mdl, device="cuda")
+        is_14b_tea = any(x in args.m1_base.lower() for x in ("14b", "32b", "70b"))
+        can_pin_teachers = (not args.offload_teachers) or (gpu_prof.host_ram_gb >= (95.0 if is_14b_tea else 55.0))
+        if can_pin_teachers:
+            m1_base_mdl = load_text_causal_lm(
+                args.m1_base, revision=args.m1_revision, device=ref_device, dtype=torch.bfloat16, attn_implementation="auto"
+            )
+            m1_base_mdl.eval()
+            m1_rl_rev = args.m1_revision if args.m1_rl_adapter is not None else None
+            m1_rl_mdl = load_text_causal_lm(
+                args.m1_rl, revision=m1_rl_rev, device=ref_device, dtype=torch.bfloat16, attn_implementation="auto"
+            )
+            if args.m1_rl_adapter is not None:
+                merge_rank_adapters_into_model(m1_rl_mdl, [AdapterSpec(path=str(args.m1_rl_adapter), scale=1.0)])
+            m1_rl_mdl.eval()
+            if args.offload_teachers:
+                m1_base_offload = PinnedReadOnlyOffload(m1_base_mdl, device="cuda")
+                m1_rl_offload = PinnedReadOnlyOffload(m1_rl_mdl, device="cuda")
+        else:
+            stream_teachers_from_disk = True
+            print(
+                f"[{args.method}] Low host RAM ({gpu_prof.host_ram_gb:.0f}GB) for 14B teachers; streaming sequentially from disk.",
+                flush=True,
+            )
 
     if args.domain == "code":
         if args.method in ("grpo", "compile_relex"):
@@ -605,14 +630,52 @@ def main() -> None:
     t_train_start = time.perf_counter()
 
     m2_low = args.m2_base.lower()
-    if any(x in m2_low for x in ("14b", "32b", "70b", "olmo", "qwen3.5", "qwen3_5")) or args.prompt_mode == "math_4shot":
+    if gpu_prof.is_80gb_class:
+        if any(x in m2_low for x in ("14b", "32b", "70b", "qwen3.5", "qwen3_5")):
+            gen_bs = 16
+        else:
+            gen_bs = 32
+    elif any(x in m2_low for x in ("14b", "32b", "70b", "olmo", "qwen3.5", "qwen3_5")) or args.prompt_mode == "math_4shot":
         gen_bs = 8
     elif any(x in m2_low for x in ("7b", "8b", "9b")):
         gen_bs = 16
     else:
         gen_bs = 32
 
-    with tracker.stage("online_train"):
+    # Persistent colocated vLLM LoRA rollout engine on >=70GB GPUs (10-30x faster online rollouts!)
+    vllm_rollout_engine: ColocatedVLLMRolloutEngine | None = None
+    teachers_in_vram = bool(args.method in ("direct_opd", "s2d_opd") and not args.offload_teachers)
+    auto_vllm_ok, auto_vllm_util = can_colocate_vllm_rollouts(
+        args.m2_base, args.lora_rank, has_teachers_in_vram=teachers_in_vram, profile=gpu_prof
+    )
+    want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts and args.lora_rank > 0)
+    if want_vllm_rollouts:
+        rollout_base = str(lora_eval_base_dir) if lora_eval_base_dir is not None else args.m2_base
+        rollout_rev = None if lora_eval_base_dir is not None else args.m2_revision
+        try:
+            vllm_rollout_engine = ColocatedVLLMRolloutEngine(
+                rollout_base,
+                revision=rollout_rev,
+                max_lora_rank=args.lora_rank,
+                max_prompt_len=max_prompt_len,
+                max_new_tokens=args.max_new_tokens,
+                gpu_memory_utilization=auto_vllm_util if auto_vllm_util > 0 else 0.30,
+                seed=args.seed,
+            )
+            print(
+                f"[{args.method}] Colocated vLLM LoRA rollout engine ACTIVE (util={auto_vllm_util or 0.30:.2f})",
+                flush=True,
+            )
+        except Exception as e:
+            print(f"[{args.method}] Colocated vLLM rollout fallback to HF generate ({e})", flush=True)
+            vllm_rollout_engine = None
+
+    import contextlib
+
+    with contextlib.ExitStack() as rollout_stack:
+        if vllm_rollout_engine is not None:
+            rollout_stack.enter_context(vllm_rollout_engine)
+        rollout_stack.enter_context(tracker.stage("online_train"))
         for step in range(1, args.steps + 1):
             batch_pairs = [pool[(pool_idx + j) % len(pool)] for j in range(args.prompts_per_step)]
             pool_idx += args.prompts_per_step
@@ -620,25 +683,36 @@ def main() -> None:
             golds = [g for _, g in batch_pairs]
 
             G = args.group_size if args.method in ("grpo", "compile_relex") else 2
-            if args.grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
-                student.gradient_checkpointing_disable()
-            # Temporarily merge LoRA into base.weight for pure-Linear decode speed (zero ULP drift on exit!)
-            with TemporarilyMergedLoRA(lora_ads):
-                rollouts = sample_rollouts_hf(
-                    student,
-                    tok,
+            if vllm_rollout_engine is not None and lora_ads is not None:
+                rollouts = vllm_rollout_engine.generate_rollouts(
                     prompts,
+                    lora_ads,
                     group_size=G,
                     max_new_tokens=args.max_new_tokens,
-                    max_prompt_length=max_prompt_len,
                     temperature=args.temperature,
                     stop_strings=active_stops,
-                    gen_batch_size=gen_bs,
+                    step_seed=args.seed + step * 1009,
                 )
-            if args.grad_checkpointing and hasattr(student, "gradient_checkpointing_enable"):
-                student.gradient_checkpointing_enable()
-                if hasattr(student, "enable_input_require_grads"):
-                    student.enable_input_require_grads()
+            else:
+                if args.grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+                    student.gradient_checkpointing_disable()
+                # Temporarily merge LoRA into base.weight for pure-Linear decode speed (zero ULP drift on exit!)
+                with TemporarilyMergedLoRA(lora_ads):
+                    rollouts = sample_rollouts_hf(
+                        student,
+                        tok,
+                        prompts,
+                        group_size=G,
+                        max_new_tokens=args.max_new_tokens,
+                        max_prompt_length=max_prompt_len,
+                        temperature=args.temperature,
+                        stop_strings=active_stops,
+                        gen_batch_size=gen_bs,
+                    )
+                if args.grad_checkpointing and hasattr(student, "gradient_checkpointing_enable"):
+                    student.gradient_checkpointing_enable()
+                    if hasattr(student, "enable_input_require_grads"):
+                        student.enable_input_require_grads()
 
             if args.method in ("grpo", "compile_relex"):
                 rew_list = []
@@ -767,33 +841,64 @@ def main() -> None:
                     _move_optimizer_state(opt, "cpu")
                     torch.cuda.empty_cache()
 
-                if m1_base_offload is not None:
-                    with m1_base_offload:
+                if stream_teachers_from_disk:
+                    _tb = load_text_causal_lm(
+                        args.m1_base, revision=args.m1_revision, device="cuda", dtype=torch.bfloat16, attn_implementation="auto"
+                    )
+                    lp_m1b_list, _ = score_topk_logprobs_batched(
+                        _tb, rollouts, shared_vocab=shared_vocab, top_k=32,
+                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                        batch_size=score_bs,
+                    )
+                    del _tb
+                    gc.collect()
+                    torch.cuda.empty_cache()
+
+                    _tr = load_text_causal_lm(
+                        args.m1_rl,
+                        revision=args.m1_revision if args.m1_rl_adapter is not None else None,
+                        device="cuda",
+                        dtype=torch.bfloat16,
+                        attn_implementation="auto",
+                    )
+                    if args.m1_rl_adapter is not None:
+                        merge_rank_adapters_into_model(_tr, [AdapterSpec(path=str(args.m1_rl_adapter), scale=1.0)])
+                    lp_m1r_list, _ = score_topk_logprobs_batched(
+                        _tr, rollouts, shared_vocab=shared_vocab, top_k=32,
+                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                        batch_size=score_bs,
+                    )
+                    del _tr
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                else:
+                    if m1_base_offload is not None:
+                        with m1_base_offload:
+                            lp_m1b_list, _ = score_topk_logprobs_batched(
+                                m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                                pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                                batch_size=score_bs,
+                            )
+                    else:
                         lp_m1b_list, _ = score_topk_logprobs_batched(
                             m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
                             pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
                             batch_size=score_bs,
                         )
-                else:
-                    lp_m1b_list, _ = score_topk_logprobs_batched(
-                        m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
-                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
-                        batch_size=score_bs,
-                    )
 
-                if m1_rl_offload is not None:
-                    with m1_rl_offload:
+                    if m1_rl_offload is not None:
+                        with m1_rl_offload:
+                            lp_m1r_list, _ = score_topk_logprobs_batched(
+                                m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                                pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
+                                batch_size=score_bs,
+                            )
+                    else:
                         lp_m1r_list, _ = score_topk_logprobs_batched(
                             m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
                             pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
                             batch_size=score_bs,
                         )
-                else:
-                    lp_m1r_list, _ = score_topk_logprobs_batched(
-                        m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
-                        pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id, top_idx_list=tidx_list,
-                        batch_size=score_bs,
-                    )
 
                 if need_student_offload:
                     student.to("cuda")

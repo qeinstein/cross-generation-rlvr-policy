@@ -655,6 +655,7 @@ def cache_cross_tokenizer_teacher_on_forks(
     teacher_tokenizer,
     *,
     key: str,
+    revision: str | None = None,
     fork_frac: float = 0.20,
     fork_ent_key: str = "ent_m2",
     only_missing: bool = False,
@@ -738,7 +739,7 @@ def cache_cross_tokenizer_teacher_on_forks(
                 s["shared_mask"] = comb
         return
 
-    mdl = load_text_causal_lm(teacher_model_id, device=device)
+    mdl = load_text_causal_lm(teacher_model_id, revision=revision, device=device, attn_implementation="auto")
     mdl.eval()
 
     raw_pad = getattr(teacher_tokenizer, "pad_token_id", None)

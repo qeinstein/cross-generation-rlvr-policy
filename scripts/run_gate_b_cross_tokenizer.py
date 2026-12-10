@@ -53,13 +53,14 @@ from src.compiler.offline_compiler import (
 )
 from src.compiler.rank_adapter import attach_rank_adapters, load_rank_adapters, save_rank_adapters
 from src.eval_harness.accounting import ComputeTracker
+from src.eval_harness.gpu_profile import recommend_compile_limits
 from src.eval_harness.model_loader import (
     AdapterSpec,
     MergedModelContext,
     export_adapters_as_peft_dir,
     should_prefer_merged_vllm,
 )
-from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
+from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session, recommend_max_model_len
 
 
 def _generate_r2_prefixes(
@@ -103,7 +104,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Gate B: Cross-Tokenizer Fork Audit & Offline Compiler")
     parser.add_argument("--m1-base", required=True)
     parser.add_argument("--m1-rl", required=True)
+    parser.add_argument("--m1-revision", default=None)
     parser.add_argument("--m2-base", required=True)
+    parser.add_argument("--prompt-mode", default="base", choices=["base", "math_4shot"])
     parser.add_argument("--scale", required=True, help="Label e.g. 8B_llama31 or 9B_qwen35")
     parser.add_argument("--n-calib", type=int, default=256)
     parser.add_argument("--n-calib-r2", type=int, default=256)
@@ -166,17 +169,34 @@ def main() -> None:
         }
 
     tok_stu = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
-    tok_tea = AutoTokenizer.from_pretrained(args.m1_base, trust_remote_code=True)
+    tok_tea_kw = {"trust_remote_code": True}
+    if args.m1_revision is not None:
+        tok_tea_kw["revision"] = args.m1_revision
+    tok_tea = AutoTokenizer.from_pretrained(args.m1_base, **tok_tea_kw)
     if tok_stu.pad_token_id is None:
         tok_stu.pad_token_id = tok_stu.eos_token_id
     stu_vocab = len(tok_stu)
+
+    lim = recommend_compile_limits(
+        args.m1_base,
+        args.m2_base,
+        requested_micro_bs=args.micro_batch_size,
+        requested_cache_bs=args.cache_batch_size,
+        requested_grad_ckpt=args.grad_checkpointing,
+    )
+    eff_cache_bs_m2 = int(lim["cache_bs_m2"])
+    eff_cache_bs_m1 = int(lim["cache_bs_m1"])
+    eff_micro_bs = int(lim["micro_bs"])
+    eff_grad_ckpt = bool(lim["grad_ckpt"])
 
     _prompt_pool: list[str] | None = None
 
     def _get_prompt_pool() -> list[str]:
         nonlocal _prompt_pool
         if _prompt_pool is None:
-            _prompt_pool = load_unlabeled_math_calibration_prompts(args.n_calib + args.n_calib_r2, seed=args.seed)
+            _prompt_pool = load_unlabeled_math_calibration_prompts(
+                args.n_calib + args.n_calib_r2, seed=args.seed, prompt_mode=args.prompt_mode, tokenizer=tok_stu
+            )
         return _prompt_pool
 
     # Round-1 buffer: generate or load student prefixes + cache M2_base top-K & teachers on forks
@@ -216,7 +236,7 @@ def main() -> None:
                     shared_vocab=stu_vocab,
                     top_k=args.top_k,
                     pad_token_id=tok_stu.pad_token_id,
-                    batch_size=args.cache_batch_size,
+                    batch_size=eff_cache_bs_m2,
                 )
                 del m2
                 gc.collect()
@@ -238,9 +258,10 @@ def main() -> None:
                 tok_stu,
                 tok_tea,
                 key="lp_m1_base",
+                revision=args.m1_revision,
                 fork_frac=args.fork_frac,
                 use_bpm=args.use_bpm,
-                batch_size=args.cache_batch_size,
+                batch_size=eff_cache_bs_m1,
             )
             cache_cross_tokenizer_teacher_on_forks(
                 args.m1_rl,
@@ -250,7 +271,7 @@ def main() -> None:
                 key="lp_m1_rl",
                 fork_frac=args.fork_frac,
                 use_bpm=args.use_bpm,
-                batch_size=args.cache_batch_size,
+                batch_size=eff_cache_bs_m1,
             )
 
         cs = tracker.summary()
@@ -317,10 +338,10 @@ def main() -> None:
             shared_vocab=stu_vocab,
             pad_token_id=tok_stu.pad_token_id,
             epochs=args.epochs,
-            micro_batch_size=args.micro_batch_size,
+            micro_batch_size=eff_micro_bs,
             lr=args.lr,
             eta_min=1e-5,
-            grad_checkpointing=args.grad_checkpointing,
+            grad_checkpointing=eff_grad_ckpt,
             seed=args.seed,
             save_path=ad_path if not run_r2 else None,
             tracker=v_tracker,
@@ -412,11 +433,12 @@ def main() -> None:
                         tok_stu,
                         tok_tea,
                         key="lp_m1_base",
+                        revision=args.m1_revision,
                         fork_frac=args.fork_frac,
                         fork_ent_key="ent_pi1",
                         only_missing=True,
                         use_bpm=args.use_bpm,
-                        batch_size=args.cache_batch_size,
+                        batch_size=eff_cache_bs_m1,
                     )
                     cache_cross_tokenizer_teacher_on_forks(
                         args.m1_rl,
@@ -428,7 +450,7 @@ def main() -> None:
                         fork_ent_key="ent_pi1",
                         only_missing=True,
                         use_bpm=args.use_bpm,
-                        batch_size=args.cache_batch_size,
+                        batch_size=eff_cache_bs_m1,
                     )
                 torch.save({"seqs": seqs_r2}, r2_cache_file)
 
@@ -500,11 +522,18 @@ def main() -> None:
                 report["variants"][vname]["eval"] = v_bench
             atomic_write_json(out_file, report)
 
+        eval_max_len = (
+            max(3072, recommend_max_model_len(args.suites))
+            if args.prompt_mode == "math_4shot"
+            else recommend_max_model_len(args.suites)
+        )
         evaluate_variants_single_vllm_session(
             base_model=args.m2_base,
             variants=pending_variants,
             suites=args.suites,
+            prompt_mode=args.prompt_mode,
             seed=args.seed,
+            max_model_len=eval_max_len,
             max_lora_rank=max(32, args.rank),
             gpu_memory_utilization=args.gpu_mem_util,
             on_variant_done=_save_ct,

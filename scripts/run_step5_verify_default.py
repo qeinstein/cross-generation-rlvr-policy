@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.compiler.default_recipe import DEFAULT_CONFIG, compile_fork_default
+from src.compiler.default_recipe import DEFAULT_CONFIG, compile_fork_default_multiseed
 from src.eval_harness.model_loader import AdapterSpec
 from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
 
@@ -44,7 +44,7 @@ def main() -> None:
     parser.add_argument("--reuse-r1-cache-dir", default="", help="Optional dir containing cache_{scale}_s{seed}.pt")
     parser.add_argument("--out-dir", default="results/evals")
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
-    parser.add_argument("--gpu-mem-util", type=float, default=0.88)
+    parser.add_argument("--gpu-mem-util", type=float, default=0.92)
     args = parser.parse_args()
 
     adapter_dir = Path(args.adapter_dir)
@@ -55,7 +55,8 @@ def main() -> None:
     reports: dict[int, dict] = {}
     adapter_paths: dict[int, Path] = {}
 
-    # Stage 1: Compile ForkCompile-Default for every missing seed
+    # Stage 1: Compile ForkCompile-Default for every missing seed (batched across seeds -> 3x fewer model loads!)
+    pending_compile_specs: list[dict] = []
     for seed in args.seeds:
         out_path = out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{seed}.json"
         if out_path.exists():
@@ -89,29 +90,37 @@ def main() -> None:
                     reuse_r1 = cand
             cache_r1 = reuse_r1 or (adapter_dir / f"cache_r1_{args.scale}_s{seed}.pt")
             cache_r2 = adapter_dir / f"cache_r2_{args.scale}_s{seed}.pt"
-
-            comp = compile_fork_default(
-                m1_base=args.m1_base,
-                m1_rl=args.m1_rl,
-                m2_base=args.m2_base,
-                save_path=ad_path,
-                scale=args.scale,
-                seed=seed,
-                config=DEFAULT_CONFIG,
-                domain=args.domain,
-                m1_revision=args.m1_revision,
-                m2_revision=args.m2_revision,
-                m1_rl_adapter_path=args.m1_rl_adapter,
-                prompt_mode=args.prompt_mode,
-                cache_r1_path=cache_r1,
-                cache_r2_path=cache_r2,
-                micro_batch_size=args.micro_batch_size,
-                cache_batch_size=args.cache_batch_size,
-                grad_checkpointing=args.grad_checkpointing,
-                ledger_path=args.ledger,
+            pending_compile_specs.append(
+                {
+                    "seed": seed,
+                    "save_path": ad_path,
+                    "cache_r1_path": cache_r1,
+                    "cache_r2_path": cache_r2,
+                }
             )
-            rep["compile"] = comp
-            atomic_write_json(out_path, rep)
+
+    if pending_compile_specs:
+        compiled_map = compile_fork_default_multiseed(
+            m1_base=args.m1_base,
+            m1_rl=args.m1_rl,
+            m2_base=args.m2_base,
+            seed_specs=pending_compile_specs,
+            scale=args.scale,
+            config=DEFAULT_CONFIG,
+            domain=args.domain,
+            m1_revision=args.m1_revision,
+            m2_revision=args.m2_revision,
+            m1_rl_adapter_path=args.m1_rl_adapter,
+            prompt_mode=args.prompt_mode,
+            micro_batch_size=args.micro_batch_size,
+            cache_batch_size=args.cache_batch_size,
+            grad_checkpointing=args.grad_checkpointing,
+            ledger_path=args.ledger,
+        )
+        for seed, comp in compiled_map.items():
+            out_path = out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{seed}.json"
+            reports[seed]["compile"] = comp
+            atomic_write_json(out_path, reports[seed])
             print(
                 f"[Step5 {args.scale} s{seed}] rounds={comp['rounds_executed']} "
                 f"(med_d_rl={comp['shift_diagnostics']['median_abs_delta_rl_forks']:.4f}, "

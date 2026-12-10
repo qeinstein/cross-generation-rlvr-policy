@@ -47,8 +47,10 @@ from src.compiler.offline_compiler import (
 from src.compiler.rank_adapter import TemporarilyMergedLoRA, attach_rank_adapters, save_rank_adapters
 from src.eval_harness.accounting import ComputeTracker
 from src.eval_harness.benchmarks import format_math_prompt
+from src.eval_harness.gpu_profile import can_colocate_vllm_rollouts, get_gpu_profile
 from src.eval_harness.model_loader import AdapterSpec
-from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
+from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session, recommend_max_model_len
+from src.online.vllm_rollout import BatchStopStringsCriteria, ColocatedVLLMRolloutEngine
 
 
 def _cleanup_gpu() -> None:
@@ -92,18 +94,16 @@ def _dedup_topk_teacher_ids(cand_stu: torch.Tensor, stu_to_tea: torch.Tensor) ->
 
 
 @torch.inference_mode()
-def _score_teacher_shared_support_batch(
-    model_id: str,
+def _score_loaded_teacher_shared_support(
+    mdl: torch.nn.Module,
     aligned_items: list[dict[str, Any]],
     *,
-    revision: str | None,
     pad_token_id: int,
     batch_size: int,
     logit_chunk_tokens: int,
     device: str,
 ) -> list[torch.Tensor]:
-    """Load ONE teacher in bf16, score S_t via unique-vocab lm_head slicing (~50x faster), then free VRAM."""
-    mdl = load_text_causal_lm(model_id, revision=revision, device=device, dtype=torch.bfloat16)
+    """Score S_t via unique-vocab lm_head slicing (~50x faster) using an ALREADY-LOADED teacher."""
     mdl.eval()
     backbone, lm_head = resolve_text_backbone_and_lm_head(mdl)
     v_sz = int(lm_head.weight.shape[0])
@@ -188,9 +188,34 @@ def _score_teacher_shared_support_batch(
             out_lps[orig_i] = buf
             off += cnt
 
-    del mdl
-    _cleanup_gpu()
     return [x for x in out_lps if x is not None]
+
+
+@torch.inference_mode()
+def _score_teacher_shared_support_batch(
+    model_id: str,
+    aligned_items: list[dict[str, Any]],
+    *,
+    revision: str | None,
+    pad_token_id: int,
+    batch_size: int,
+    logit_chunk_tokens: int,
+    device: str,
+) -> list[torch.Tensor]:
+    """Disk-streaming fallback when host RAM is too small to pin frozen teachers."""
+    mdl = load_text_causal_lm(model_id, revision=revision, device=device, dtype=torch.bfloat16)
+    try:
+        return _score_loaded_teacher_shared_support(
+            mdl,
+            aligned_items,
+            pad_token_id=pad_token_id,
+            batch_size=batch_size,
+            logit_chunk_tokens=logit_chunk_tokens,
+            device=device,
+        )
+    finally:
+        del mdl
+        _cleanup_gpu()
 
 
 def main() -> None:
@@ -219,7 +244,13 @@ def main() -> None:
     args = parser.parse_args()
 
     os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
-    from scripts.run_online_baselines import BASE_MATH_STOPS, _truncate_at_stop_strings, load_math_train_pool
+    from scripts.run_online_baselines import (
+        BASE_MATH_STOPS,
+        PinnedReadOnlyOffload,
+        _truncate_at_stop_strings,
+        load_math_train_pool,
+    )
+    from transformers import StoppingCriteriaList
 
     ad_dir = Path(args.adapter_dir)
     ad_dir.mkdir(parents=True, exist_ok=True)
@@ -273,76 +304,144 @@ def main() -> None:
     trainable = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
     opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
 
+    gpu_prof = get_gpu_profile()
     is_14b_tea = any(x in args.m1_base.lower() for x in ("14b", "32b", "70b"))
-    tea_bs = 4 if is_14b_tea else 8
-    tea_chunk = 256
-    gen_chunk = 8
-    micro_bs = 2
+    tea_bs = (12 if is_14b_tea else 16) if gpu_prof.is_80gb_class else (4 if is_14b_tea else 8)
+    tea_chunk = 512 if gpu_prof.is_80gb_class else 256
+    gen_chunk = 16 if gpu_prof.is_80gb_class else 8
+    micro_bs = 4 if gpu_prof.is_80gb_class else 2
     max_prompt_len = 1280 if args.prompt_mode == "math_4shot" else 768
+
+    # Eliminate 106-min repeated 14B disk reloads: keep teachers in GPU VRAM (80GB + <=8B tea)
+    # or pinned host RAM (~1s PCIe transfer vs 160s disk load = 150x faster!).
+    teacher_mode = "disk"
+    m1_base_mdl, m1_rl_mdl = None, None
+    m1_base_offload, m1_rl_offload = None, None
+    if gpu_prof.is_80gb_class and not is_14b_tea:
+        teacher_mode = "gpu"
+        m1_base_mdl = load_text_causal_lm(args.m1_base, revision=args.m1_revision, device=args.device, dtype=torch.bfloat16)
+        m1_rl_mdl = load_text_causal_lm(args.m1_rl, revision=None, device=args.device, dtype=torch.bfloat16)
+        m1_base_mdl.eval()
+        m1_rl_mdl.eval()
+    elif gpu_prof.host_ram_gb >= (95.0 if is_14b_tea else 55.0):
+        teacher_mode = "ram_offload"
+        m1_base_mdl = load_text_causal_lm(args.m1_base, revision=args.m1_revision, device="cpu", dtype=torch.bfloat16)
+        m1_rl_mdl = load_text_causal_lm(args.m1_rl, revision=None, device="cpu", dtype=torch.bfloat16)
+        m1_base_mdl.eval()
+        m1_rl_mdl.eval()
+        m1_base_offload = PinnedReadOnlyOffload(m1_base_mdl, device=args.device)
+        m1_rl_offload = PinnedReadOnlyOffload(m1_rl_mdl, device=args.device)
+    print(f"[Online CT-OPD] Teacher mode: {teacher_mode} (GPU={gpu_prof.gpu_total_gb:.0f}GB, RAM={gpu_prof.host_ram_gb:.0f}GB)", flush=True)
+
+    # Optional colocated vLLM rollout engine on 80GB GPUs when teachers are offloaded to RAM
+    vllm_rollout_engine: ColocatedVLLMRolloutEngine | None = None
+    auto_vllm_ok, auto_vllm_util = can_colocate_vllm_rollouts(
+        args.m2_base, args.lora_rank, has_teachers_in_vram=(teacher_mode == "gpu"), profile=gpu_prof
+    )
+    if auto_vllm_ok:
+        try:
+            vllm_rollout_engine = ColocatedVLLMRolloutEngine(
+                args.m2_base,
+                max_lora_rank=args.lora_rank,
+                max_prompt_len=max_prompt_len,
+                max_new_tokens=args.max_new_tokens,
+                gpu_memory_utilization=auto_vllm_util,
+                seed=args.seed,
+            )
+            print(f"[Online CT-OPD] Colocated vLLM LoRA rollout engine ACTIVE (util={auto_vllm_util:.2f})", flush=True)
+        except Exception as e:
+            print(f"[Online CT-OPD] Colocated vLLM fallback to HF generate ({e})", flush=True)
+            vllm_rollout_engine = None
+
+    need_student_offload = not (gpu_prof.is_80gb_class and (teacher_mode == "gpu" or (not is_14b_tea and vllm_rollout_engine is None)))
 
     step_logs: list[dict[str, Any]] = []
     pool_idx = 0
     t_train_start = time.time()
 
-    with tracker.stage("online_train"):
+    import contextlib
+
+    with contextlib.ExitStack() as rollout_stack:
+        if vllm_rollout_engine is not None:
+            rollout_stack.enter_context(vllm_rollout_engine)
+        rollout_stack.enter_context(tracker.stage("online_train"))
         for step in range(1, args.steps + 1):
             ts = time.time()
             batch_p = [train_prompts[(pool_idx + i) % len(train_prompts)] for i in range(args.prompts_per_step)]
             pool_idx += args.prompts_per_step
             flat_p = [p for p in batch_p for _ in range(args.group_size)]
 
-            # 1. On-policy student rollouts (merged weights, grad_ckpt disabled, logits_to_keep=1 -> 8MB prefill)
-            student.eval()
-            if hasattr(student, "gradient_checkpointing_disable"):
-                student.gradient_checkpointing_disable()
-            _set_use_cache_all(student, True)
-            tok_stu.padding_side = "left"
-            seqs: list[dict[str, Any]] = []
-            with TemporarilyMergedLoRA(adapters), torch.inference_mode():
-                for gst in range(0, len(flat_p), gen_chunk):
-                    enc = tok_stu(
-                        flat_p[gst : gst + gen_chunk],
-                        return_tensors="pt",
-                        padding=True,
-                        truncation=True,
-                        max_length=max_prompt_len,
-                    ).to(args.device)
-                    in_len = int(enc["input_ids"].shape[1])
-                    gen_kw: dict[str, Any] = {
-                        "max_new_tokens": args.max_new_tokens,
-                        "do_sample": True,
-                        "temperature": 0.8,
-                        "top_p": 0.95,
-                        "use_cache": True,
-                        "pad_token_id": pad_stu,
-                        "eos_token_id": eos_stu,
-                        "logits_to_keep": 1,
-                    }
-                    try:
-                        out = student.generate(**enc, **gen_kw)
-                    except TypeError:
-                        gen_kw.pop("logits_to_keep", None)
-                        out = student.generate(**enc, **gen_kw)
-                    for ri in range(out.shape[0]):
-                        p_ids = enc["input_ids"][ri][enc["attention_mask"][ri].bool()].tolist()
-                        raw_g = out[ri, in_len:].tolist()
-                        if eos_stu in raw_g:
-                            raw_g = raw_g[: raw_g.index(eos_stu) + 1]
-                        while len(raw_g) > 1 and raw_g[-1] == pad_stu and pad_stu != eos_stu:
-                            raw_g.pop()
-                        raw_t = torch.tensor(raw_g if raw_g else [eos_stu], dtype=torch.long)
-                        g_len, _ = _truncate_at_stop_strings(tok_stu, raw_t, BASE_MATH_STOPS)
-                        g_ids = raw_t[:g_len].tolist() or [eos_stu]
-                        seqs.append(
-                            {
-                                "ids": torch.tensor(p_ids + g_ids, dtype=torch.long),
-                                "p_len": len(p_ids),
-                                "g_len": len(g_ids),
-                            }
-                        )
-                    del enc, out
-            tok_stu.padding_side = "right"
-            _set_use_cache_all(student, False)
+            # 1. On-policy student rollouts (colocated vLLM on 80GB or early-stop HF generate)
+            if vllm_rollout_engine is not None:
+                seqs = vllm_rollout_engine.generate_rollouts(
+                    batch_p,
+                    adapters,
+                    group_size=args.group_size,
+                    max_new_tokens=args.max_new_tokens,
+                    temperature=0.8,
+                    top_p=0.95,
+                    stop_strings=BASE_MATH_STOPS,
+                    step_seed=args.seed + step * 1009,
+                )
+            else:
+                student.eval()
+                if hasattr(student, "gradient_checkpointing_disable"):
+                    student.gradient_checkpointing_disable()
+                _set_use_cache_all(student, True)
+                tok_stu.padding_side = "left"
+                seqs = []
+                with TemporarilyMergedLoRA(adapters), torch.inference_mode():
+                    for gst in range(0, len(flat_p), gen_chunk):
+                        enc = tok_stu(
+                            flat_p[gst : gst + gen_chunk],
+                            return_tensors="pt",
+                            padding=True,
+                            truncation=True,
+                            max_length=max_prompt_len,
+                        ).to(args.device)
+                        in_len = int(enc["input_ids"].shape[1])
+                        gen_kw: dict[str, Any] = {
+                            "max_new_tokens": args.max_new_tokens,
+                            "do_sample": True,
+                            "temperature": 0.8,
+                            "top_p": 0.95,
+                            "use_cache": True,
+                            "pad_token_id": pad_stu,
+                            "eos_token_id": eos_stu,
+                            "logits_to_keep": 1,
+                            "stopping_criteria": StoppingCriteriaList(
+                                [
+                                    BatchStopStringsCriteria(
+                                        tok_stu, BASE_MATH_STOPS, prompt_len=in_len, eos_token_id=eos_stu, check_every=16
+                                    )
+                                ]
+                            ),
+                        }
+                        try:
+                            out = student.generate(**enc, **gen_kw)
+                        except TypeError:
+                            gen_kw.pop("logits_to_keep", None)
+                            out = student.generate(**enc, **gen_kw)
+                        for ri in range(out.shape[0]):
+                            p_ids = enc["input_ids"][ri][enc["attention_mask"][ri].bool()].tolist()
+                            raw_g = out[ri, in_len:].tolist()
+                            if eos_stu in raw_g:
+                                raw_g = raw_g[: raw_g.index(eos_stu) + 1]
+                            while len(raw_g) > 1 and raw_g[-1] == pad_stu and pad_stu != eos_stu:
+                                raw_g.pop()
+                            raw_t = torch.tensor(raw_g if raw_g else [eos_stu], dtype=torch.long)
+                            g_len, _ = _truncate_at_stop_strings(tok_stu, raw_t, BASE_MATH_STOPS)
+                            g_ids = raw_t[:g_len].tolist() or [eos_stu]
+                            seqs.append(
+                                {
+                                    "ids": torch.tensor(p_ids + g_ids, dtype=torch.long),
+                                    "p_len": len(p_ids),
+                                    "g_len": len(g_ids),
+                                }
+                            )
+                        del enc, out
+                tok_stu.padding_side = "right"
+                _set_use_cache_all(student, False)
 
             # 2. Extract student top-K candidate IDs + frozen ref log-probs on S_t (scale=0.0)
             backbone, lm_head = resolve_text_backbone_and_lm_head(student)
@@ -410,28 +509,46 @@ def main() -> None:
                             }
                         )
 
-            # 3. Offload BOTH student AND AdamW optimizer states to CPU before 14B teacher scoring!
-            _move_optimizer_state(opt, "cpu")
-            student.to("cpu")
-            _cleanup_gpu()
-            lp_m1_base = _score_teacher_shared_support_batch(
-                args.m1_base,
-                aligned_items,
-                revision=args.m1_revision,
-                pad_token_id=pad_tea,
-                batch_size=tea_bs,
-                logit_chunk_tokens=tea_chunk,
-                device=args.device,
-            )
-            lp_m1_rl = _score_teacher_shared_support_batch(
-                args.m1_rl,
-                aligned_items,
-                revision=None,
-                pad_token_id=pad_tea,
-                batch_size=tea_bs,
-                logit_chunk_tokens=tea_chunk,
-                device=args.device,
-            )
+            # 3. Teacher scoring (GPU-resident, Pinned RAM offload ~1s, or disk fallback)
+            if need_student_offload:
+                _move_optimizer_state(opt, "cpu")
+                student.to("cpu")
+                _cleanup_gpu()
+            if teacher_mode == "gpu":
+                lp_m1_base = _score_loaded_teacher_shared_support(
+                    m1_base_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
+                )
+                lp_m1_rl = _score_loaded_teacher_shared_support(
+                    m1_rl_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
+                )
+            elif teacher_mode == "ram_offload":
+                with m1_base_offload:
+                    lp_m1_base = _score_loaded_teacher_shared_support(
+                        m1_base_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
+                    )
+                with m1_rl_offload:
+                    lp_m1_rl = _score_loaded_teacher_shared_support(
+                        m1_rl_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
+                    )
+            else:
+                lp_m1_base = _score_teacher_shared_support_batch(
+                    args.m1_base,
+                    aligned_items,
+                    revision=args.m1_revision,
+                    pad_token_id=pad_tea,
+                    batch_size=tea_bs,
+                    logit_chunk_tokens=tea_chunk,
+                    device=args.device,
+                )
+                lp_m1_rl = _score_teacher_shared_support_batch(
+                    args.m1_rl,
+                    aligned_items,
+                    revision=None,
+                    pad_token_id=pad_tea,
+                    batch_size=tea_bs,
+                    logit_chunk_tokens=tea_chunk,
+                    device=args.device,
+                )
 
             # Build exact Proposition-2 target distributions on S_t
             target_probs_list: list[torch.Tensor] = []
@@ -444,9 +561,10 @@ def main() -> None:
                 target_probs_list.append(p_tgt)
                 total_valid_toks += int(it["valid_tok"].sum().item())
 
-            # 4. Bring student & AdamW back to GPU and run length-sorted micro-batched CT-OPD update
-            student.to(args.device)
-            _move_optimizer_state(opt, args.device)
+            # 4. Bring student & AdamW back to GPU (if offloaded) and run length-sorted micro-batched CT-OPD update
+            if need_student_offload:
+                student.to(args.device)
+                _move_optimizer_state(opt, args.device)
             for ad in adapters.values():
                 ad.scale = 1.0
             _set_use_cache_all(student, False)
@@ -532,17 +650,20 @@ def main() -> None:
 
     ad_pt = ad_dir / f"online_ct_opd_{args.scale.lower()}_s{args.seed}.pt"
     save_rank_adapters(adapters, ad_pt)
-    del student, adapters, opt
+    del student, adapters, opt, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
     _cleanup_gpu()
 
-    # 5. Evaluate final Online CT-OPD adapter via vLLM (math_4shot-safe max_model_len=3072)
+    # 5. Evaluate final Online CT-OPD adapter via vLLM (math_4shot & AIME-safe max_model_len)
+    eval_max_len = (
+        max(3072, recommend_max_model_len(args.suites)) if args.prompt_mode == "math_4shot" else recommend_max_model_len(args.suites)
+    )
     eval_res = evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
         variants=[("online_ct_opd", [AdapterSpec(path=str(ad_pt), scale=1.0)])],
         suites=args.suites,
         prompt_mode=args.prompt_mode,
         seed=args.seed,
-        max_model_len=3072 if args.prompt_mode == "math_4shot" else 2048,
+        max_model_len=eval_max_len,
         max_lora_rank=max(64, args.lora_rank),
         max_loras=1,
     )

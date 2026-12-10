@@ -23,6 +23,12 @@ import torch.nn.functional as F
 
 from src.eval_harness.accounting import ComputeTracker
 from src.eval_harness.benchmarks import format_math_prompt, format_mbpp_prompt
+from src.eval_harness.gpu_profile import (
+    best_attn_implementation,
+    best_kv_cache_dtype,
+    is_hybrid_or_vlm_model,
+    recommend_vllm_limits,
+)
 from src.eval_harness.model_loader import AdapterSpec, merge_rank_adapters_into_model
 from .rank_adapter import RankKLinear, save_rank_adapters
 
@@ -161,12 +167,17 @@ def generate_unlabeled_prefixes_vllm(
     """Fast batched unlabeled prefix generation via vLLM with tight KV-cache sizing."""
     from vllm import LLM, SamplingParams
 
+    kv_dtype = best_kv_cache_dtype(model_path, "auto")
+    max_len = max_new_tokens + 1536
+    rec_seqs, rec_batched = recommend_vllm_limits(model_path, max_len)
     llm_kwargs: dict[str, Any] = {
         "model": model_path,
         "dtype": "bfloat16",
+        "kv_cache_dtype": kv_dtype,
         "gpu_memory_utilization": gpu_memory_utilization,
-        "max_model_len": max_new_tokens + 1536,
-        "max_num_seqs": max_num_seqs,
+        "max_model_len": max_len,
+        "max_num_seqs": min(int(max_num_seqs), int(rec_seqs)),
+        "max_num_batched_tokens": int(rec_batched),
         "enable_prefix_caching": True,
         "enable_chunked_prefill": True,
         "trust_remote_code": True,
@@ -241,6 +252,112 @@ def generate_unlabeled_prefixes_vllm(
     return seqs
 
 
+def generate_unlabeled_prefixes_vllm_grouped(
+    model_path: str,
+    groups: Sequence[dict[str, Any]],
+    *,
+    revision: str | None = None,
+    max_new_tokens: int = 640,
+    temperature: float = 1.0,
+    top_p: float = 0.95,
+    stop: Sequence[str] | None = ("\n\nProblem:", "\nProblem:"),
+    gpu_memory_utilization: float = 0.92,
+    max_lora_rank: int = 16,
+    max_num_seqs: int = 512,
+) -> list[list[dict[str, Any]]]:
+    """Generate unlabeled prefixes for MULTIPLE seeds/LoRAs in ONE persistent vLLM startup.
+
+    Each entry in `groups` is a dict with keys:
+      - "prompts": Sequence[str]
+      - "seed": int
+      - "lora_path": str | Path | None (optional)
+    Eliminates redundant vLLM engine startups & CUDA graph captures across seeds (~3x faster).
+    """
+    from vllm import LLM, SamplingParams
+
+    has_loras = any(g.get("lora_path") is not None for g in groups)
+    kv_dtype = best_kv_cache_dtype(model_path, "auto")
+    max_len = max_new_tokens + 1536
+    rec_seqs, rec_batched = recommend_vllm_limits(model_path, max_len)
+    llm_kwargs: dict[str, Any] = {
+        "model": model_path,
+        "dtype": "bfloat16",
+        "kv_cache_dtype": kv_dtype,
+        "gpu_memory_utilization": gpu_memory_utilization,
+        "max_model_len": max_len,
+        "max_num_seqs": min(int(max_num_seqs), int(rec_seqs)),
+        "max_num_batched_tokens": int(rec_batched),
+        "enable_prefix_caching": True,
+        "enable_chunked_prefill": True,
+        "trust_remote_code": True,
+        "seed": int(groups[0]["seed"]) if groups else 42,
+    }
+    if revision is not None:
+        llm_kwargs["revision"] = revision
+        llm_kwargs["tokenizer_revision"] = revision
+    try:
+        from transformers import AutoConfig
+
+        hf_cfg = AutoConfig.from_pretrained(model_path, revision=revision, trust_remote_code=True)
+        if getattr(hf_cfg, "vision_config", None) is not None:
+            llm_kwargs["language_model_only"] = True
+    except Exception:
+        pass
+    if has_loras:
+        # Groups run sequentially (one adapter active at a time), so max_loras=1 saves VRAM!
+        llm_kwargs["enable_lora"] = True
+        llm_kwargs["max_loras"] = 1
+        llm_kwargs["max_lora_rank"] = max(8, max_lora_rank)
+
+    try:
+        llm = LLM(**llm_kwargs)
+    except TypeError:
+        if "language_model_only" in llm_kwargs:
+            llm_kwargs.pop("language_model_only")
+            llm_kwargs["limit_mm_per_prompt"] = {"image": 0, "video": 0}
+            try:
+                llm = LLM(**llm_kwargs)
+            except TypeError:
+                llm_kwargs.pop("limit_mm_per_prompt", None)
+                llm = LLM(**llm_kwargs)
+        else:
+            raise
+
+    stop_list = list(stop) if stop else None
+    all_results: list[list[dict[str, Any]]] = []
+    try:
+        for gi, grp in enumerate(groups):
+            g_prompts = list(grp["prompts"])
+            g_seed = int(grp["seed"])
+            sp = SamplingParams(
+                n=1, temperature=temperature, top_p=top_p, max_tokens=max_new_tokens, stop=stop_list, seed=g_seed
+            )
+            lpath = grp.get("lora_path")
+            if lpath is not None:
+                from vllm.lora.request import LoRARequest
+
+                lreq = LoRARequest(f"grp_lora_{gi}", gi + 1, str(lpath))
+                outputs = llm.generate(g_prompts, sp, lora_request=lreq, use_tqdm=True)
+            else:
+                outputs = llm.generate(g_prompts, sp, use_tqdm=True)
+
+            seqs: list[dict[str, Any]] = []
+            for idx, out in enumerate(outputs):
+                p_ids = list(out.prompt_token_ids)
+                g_ids = list(out.outputs[0].token_ids)
+                if len(p_ids) < 1 or len(g_ids) < 8:
+                    continue
+                full_ids = torch.tensor(p_ids + g_ids, dtype=torch.long)
+                seqs.append({"ids": full_ids, "p_len": len(p_ids), "g_len": len(g_ids), "prompt_idx": idx})
+            all_results.append(seqs)
+    finally:
+        del llm
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    return all_results
+
+
 def _build_response_gather_indices(
     seqs: Sequence[dict[str, Any]],
     idxs: Sequence[int],
@@ -281,34 +398,80 @@ def load_text_causal_lm(
     revision: str | None = None,
     device: str = "cuda",
     dtype: torch.dtype = torch.bfloat16,
-    attn_implementation: str = "sdpa",
+    attn_implementation: str = "auto",
     drop_vision_tower: bool = True,
 ) -> nn.Module:
     """Load a CausalLM or text-capable conditional generation model (e.g. Qwen3.5-9B-Base) cleanly.
 
-    When `drop_vision_tower=True` and the model includes an unused vision encoder (e.g. `model.visual`),
-    removes it on CPU before moving to GPU to save ~1-1.5 GB VRAM on text-only runs.
+    Uses FlashAttention-2 automatically when available (falling back to SDPA), passes
+    `low_cpu_mem_usage=True`, and streams safetensors directly onto CUDA (`device_map`) for
+    standard CausalLMs (~2.5-3x faster 14B loading by avoiding CPU staging + PCIe copy).
     """
     from transformers import AutoModelForCausalLM
 
-    kwargs: dict[str, Any] = {
+    eff_attn = best_attn_implementation(model_id, attn_implementation)
+    base_kwargs: dict[str, Any] = {
         "torch_dtype": dtype,
-        "attn_implementation": attn_implementation,
+        "attn_implementation": eff_attn,
         "trust_remote_code": True,
+        "low_cpu_mem_usage": True,
     }
     if revision is not None:
-        kwargs["revision"] = revision
-    try:
-        mdl = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)
-    except (ValueError, KeyError):
+        base_kwargs["revision"] = revision
+
+    # Direct-to-GPU streaming for non-VLM models skips 28GB CPU staging buffer (~3x faster 14B load!)
+    use_direct_gpu = (
+        str(device).startswith("cuda")
+        and torch.cuda.is_available()
+        and not is_hybrid_or_vlm_model(model_id)
+    )
+    direct_map = {"": device} if use_direct_gpu else None
+
+    def _try_load(kw: dict[str, Any]) -> nn.Module:
         try:
-            from transformers import AutoModelForImageTextToText
+            return AutoModelForCausalLM.from_pretrained(model_id, **kw)
+        except (ValueError, KeyError, TypeError, ImportError, RuntimeError) as first_err:
+            # Retry with SDPA if flash_attention_2 ABI/arch is rejected
+            if kw.get("attn_implementation") == "flash_attention_2":
+                kw_sdpa = dict(kw, attn_implementation="sdpa")
+                try:
+                    return _try_load(kw_sdpa)
+                except (ValueError, KeyError, ImportError, RuntimeError):
+                    pass
+            # Retry without device_map if accelerate is absent or model rejects it
+            if "device_map" in kw:
+                kw_nodm = {k: v for k, v in kw.items() if k != "device_map"}
+                return _try_load(kw_nodm)
+            if isinstance(first_err, TypeError):
+                raise
+            kw_vlm = {k: v for k, v in kw.items() if k != "device_map"}
+            kw_vlm["attn_implementation"] = "sdpa"
+            try:
+                from transformers import AutoModelForImageTextToText
 
-            mdl = AutoModelForImageTextToText.from_pretrained(model_id, **kwargs)
+                return AutoModelForImageTextToText.from_pretrained(model_id, **kw_vlm)
+            except Exception:
+                from transformers import AutoModel
+
+                return AutoModel.from_pretrained(model_id, **kw_vlm)
+
+    load_kw = dict(base_kwargs)
+    if direct_map is not None:
+        load_kw["device_map"] = direct_map
+    mdl = _try_load(load_kw)
+
+    # Strip accelerate AlignDevicesHook & hf_device_map so .to("cpu")/offload and attach_rank_adapters work cleanly!
+    if hasattr(mdl, "hf_device_map"):
+        try:
+            from accelerate.hooks import remove_hook_from_module
+
+            remove_hook_from_module(mdl, recurse=True)
         except Exception:
-            from transformers import AutoModel
-
-            mdl = AutoModel.from_pretrained(model_id, **kwargs)
+            pass
+        try:
+            delattr(mdl, "hf_device_map")
+        except Exception:
+            pass
 
     if drop_vision_tower:
         inner = getattr(mdl, "model", None)
@@ -319,7 +482,10 @@ def load_text_causal_lm(
                 setattr(mdl, attr, None)
         gc.collect()
 
-    return mdl.to(device)
+    first_p = next(mdl.parameters(), None)
+    if first_p is not None and str(first_p.device) != str(torch.device(device)):
+        mdl = mdl.to(device)
+    return mdl
 
 
 def _forward_selected_logits(

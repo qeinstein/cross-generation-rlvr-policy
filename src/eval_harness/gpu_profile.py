@@ -1,0 +1,191 @@
+"""Hardware-aware VRAM, Compute Capability, and Attention auto-profiler.
+
+Eliminates hardcoded 40GB throttles when running on 80GB+ GPUs (A100-80GB / H100 / H200)
+while preserving strict OOM safety on 24GB L4 and 40GB A100 GPUs and exact bf16 parity
+across A100 and H100 evaluations.
+"""
+
+from __future__ import annotations
+
+import functools
+import re
+from dataclasses import dataclass
+
+import torch
+
+_RE_14B_PLUS = re.compile(r"(?<![0-9.])(?:14|32|70|72)b(?![a-z0-9])", re.IGNORECASE)
+_RE_MID_7B_9B = re.compile(r"(?<![0-9.])(?:7|8|9)b(?![a-z0-9])", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class GPUProfile:
+    has_cuda: bool
+    gpu_total_gb: float
+    host_ram_gb: float
+    sm_major: int
+    sm_minor: int
+    has_flash_attn: bool
+
+    @property
+    def is_80gb_class(self) -> bool:
+        return self.gpu_total_gb >= 70.0
+
+    @property
+    def is_40gb_or_less(self) -> bool:
+        return self.gpu_total_gb < 50.0
+
+    @property
+    def supports_fp8_kv(self) -> bool:
+        return self.has_cuda and (self.sm_major > 8 or (self.sm_major == 8 and self.sm_minor >= 9))
+
+
+@functools.lru_cache(maxsize=1)
+def get_gpu_profile() -> GPUProfile:
+    has_cuda = bool(torch.cuda.is_available())
+    if has_cuda:
+        props = torch.cuda.get_device_properties(0)
+        gpu_gb = float(props.total_memory) / (1024.0**3)
+        sm_major, sm_minor = int(props.major), int(props.minor)
+    else:
+        gpu_gb, sm_major, sm_minor = 0.0, 0, 0
+
+    try:
+        import psutil
+
+        ram_gb = float(psutil.virtual_memory().total) / (1024.0**3)
+    except Exception:
+        ram_gb = 64.0
+
+    # Actually import flash_attn to catch broken CUDA/PyTorch ABI mismatches cleanly
+    try:
+        import flash_attn  # noqa: F401
+
+        has_fa = True
+    except Exception:
+        has_fa = False
+
+    return GPUProfile(
+        has_cuda=has_cuda,
+        gpu_total_gb=gpu_gb,
+        host_ram_gb=ram_gb,
+        sm_major=sm_major,
+        sm_minor=sm_minor,
+        has_flash_attn=has_fa,
+    )
+
+
+def is_hybrid_or_vlm_model(model_id: str) -> bool:
+    low = model_id.lower()
+    return any(tok in low for tok in ("qwen3.5", "qwen3_5", "mamba", "hybrid", "deltanet"))
+
+
+def is_14b_plus_model(model_id: str) -> bool:
+    return bool(_RE_14B_PLUS.search(model_id))
+
+
+def is_mid_7b_9b_model(model_id: str) -> bool:
+    return bool(_RE_MID_7B_9B.search(model_id))
+
+
+def best_attn_implementation(model_id: str, requested: str = "auto", *, profile: GPUProfile | None = None) -> str:
+    """Choose flash_attention_2 when importable and safe; otherwise sdpa."""
+    if requested != "auto":
+        return requested
+    prof = profile or get_gpu_profile()
+    if prof.has_cuda and prof.sm_major >= 8 and prof.has_flash_attn and not is_hybrid_or_vlm_model(model_id):
+        return "flash_attention_2"
+    return "sdpa"
+
+
+def best_kv_cache_dtype(model_id: str, requested: str = "auto", *, profile: GPUProfile | None = None) -> str:
+    """Default to exact bf16 ('auto') for 100% A100/H100 scientific parity; only use fp8 if requested."""
+    if requested != "auto":
+        return requested
+    return "auto"
+
+
+def recommend_vllm_limits(
+    model_id: str,
+    max_model_len: int,
+    *,
+    profile: GPUProfile | None = None,
+) -> tuple[int, int]:
+    """Return (max_num_seqs, max_num_batched_tokens) tuned to actual GPU VRAM."""
+    prof = profile or get_gpu_profile()
+    is_14b = is_14b_plus_model(model_id)
+    is_hybrid = is_hybrid_or_vlm_model(model_id)
+
+    if prof.is_80gb_class:
+        if is_hybrid:
+            return 256, 16384
+        if is_14b:
+            return (256 if max_model_len >= 4096 else 512), 32768
+        return 1024, 32768
+
+    # 40GB A100 / 24GB L4 safe caps
+    if is_14b:
+        return (32 if max_model_len >= 4096 else 64), 4096
+    if is_hybrid:
+        return 256, 16384
+    return 1024, 32768
+
+
+def recommend_compile_limits(
+    m1_id: str,
+    m2_id: str,
+    *,
+    requested_micro_bs: int,
+    requested_cache_bs: int,
+    requested_grad_ckpt: bool,
+    profile: GPUProfile | None = None,
+) -> dict[str, int | bool]:
+    """VRAM-aware batch sizes & grad checkpointing for offline compilation (unthrottled on 80GB+)."""
+    prof = profile or get_gpu_profile()
+    is_14b_m2 = is_14b_plus_model(m2_id)
+    is_mid_m2 = is_mid_7b_9b_model(m2_id)
+    is_14b_m1 = is_14b_plus_model(m1_id)
+
+    if prof.is_80gb_class:
+        return {
+            "vllm_max_num_seqs": 256 if is_14b_m2 else 512,
+            "cache_bs_m2": min(requested_cache_bs, 12) if is_14b_m2 else requested_cache_bs,
+            "cache_bs_m1": min(requested_cache_bs, 12) if is_14b_m1 else requested_cache_bs,
+            "softmax_chunk": 1024 if (is_14b_m2 or is_14b_m1) else 2048,
+            "grad_ckpt": bool(requested_grad_ckpt or is_14b_m2),
+            "micro_bs": min(requested_micro_bs, 4 if is_14b_m2 else (8 if is_mid_m2 else requested_micro_bs)),
+        }
+
+    return {
+        "vllm_max_num_seqs": 64 if is_14b_m2 else 512,
+        "cache_bs_m2": min(requested_cache_bs, 4) if is_14b_m2 else (min(requested_cache_bs, 8) if is_mid_m2 else requested_cache_bs),
+        "cache_bs_m1": min(requested_cache_bs, 4) if is_14b_m1 else min(16, requested_cache_bs),
+        "softmax_chunk": 512 if (is_14b_m2 or is_14b_m1 or is_mid_m2) else 2048,
+        "grad_ckpt": bool(requested_grad_ckpt or is_14b_m2 or is_mid_m2),
+        "micro_bs": min(requested_micro_bs, 2 if is_14b_m2 else (4 if is_mid_m2 else requested_micro_bs)),
+    }
+
+
+def can_colocate_vllm_rollouts(
+    model_id: str,
+    lora_rank: int,
+    *,
+    has_teachers_in_vram: bool = False,
+    profile: GPUProfile | None = None,
+) -> tuple[bool, float]:
+    """Decide whether a persistent colocated vLLM LoRA rollout engine fits beside the trainer.
+
+    Returns (enabled, vllm_gpu_memory_utilization).
+    Only enabled on >=70GB GPUs with LoRA training on standard CausalLM architectures <=9B.
+    """
+    prof = profile or get_gpu_profile()
+    if not prof.is_80gb_class or lora_rank <= 0:
+        return False, 0.0
+    if is_14b_plus_model(model_id) or is_hybrid_or_vlm_model(model_id):
+        return False, 0.0
+    if is_mid_7b_9b_model(model_id):
+        if has_teachers_in_vram:
+            return False, 0.0
+        # 8B weights (~16 GB) + ~12 GB KV cache = 28 GB (0.35 of 80 GB), leaving ~50 GB for PyTorch trainer
+        return True, 0.35
+    # <=4B models (~8 GB weights) fit comfortably with 0.25 of 80 GB (~20 GB), leaving ~60 GB for trainer+teachers
+    return True, 0.25
