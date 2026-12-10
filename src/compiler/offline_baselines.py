@@ -43,6 +43,16 @@ def _make_warmup_cosine_lambda(total_steps: int, warmup_steps: int, lr: float, e
     return lr_lambda
 
 
+def _set_use_cache(model: nn.Module, flag: bool) -> None:
+    cfg = getattr(model, "config", None)
+    if cfg is not None:
+        if hasattr(cfg, "use_cache"):
+            cfg.use_cache = flag
+        text_cfg = getattr(cfg, "text_config", None)
+        if text_cfg is not None and hasattr(text_cfg, "use_cache"):
+            text_cfg.use_cache = flag
+
+
 def _batch_sequence_logps(
     model: nn.Module,
     seqs: Sequence[dict[str, Any]],
@@ -66,8 +76,17 @@ def _batch_sequence_logps(
     msk = msk_cpu.to(device, non_blocking=True)
     b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, list(range(len(seqs))), device)
     t_ids = inp[b_idx, p_idx + 1]
-    logits = _forward_selected_logits(model, inp, msk, b_idx, p_idx).float()
-    tok_lp = logits.gather(-1, t_ids.unsqueeze(-1)).squeeze(-1) - torch.logsumexp(logits, dim=-1)
+    logits_raw = _forward_selected_logits(model, inp, msk, b_idx, p_idx)
+    if not torch.is_grad_enabled() and int(logits_raw.shape[0]) > 512:
+        lp_chunks = []
+        for cs in range(0, int(logits_raw.shape[0]), 512):
+            ce = min(int(logits_raw.shape[0]), cs + 512)
+            ch = logits_raw[cs:ce].float()
+            lp_chunks.append(ch.gather(-1, t_ids[cs:ce].unsqueeze(-1)).squeeze(-1) - torch.logsumexp(ch, dim=-1))
+        tok_lp = torch.cat(lp_chunks, dim=0)
+    else:
+        logits = logits_raw.float()
+        tok_lp = logits.gather(-1, t_ids.unsqueeze(-1)).squeeze(-1) - torch.logsumexp(logits, dim=-1)
 
     seq_lps: list[torch.Tensor] = []
     off = 0
@@ -120,8 +139,7 @@ def fit_rank1_offline_sft(
         student.enable_input_require_grads()
         student.gradient_checkpointing_enable()
     student.train()
-    if hasattr(student, "config"):
-        student.config.use_cache = False
+    _set_use_cache(student, False)
 
     t0 = time.time()
     epoch_losses: list[float] = []
@@ -160,8 +178,7 @@ def fit_rank1_offline_sft(
         tracker.record_stage("adapter_fit", fit_sec)
 
     student.eval()
-    if hasattr(student, "config"):
-        student.config.use_cache = True
+    _set_use_cache(student, True)
     if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
         student.gradient_checkpointing_disable()
 
@@ -215,8 +232,7 @@ def fit_rank1_offline_dpo(
         ad.reset_adapter()
         ad.scale = 0.0
     student.eval()
-    if hasattr(student, "config"):
-        student.config.use_cache = False
+    _set_use_cache(student, False)
 
     ref_lp_w = torch.empty(n, dtype=torch.float32)
     ref_lp_l = torch.empty(n, dtype=torch.float32)
@@ -316,8 +332,7 @@ def fit_rank1_offline_dpo(
         tracker.record_stage("adapter_fit", fit_sec)
 
     student.eval()
-    if hasattr(student, "config"):
-        student.config.use_cache = True
+    _set_use_cache(student, True)
     if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
         student.gradient_checkpointing_disable()
 

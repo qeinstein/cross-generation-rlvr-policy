@@ -295,11 +295,14 @@ def compile_fork_default(
     shared_vocab = min(len(tok_m1), len(tok_m2))
 
     is_14b_m2 = any(x in m2_base.lower() for x in ("14b", "32b", "70b"))
+    is_mid_m2 = any(x in m2_base.lower() for x in ("7b", "8b", "9b"))
     is_14b_m1 = any(x in m1_base.lower() for x in ("14b", "32b", "70b"))
     vllm_max_num_seqs = 64 if is_14b_m2 else 512
-    eff_cache_bs_m2 = min(cache_batch_size, 4) if is_14b_m2 else cache_batch_size
+    eff_cache_bs_m2 = min(cache_batch_size, 4) if is_14b_m2 else (min(cache_batch_size, 8) if is_mid_m2 else cache_batch_size)
     eff_cache_bs_m1 = min(cache_batch_size, 4) if is_14b_m1 else min(16, cache_batch_size)
-    eff_softmax_chunk = 512 if (is_14b_m2 or is_14b_m1) else 2048
+    eff_softmax_chunk = 512 if (is_14b_m2 or is_14b_m1 or is_mid_m2) else 2048
+    eff_grad_ckpt = bool(grad_checkpointing or is_14b_m2 or is_mid_m2)
+    eff_micro_bs = min(micro_batch_size, 2 if is_14b_m2 else (4 if is_mid_m2 else micro_batch_size))
     gen_stop = (
         ("\n```", "```", "\n\nTask:", "\nTask:")
         if domain.lower() == "code"
@@ -446,11 +449,11 @@ def compile_fork_default(
         pad_token_id=tok_m2.pad_token_id,
         epochs=config.epochs_r1,
         batch_size=config.batch_size,
-        micro_batch_size=micro_batch_size,
+        micro_batch_size=eff_micro_bs,
         lr=config.base_lr,
         eta_min=config.eta_min,
         grad_clip=config.grad_clip,
-        grad_checkpointing=grad_checkpointing,
+        grad_checkpointing=eff_grad_ckpt,
         seed=seed,
         device=device,
         save_path=r1_save,
@@ -626,11 +629,11 @@ def compile_fork_default(
             pad_token_id=tok_m2.pad_token_id,
             epochs=config.epochs_r2,
             batch_size=config.batch_size,
-            micro_batch_size=micro_batch_size,
+            micro_batch_size=eff_micro_bs,
             lr=config.base_lr,
             eta_min=config.eta_min,
             grad_clip=config.grad_clip,
-            grad_checkpointing=grad_checkpointing,
+            grad_checkpointing=eff_grad_ckpt,
             seed=seed + 1000,
             device=device,
             save_path=save_path,

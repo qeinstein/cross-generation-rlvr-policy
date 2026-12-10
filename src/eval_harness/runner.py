@@ -607,7 +607,11 @@ def evaluate_variants_single_vllm_session(
 
     eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override)
     is_14b = any(tok in base_model.lower() for tok in ("14b", "32b", "70b"))
-    eff_max_seqs = max_num_seqs if max_num_seqs is not None else (64 if is_14b else 1024)
+    eff_max_seqs = (
+        max_num_seqs
+        if max_num_seqs is not None
+        else (32 if (is_14b and eff_max_len >= 4096) else (64 if is_14b else 1024))
+    )
     eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else (4096 if is_14b else 32768)
     has_adapters = any(len(v[1]) > 0 for v in variants)
 
@@ -845,6 +849,9 @@ def run_evaluation_job(
         return report
 
     eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override)
+    is_14b = any(tok in model.lower() for tok in ("14b", "32b", "70b"))
+    eff_max_seqs = 32 if (is_14b and eff_max_len >= 4096) else (64 if is_14b else 1024)
+    eff_max_batched = 4096 if is_14b else 32768
     ctx = MergedModelContext(model, adapters)
     with ctx as resolved_path:
         if ctx.merge_sec > 0:
@@ -856,6 +863,8 @@ def run_evaluation_job(
             tensor_parallel_size=tensor_parallel_size,
             gpu_memory_utilization=gpu_memory_utilization,
             max_model_len=eff_max_len,
+            max_num_seqs=eff_max_seqs,
+            max_num_batched_tokens=eff_max_batched,
         )
         try:
             assert_no_think = prompt_mode == "instruct"

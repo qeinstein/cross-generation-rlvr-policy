@@ -158,11 +158,22 @@ def main() -> None:
             reports[s].setdefault("eval", {}).update(v_bench)
             atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
 
+    # Compute strictly missing suites so partial-suite resume never re-evaluates completed suites
+    missing_suites: list[str] = []
+    for b in args.benchmarks:
+        base_missing = any(b not in reports[s].get("base_eval", {}) for s in args.seeds)
+        eval_missing = any(b not in reports[s].get("eval", {}) for s in args.seeds)
+        if base_missing or eval_missing:
+            missing_suites.append(b)
+    if not missing_suites:
+        print(f"[Step5 {args.scale}] All evaluations already complete!", flush=True)
+        return
+
     evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
         revision=args.m2_revision,
         variants=pending_variants,
-        suites=args.benchmarks,
+        suites=missing_suites,
         prompt_mode=args.prompt_mode,
         seed=args.seeds[0],
         max_model_len=args.max_model_len,

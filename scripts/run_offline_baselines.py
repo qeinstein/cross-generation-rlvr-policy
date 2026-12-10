@@ -34,12 +34,13 @@ from src.compiler.offline_baselines import fit_rank1_offline_dpo, fit_rank1_offl
 from src.compiler.offline_compiler import (
     generate_unlabeled_prefixes_vllm,
     load_text_causal_lm,
+    load_unlabeled_code_calibration_prompts,
     load_unlabeled_math_calibration_prompts,
 )
 from src.compiler.rank_adapter import attach_rank_adapters
 from src.eval_harness.accounting import ComputeTracker
-from src.eval_harness.model_loader import AdapterSpec
-from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
+from src.eval_harness.model_loader import AdapterSpec, MergedModelContext
+from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session, recommend_max_model_len
 
 
 def _cleanup_gpu() -> None:
@@ -62,10 +63,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run matched-data Rank-1 LoRA SFT & Offline DPO baselines.")
     parser.add_argument("--m1-rl", required=True, help="Donor RLVR model (e.g. hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo)")
     parser.add_argument("--m2-base", required=True, help="Target student base model (e.g. Qwen/Qwen3-1.7B-Base)")
+    parser.add_argument("--m1-revision", default=None)
+    parser.add_argument("--m2-revision", default=None)
+    parser.add_argument("--m1-rl-adapter", default=None, help="Optional Rank-k adapter on top of --m1-rl")
+    parser.add_argument("--domain", default="math", choices=["math", "code"])
     parser.add_argument("--scale", required=True, help="Scale label for ledger (e.g. 0.6B, 1.7B, 4B, 8B)")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--n-prefixes", type=int, default=256)
     parser.add_argument("--max-new-tokens", type=int, default=640)
+    parser.add_argument("--max-model-len", type=int, default=None)
     parser.add_argument("--prompt-mode", default="base", choices=["base", "instruct", "math_4shot"])
     parser.add_argument("--epochs", type=int, default=6)
     parser.add_argument("--batch-size", type=int, default=16)
@@ -88,19 +94,33 @@ def main() -> None:
     cache_dir = Path(args.cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    tok_m2 = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
+    tok_m2_kw: dict[str, Any] = {"trust_remote_code": True}
+    if args.m2_revision is not None:
+        tok_m2_kw["revision"] = args.m2_revision
+    tok_m2 = AutoTokenizer.from_pretrained(args.m2_base, **tok_m2_kw)
     if tok_m2.pad_token_id is None:
         tok_m2.pad_token_id = tok_m2.eos_token_id
     pad_id = int(tok_m2.pad_token_id)
 
-    prompts = load_unlabeled_math_calibration_prompts(
+    loader_fn = (
+        load_unlabeled_code_calibration_prompts
+        if args.domain == "code"
+        else load_unlabeled_math_calibration_prompts
+    )
+    prompts = loader_fn(
         n_prompts=args.n_prefixes,
         seed=args.seed,
         prompt_mode=args.prompt_mode,
         tokenizer=tok_m2,
     )
+    gen_stop = (
+        ("\n```", "```", "\n\nTask:", "\nTask:")
+        if args.domain == "code"
+        else ("\n\nProblem:", "\nProblem:")
+    )
 
-    tag = f"{args.scale.lower().replace('.', '')}_s{args.seed}"
+    pm_suffix = f"_{args.prompt_mode}" if args.prompt_mode != "base" else ""
+    tag = f"{args.scale.lower().replace('.', '')}_{args.domain}{pm_suffix}_s{args.seed}"
     chosen_cache = cache_dir / f"chosen_m1rl_{tag}.pt"
     rejected_cache = cache_dir / f"rejected_m2base_{tag}.pt"
 
@@ -120,20 +140,42 @@ def main() -> None:
         chosen_seqs = torch.load(chosen_cache, map_location="cpu", weights_only=False)
     else:
         with tracker_sft.stage("prefix_gen"):
-            chosen_seqs = generate_unlabeled_prefixes_vllm(
-                args.m1_rl,
-                prompts,
-                seed=args.seed,
-                max_new_tokens=args.max_new_tokens,
-                temperature=1.0,
-                top_p=0.95,
-                max_num_seqs=64 if _is_large_model(args.m1_rl) else 512,
-            )
+            if args.m1_rl_adapter is not None:
+                with MergedModelContext(
+                    args.m1_rl,
+                    [AdapterSpec(path=str(args.m1_rl_adapter), scale=1.0)],
+                    revision=args.m1_revision,
+                ) as merged_m1:
+                    chosen_seqs = generate_unlabeled_prefixes_vllm(
+                        merged_m1,
+                        prompts,
+                        seed=args.seed,
+                        max_new_tokens=args.max_new_tokens,
+                        temperature=1.0,
+                        top_p=0.95,
+                        stop=gen_stop,
+                        max_num_seqs=64 if _is_large_model(args.m1_rl) else 512,
+                    )
+            else:
+                chosen_seqs = generate_unlabeled_prefixes_vllm(
+                    args.m1_rl,
+                    prompts,
+                    revision=args.m1_revision,
+                    seed=args.seed,
+                    max_new_tokens=args.max_new_tokens,
+                    temperature=1.0,
+                    top_p=0.95,
+                    stop=gen_stop,
+                    max_num_seqs=64 if _is_large_model(args.m1_rl) else 512,
+                )
         torch.save(chosen_seqs, chosen_cache)
         _cleanup_gpu()
 
     # Retokenize chosen text with student tokenizer if vocabs differ, indexing by exact prompt_idx!
-    tok_m1 = AutoTokenizer.from_pretrained(args.m1_rl, trust_remote_code=True)
+    tok_m1_kw: dict[str, Any] = {"trust_remote_code": True}
+    if args.m1_revision is not None:
+        tok_m1_kw["revision"] = args.m1_revision
+    tok_m1 = AutoTokenizer.from_pretrained(args.m1_rl, **tok_m1_kw)
     if tok_m1.get_vocab() != tok_m2.get_vocab():
         retok_chosen: list[dict[str, Any]] = []
         for idx_fallback, seq in enumerate(chosen_seqs):
@@ -161,10 +203,12 @@ def main() -> None:
             rejected_seqs = generate_unlabeled_prefixes_vllm(
                 args.m2_base,
                 prompts,
+                revision=args.m2_revision,
                 seed=args.seed,
                 max_new_tokens=args.max_new_tokens,
                 temperature=1.0,
                 top_p=0.95,
+                stop=gen_stop,
                 max_num_seqs=64 if _is_large_model(args.m2_base) else 512,
             )
         torch.save(rejected_seqs, rejected_cache)
@@ -185,11 +229,15 @@ def main() -> None:
     dpo_pt = adapter_dir / f"rank1_dpo_{tag}.pt"
     use_grad_ckpt = bool(args.grad_checkpointing or _is_mid_or_large_model(args.m2_base))
 
-    student = load_text_causal_lm(args.m2_base, device=args.device, dtype=torch.bfloat16)
+    student = load_text_causal_lm(
+        args.m2_base, revision=args.m2_revision, device=args.device, dtype=torch.bfloat16
+    )
     for p in student.parameters():
         p.requires_grad = False
     adapters = attach_rank_adapters(student, rank=1)
 
+    sft_mb = min(args.micro_batch_size, 2) if _is_large_model(args.m2_base) else args.micro_batch_size
+    dpo_mb = 1 if _is_large_model(args.m2_base) else max(1, args.micro_batch_size // 2)
     sft_summary = fit_rank1_offline_sft(
         student,
         adapters,
@@ -197,7 +245,7 @@ def main() -> None:
         pad_token_id=pad_id,
         epochs=args.epochs,
         batch_size=args.batch_size,
-        micro_batch_size=args.micro_batch_size,
+        micro_batch_size=sft_mb,
         lr=args.sft_lr,
         grad_checkpointing=use_grad_ckpt,
         seed=args.seed,
@@ -216,7 +264,7 @@ def main() -> None:
         beta=args.dpo_beta,
         epochs=args.epochs,
         batch_size=args.batch_size,
-        micro_batch_size=max(1, args.micro_batch_size // 2),
+        micro_batch_size=dpo_mb,
         lr=args.dpo_lr,
         grad_checkpointing=use_grad_ckpt,
         seed=args.seed,
@@ -234,12 +282,17 @@ def main() -> None:
         ("rank1_offline_sft", [AdapterSpec(path=str(sft_pt), scale=1.0)]),
         ("rank1_offline_dpo", [AdapterSpec(path=str(dpo_pt), scale=1.0)]),
     ]
+    eval_max_len = args.max_model_len or (
+        max(3072, recommend_max_model_len(args.suites)) if args.prompt_mode == "math_4shot" else None
+    )
     eval_res = evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
+        revision=args.m2_revision,
         variants=variants,
         suites=args.suites,
         prompt_mode=args.prompt_mode,
         seed=args.seed,
+        max_model_len=eval_max_len,
         max_lora_rank=8,
         max_loras=2,
     )

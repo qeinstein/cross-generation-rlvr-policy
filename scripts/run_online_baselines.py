@@ -37,6 +37,8 @@ from src.compiler.offline_compiler import (
     _build_response_gather_indices,
     _forward_selected_logits,
     _forward_selected_topk_logits,
+    load_text_causal_lm,
+    load_unlabeled_code_calibration_prompts,
 )
 from src.compiler.rank_adapter import (
     TemporarilyMergedLoRA,
@@ -45,10 +47,20 @@ from src.compiler.rank_adapter import (
     save_rank_adapters,
 )
 from src.eval_harness.accounting import ComputeTracker
-from src.eval_harness.benchmarks import format_math_prompt
+from src.eval_harness.benchmarks import format_math_prompt, format_mbpp_prompt
 from src.eval_harness.model_loader import AdapterSpec, merge_rank_adapters_into_model
-from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session, run_evaluation_job
-from src.eval_harness.verifiers import extract_boxed, math_answers_match
+from src.eval_harness.runner import (
+    atomic_write_json,
+    evaluate_variants_single_vllm_session,
+    recommend_max_model_len,
+    run_evaluation_job,
+)
+from src.eval_harness.verifiers import (
+    extract_boxed,
+    extract_python_code,
+    math_answers_match,
+    verify_code_scripts_parallel,
+)
 from src.online.losses import (
     compute_direct_opd_loss,
     compute_grpo_advantages,
@@ -58,9 +70,10 @@ from src.online.losses import (
 from src.online.relex import extrapolate_relex_lora_into_base_sd, extrapolate_relex_state_dicts
 
 BASE_MATH_STOPS = ["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"]
+BASE_CODE_STOPS = ["\n```", "```", "\n\nTask:", "\nTask:"]
 
 
-def load_math_train_pool(seed: int = 42) -> list[tuple[str, str]]:
+def load_math_train_pool(seed: int = 42, *, prompt_mode: str = "base", tokenizer=None) -> list[tuple[str, str]]:
     """Load leak-free MATH train (problem, answer) pairs (levels >= 2, deduped vs MATH-500)."""
     from datasets import load_dataset
 
@@ -80,7 +93,36 @@ def load_math_train_pool(seed: int = 42) -> list[tuple[str, str]]:
         gold = extract_boxed(str(row.get("solution", ""))) or str(row.get("answer", "")).strip()
         if not gold:
             continue
-        pool.append((format_math_prompt(row["problem"]), gold))
+        pool.append((format_math_prompt(row["problem"], prompt_mode=prompt_mode, tokenizer=tokenizer), gold))
+
+    rng = random.Random(seed)
+    rng.shuffle(pool)
+    return pool
+
+
+def load_code_train_pool(seed: int = 42, *, prompt_mode: str = "base", tokenizer=None) -> list[tuple[str, str]]:
+    """Load leak-free MBPP train+validation (prompt, unit_test_code) pairs deduped vs MBPP+/HE+ test."""
+    from datasets import load_dataset
+
+    test_texts: set[str] = set()
+    for repo in ("evalplus/mbppplus", "evalplus/humanevalplus"):
+        try:
+            for r in load_dataset(repo, split="test"):
+                test_texts.add(re.sub(r"\s+", " ", str(r.get("prompt", "")).strip().lower()))
+        except Exception:
+            pass
+
+    pool: list[tuple[str, str]] = []
+    for sp in ("train", "validation"):
+        ds = load_dataset("google-research-datasets/mbpp", "full", split=sp)
+        for row in ds:
+            txt = str(row.get("text", "")).strip()
+            norm = re.sub(r"\s+", " ", txt.lower())
+            tlist = [str(t) for t in (row.get("test_list") or []) if str(t).strip()]
+            if not txt or norm in test_texts or not tlist:
+                continue
+            test_code = "\n".join(tlist)
+            pool.append((format_mbpp_prompt(txt, tlist[0], prompt_mode=prompt_mode, tokenizer=tokenizer), test_code))
 
     rng = random.Random(seed)
     rng.shuffle(pool)
@@ -177,6 +219,16 @@ def _truncate_at_stop_strings(tok, gen_ids: torch.Tensor, stop_strings: list[str
     return g_len, tok.decode(gen_ids[:g_len], skip_special_tokens=True)
 
 
+def _set_use_cache(model, flag: bool) -> None:
+    cfg = getattr(model, "config", None)
+    if cfg is not None:
+        if hasattr(cfg, "use_cache"):
+            cfg.use_cache = flag
+        text_cfg = getattr(cfg, "text_config", None)
+        if text_cfg is not None and hasattr(text_cfg, "use_cache"):
+            text_cfg.use_cache = flag
+
+
 @torch.inference_mode()
 def sample_rollouts_hf(
     model,
@@ -185,51 +237,62 @@ def sample_rollouts_hf(
     *,
     group_size: int = 8,
     max_new_tokens: int = 768,
+    max_prompt_length: int = 1024,
     temperature: float = 0.8,
     top_p: float = 0.95,
+    stop_strings: list[str] | None = None,
+    gen_batch_size: int = 16,
     device: str = "cuda",
 ) -> list[dict]:
-    """Generate G rollouts per prompt using pure-GPU decoding, then truncate at stop strings."""
+    """Generate G rollouts per prompt using chunked pure-GPU decoding, then truncate at stop strings."""
     tok.padding_side = "left"
     model.eval()
-    if hasattr(model, "config"):
-        model.config.use_cache = True
+    _set_use_cache(model, True)
 
     flat_p = [p for p in prompts for _ in range(group_size)]
-    enc = tok(flat_p, return_tensors="pt", padding=True, truncation=True, max_length=768).to(device)
-    in_len = int(enc["input_ids"].shape[1])
-
-    out = model.generate(
-        **enc,
-        max_new_tokens=max_new_tokens,
-        do_sample=True,
-        temperature=temperature,
-        top_p=top_p,
-        pad_token_id=tok.pad_token_id,
-        eos_token_id=tok.eos_token_id,
-    )
-
+    active_stops = BASE_MATH_STOPS if stop_strings is None else stop_strings
     rollouts: list[dict] = []
     eos_id = tok.eos_token_id
     pad_id = tok.pad_token_id
-    for bi in range(out.shape[0]):
-        nonpad = enc["attention_mask"][bi].nonzero(as_tuple=True)[0]
-        p_start = int(nonpad[0].item())
-        p_len = in_len - p_start
-        gen = out[bi, in_len:]
-        stop_mask = gen == eos_id
-        if pad_id is not None and pad_id != eos_id:
-            stop_mask = stop_mask | (gen == pad_id)
-        stop_pos = stop_mask.nonzero(as_tuple=True)[0]
-        if len(stop_pos) > 0:
-            first_stop = int(stop_pos[0].item())
-            g_len = first_stop + 1 if int(gen[first_stop].item()) == eos_id else first_stop
-        else:
-            g_len = int(gen.shape[0])
-        g_len = max(1, g_len)
-        g_len, text = _truncate_at_stop_strings(tok, gen[:g_len], BASE_MATH_STOPS)
-        full_ids = torch.cat([out[bi, p_start:in_len], gen[:g_len]], dim=0).cpu()
-        rollouts.append({"ids": full_ids, "p_len": p_len, "g_len": g_len, "text": text})
+    gbs = max(1, int(gen_batch_size))
+
+    for st in range(0, len(flat_p), gbs):
+        chunk_p = flat_p[st : st + gbs]
+        enc = tok(chunk_p, return_tensors="pt", padding=True, truncation=True, max_length=max_prompt_length).to(device)
+        in_len = int(enc["input_ids"].shape[1])
+
+        gen_kwargs = dict(
+            max_new_tokens=max_new_tokens,
+            do_sample=True,
+            temperature=temperature,
+            top_p=top_p,
+            pad_token_id=tok.pad_token_id,
+            eos_token_id=tok.eos_token_id,
+        )
+        try:
+            out = model.generate(**enc, logits_to_keep=1, **gen_kwargs)
+        except TypeError:
+            out = model.generate(**enc, **gen_kwargs)
+
+        for bi in range(out.shape[0]):
+            nonpad = enc["attention_mask"][bi].nonzero(as_tuple=True)[0]
+            p_start = int(nonpad[0].item())
+            p_len = in_len - p_start
+            gen = out[bi, in_len:]
+            stop_mask = gen == eos_id
+            if pad_id is not None and pad_id != eos_id:
+                stop_mask = stop_mask | (gen == pad_id)
+            stop_pos = stop_mask.nonzero(as_tuple=True)[0]
+            if len(stop_pos) > 0:
+                first_stop = int(stop_pos[0].item())
+                g_len = first_stop + 1 if int(gen[first_stop].item()) == eos_id else first_stop
+            else:
+                g_len = int(gen.shape[0])
+            g_len = max(1, g_len)
+            g_len, text = _truncate_at_stop_strings(tok, gen[:g_len], active_stops)
+            full_ids = torch.cat([out[bi, p_start:in_len], gen[:g_len]], dim=0).cpu()
+            rollouts.append({"ids": full_ids, "p_len": p_len, "g_len": g_len, "text": text})
+    _set_use_cache(model, False)
     return rollouts
 
 
@@ -364,6 +427,12 @@ def main() -> None:
     parser.add_argument("--m2-base", required=True)
     parser.add_argument("--m1-base", default=None, help="Required for direct_opd and s2d_opd")
     parser.add_argument("--m1-rl", default=None, help="Required for direct_opd and s2d_opd")
+    parser.add_argument("--m1-revision", default=None)
+    parser.add_argument("--m2-revision", default=None)
+    parser.add_argument("--m1-rl-adapter", default=None, help="Optional Rank-k adapter merged onto --m1-rl")
+    parser.add_argument("--domain", default="math", choices=["math", "code"])
+    parser.add_argument("--prompt-mode", default="base", choices=["base", "instruct", "math_4shot"])
+    parser.add_argument("--max-model-len", type=int, default=None)
     parser.add_argument("--init-adapter", default=None, help="PATH or PATH:SCALE for compile_relex warm-start")
     parser.add_argument("--scale", required=True)
     parser.add_argument("--run-tag", default="", help="Optional suffix to isolate tuning sweep runs")
@@ -401,7 +470,7 @@ def main() -> None:
     if args.method == "compile_relex" and not args.init_adapter:
         raise ValueError("--init-adapter is required for compile_relex")
 
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
 
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.set_float32_matmul_precision("high")
@@ -415,22 +484,29 @@ def main() -> None:
 
     tracker = ComputeTracker(run_id=ckpt_root.name, scale=args.scale, method=args.method)
 
-    tok = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
+    tok_m2_kw = {"trust_remote_code": True}
+    if args.m2_revision is not None:
+        tok_m2_kw["revision"] = args.m2_revision
+    tok = AutoTokenizer.from_pretrained(args.m2_base, **tok_m2_kw)
     if tok.pad_token_id is None:
         tok.pad_token_id = tok.eos_token_id
 
     shared_vocab = len(tok)
     if args.m1_base:
-        tok_m1 = AutoTokenizer.from_pretrained(args.m1_base, trust_remote_code=True)
+        tok_m1_kw = {"trust_remote_code": True}
+        if args.m1_revision is not None:
+            tok_m1_kw["revision"] = args.m1_revision
+        tok_m1 = AutoTokenizer.from_pretrained(args.m1_base, **tok_m1_kw)
         shared_vocab = min(shared_vocab, len(tok_m1))
 
-    student = AutoModelForCausalLM.from_pretrained(
-        args.m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-    ).to("cuda")
+    student = load_text_causal_lm(
+        args.m2_base, revision=args.m2_revision, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa"
+    )
     if args.init_adapter:
         merge_rank_adapters_into_model(student, [AdapterSpec.parse(args.init_adapter)])
 
-    base_sd_cpu = {k: v.detach().cpu().clone() for k, v in student.state_dict().items()}
+    need_relex = args.method in ("grpo", "compile_relex") and len(args.relex_steps) >= 2
+    base_sd_cpu = {k: v.detach().cpu().clone() for k, v in student.state_dict().items()} if need_relex else None
 
     # If LoRA + warm-start + curve eval, persist warm-start base once so multi-LoRA vLLM evaluates all curve points at once
     lora_eval_base_dir: Path | None = None
@@ -449,9 +525,9 @@ def main() -> None:
         trainable = [p for ad in lora_ads.values() for p in (ad.lora_A, ad.lora_B)]
     else:
         lora_ads = None
-        ref_model = AutoModelForCausalLM.from_pretrained(
-            args.m2_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-        ).to(ref_device)
+        ref_model = load_text_causal_lm(
+            args.m2_base, revision=args.m2_revision, device=ref_device, dtype=torch.bfloat16, attn_implementation="sdpa"
+        )
         if args.init_adapter:
             merge_rank_adapters_into_model(ref_model, [AdapterSpec.parse(args.init_adapter)])
         ref_model.eval()
@@ -462,10 +538,10 @@ def main() -> None:
         if hasattr(student, "enable_input_require_grads"):
             student.enable_input_require_grads()
 
-    # On <=24GB GPUs (e.g. L4) with offloaded 7B teachers, offload student+opt during teacher scoring (~5GB headroom)
+    # On <=48GB GPUs (L4 / A100-40GB) with offloaded 7B-14B teachers, offload student+opt during teacher scoring
     gpu_total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3) if torch.cuda.is_available() else 80.0
     need_student_offload = bool(
-        args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 30.0
+        args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 50.0
     )
     score_bs = 4 if (args.offload_teachers or gpu_total_gb < 50.0) else 16
     if need_student_offload:
@@ -491,24 +567,50 @@ def main() -> None:
     m1_base_mdl, m1_rl_mdl = None, None
     m1_base_offload, m1_rl_offload = None, None
     if args.method in ("direct_opd", "s2d_opd"):
-        m1_base_mdl = AutoModelForCausalLM.from_pretrained(
-            args.m1_base, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-        ).to(ref_device)
+        m1_base_mdl = load_text_causal_lm(
+            args.m1_base, revision=args.m1_revision, device=ref_device, dtype=torch.bfloat16, attn_implementation="sdpa"
+        )
         m1_base_mdl.eval()
-        m1_rl_mdl = AutoModelForCausalLM.from_pretrained(
-            args.m1_rl, torch_dtype=torch.bfloat16, attn_implementation="sdpa", trust_remote_code=True
-        ).to(ref_device)
+        m1_rl_rev = args.m1_revision if args.m1_rl_adapter is not None else None
+        m1_rl_mdl = load_text_causal_lm(
+            args.m1_rl, revision=m1_rl_rev, device=ref_device, dtype=torch.bfloat16, attn_implementation="sdpa"
+        )
+        if args.m1_rl_adapter is not None:
+            merge_rank_adapters_into_model(m1_rl_mdl, [AdapterSpec(path=str(args.m1_rl_adapter), scale=1.0)])
         m1_rl_mdl.eval()
         if args.offload_teachers:
             m1_base_offload = PinnedReadOnlyOffload(m1_base_mdl, device="cuda")
             m1_rl_offload = PinnedReadOnlyOffload(m1_rl_mdl, device="cuda")
 
-    pool = load_math_train_pool(seed=args.seed)
+    if args.domain == "code":
+        if args.method in ("grpo", "compile_relex"):
+            pool = load_code_train_pool(seed=args.seed, prompt_mode=args.prompt_mode, tokenizer=tok)
+        else:
+            code_prompts = load_unlabeled_code_calibration_prompts(
+                max(512, args.steps * args.prompts_per_step),
+                seed=args.seed,
+                prompt_mode=args.prompt_mode,
+                tokenizer=tok,
+            )
+            pool = [(p, "") for p in code_prompts]
+        active_stops = BASE_CODE_STOPS if args.prompt_mode == "base" else []
+    else:
+        pool = load_math_train_pool(seed=args.seed, prompt_mode=args.prompt_mode, tokenizer=tok)
+        active_stops = BASE_MATH_STOPS if args.prompt_mode in ("base", "math_4shot") else []
+    max_prompt_len = 1536 if args.prompt_mode == "math_4shot" else 1024
     relex_snaps: list[tuple[int, dict]] = []
     curve_ckpts: dict[int, dict] = {}
     step_logs: list[dict] = []
     pool_idx = 0
     t_train_start = time.perf_counter()
+
+    m2_low = args.m2_base.lower()
+    if any(x in m2_low for x in ("14b", "32b", "70b", "olmo", "qwen3.5", "qwen3_5")) or args.prompt_mode == "math_4shot":
+        gen_bs = 8
+    elif any(x in m2_low for x in ("7b", "8b", "9b")):
+        gen_bs = 16
+    else:
+        gen_bs = 32
 
     with tracker.stage("online_train"):
         for step in range(1, args.steps + 1):
@@ -518,6 +620,8 @@ def main() -> None:
             golds = [g for _, g in batch_pairs]
 
             G = args.group_size if args.method in ("grpo", "compile_relex") else 2
+            if args.grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+                student.gradient_checkpointing_disable()
             # Temporarily merge LoRA into base.weight for pure-Linear decode speed (zero ULP drift on exit!)
             with TemporarilyMergedLoRA(lora_ads):
                 rollouts = sample_rollouts_hf(
@@ -526,14 +630,31 @@ def main() -> None:
                     prompts,
                     group_size=G,
                     max_new_tokens=args.max_new_tokens,
+                    max_prompt_length=max_prompt_len,
                     temperature=args.temperature,
+                    stop_strings=active_stops,
+                    gen_batch_size=gen_bs,
                 )
+            if args.grad_checkpointing and hasattr(student, "gradient_checkpointing_enable"):
+                student.gradient_checkpointing_enable()
+                if hasattr(student, "enable_input_require_grads"):
+                    student.enable_input_require_grads()
 
             if args.method in ("grpo", "compile_relex"):
                 rew_list = []
-                for pi, g in enumerate(golds):
-                    grp = rollouts[pi * G : (pi + 1) * G]
-                    rew_list.append([1.0 if math_answers_match(extract_boxed(r["text"]), g) else 0.0 for r in grp])
+                if args.domain == "code":
+                    flat_scripts = []
+                    for pi, test_code in enumerate(golds):
+                        for r in rollouts[pi * G : (pi + 1) * G]:
+                            code = extract_python_code(r["text"])
+                            flat_scripts.append(f"{code}\n\n{test_code}\n")
+                    passed = verify_code_scripts_parallel(flat_scripts, timeout_sec=3.0, mem_limit_mb=1024)
+                    for pi in range(len(golds)):
+                        rew_list.append([1.0 if ok else 0.0 for ok in passed[pi * G : (pi + 1) * G]])
+                else:
+                    for pi, g in enumerate(golds):
+                        grp = rollouts[pi * G : (pi + 1) * G]
+                        rew_list.append([1.0 if math_answers_match(extract_boxed(r["text"]), g) else 0.0 for r in grp])
                 rewards = torch.tensor(rew_list, dtype=torch.float32)  # (B, G)
                 advs = compute_grpo_advantages(rewards, dr_grpo=True).reshape(-1)  # (B*G,)
 
@@ -557,8 +678,7 @@ def main() -> None:
                         torch.cuda.empty_cache()
 
                 student.train()
-                if hasattr(student, "config"):
-                    student.config.use_cache = False
+                _set_use_cache(student, False)
                 opt.zero_grad(set_to_none=True)
 
                 order = sorted(range(len(rollouts)), key=lambda i: int(rollouts[i]["ids"].shape[0]))
@@ -680,8 +800,7 @@ def main() -> None:
                     _move_optimizer_state(opt, "cuda")
 
                 student.train()
-                if hasattr(student, "config"):
-                    student.config.use_cache = False
+                _set_use_cache(student, False)
                 opt.zero_grad(set_to_none=True)
 
                 order = sorted(range(len(rollouts)), key=lambda i: int(rollouts[i]["ids"].shape[0]))
@@ -848,9 +967,13 @@ def main() -> None:
     atomic_write_json(out_file, report)
 
     if not args.skip_eval:
+        eval_max_len = args.max_model_len or (
+            max(3072, recommend_max_model_len(args.suites)) if args.prompt_mode == "math_4shot" else None
+        )
         if args.lora_rank > 0 and args.eval_curve and curve_ckpts:
             # Evaluate all LoRA curve checkpoints + final in ONE persistent multi-LoRA vLLM session!
             eval_base = str(lora_eval_base_dir) if lora_eval_base_dir is not None else args.m2_base
+            eval_rev = None if lora_eval_base_dir is not None else args.m2_revision
             variants: list[tuple[str, list[AdapterSpec]]] = []
             for st_num in sorted(curve_ckpts.keys()):
                 variants.append((f"step_{st_num}", [AdapterSpec(path=curve_ckpts[st_num]["path"], scale=1.0)]))
@@ -866,9 +989,12 @@ def main() -> None:
 
             evaluate_variants_single_vllm_session(
                 base_model=eval_base,
+                revision=eval_rev,
                 variants=variants,
                 suites=args.suites,
+                prompt_mode=args.prompt_mode,
                 seed=args.seed,
+                max_model_len=eval_max_len,
                 max_lora_rank=max(32, args.lora_rank),
                 gpu_memory_utilization=args.gpu_mem_util,
                 on_variant_done=_on_done,
@@ -880,7 +1006,9 @@ def main() -> None:
                         model=curve_ckpts[st_num]["path"],
                         suites=args.suites,
                         output_path=str(out_file.with_name(f"{out_file.stem}_step{st_num}_eval.json")),
+                        prompt_mode=args.prompt_mode,
                         seed=args.seed,
+                        max_model_len=eval_max_len,
                         gpu_memory_utilization=args.gpu_mem_util,
                     )
                     report["curve_evals"][f"step_{st_num}"] = c_ev["benchmarks"]
@@ -889,7 +1017,9 @@ def main() -> None:
                 model=str(final_dir),
                 suites=args.suites,
                 output_path=str(out_file.with_name(f"{out_file.stem}_final_eval.json")),
+                prompt_mode=args.prompt_mode,
                 seed=args.seed,
+                max_model_len=eval_max_len,
                 gpu_memory_utilization=args.gpu_mem_util,
             )
             report["final_eval"] = final_eval["benchmarks"]
@@ -900,7 +1030,9 @@ def main() -> None:
                 model=str(relex_dir),
                 suites=args.suites,
                 output_path=str(out_file.with_name(f"{out_file.stem}_relex_eval.json")),
+                prompt_mode=args.prompt_mode,
                 seed=args.seed,
+                max_model_len=eval_max_len,
                 gpu_memory_utilization=args.gpu_mem_util,
             )
             report["relex_eval"] = relex_eval["benchmarks"]
