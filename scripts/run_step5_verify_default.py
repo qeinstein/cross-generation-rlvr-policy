@@ -151,11 +151,11 @@ def main() -> None:
     def _on_done(vname: str, v_bench: dict) -> None:
         if vname == "__base__":
             for s in args.seeds:
-                reports[s]["base_eval"] = v_bench
+                reports[s].setdefault("base_eval", {}).update(v_bench)
                 atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
         else:
             s = seed_by_vname[vname]
-            reports[s]["eval"] = v_bench
+            reports[s].setdefault("eval", {}).update(v_bench)
             atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
 
     evaluate_variants_single_vllm_session(

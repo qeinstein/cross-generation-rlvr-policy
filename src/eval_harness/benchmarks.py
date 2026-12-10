@@ -355,9 +355,19 @@ def load_benchmark(
         )
 
     if key == "livecodebench":
-        ds = load_dataset("livecodebench/code_generation_lite", version_tag="release_v5", split="test")
+        # Load raw JSONL directly via hf_hub_download (datasets>=4.0 removed legacy loading scripts)
+        # Uses test5.jsonl + test6.jsonl (recent/hard release_v5/v6 problems, zero pretraining leakage)
+        from huggingface_hub import hf_hub_download
+
+        raw_rows: list[dict[str, Any]] = []
+        for fname in ("test5.jsonl", "test6.jsonl"):
+            local_p = hf_hub_download("livecodebench/code_generation_lite", fname, repo_type="dataset")
+            with open(local_p, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.strip():
+                        raw_rows.append(json.loads(line))
         items = []
-        for i, r in enumerate(ds):
+        for i, r in enumerate(raw_rows):
             # Decode public + private stdio test cases when present
             pub = json.loads(r["public_test_cases"]) if r.get("public_test_cases") else []
             priv_raw = r.get("private_test_cases")
@@ -398,7 +408,7 @@ def load_benchmark(
             items=items,
         )
 
-    if key == "mmlu_nonmath":
+    if key in ("mmlu_nonmath", "mmlu_500"):
         import random
         rng = random.Random(42)
         items = []
