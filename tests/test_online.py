@@ -222,3 +222,63 @@ def test_direct_opd_and_s2d_opd_kl_anchor_and_exact_linear_lora_relex():
 
 
 
+
+
+def _reference_relex_numpy(w0, deltas, steps, target):
+    """Line-by-line port of the published RELEX (svd_extrapolation.py): SVD of uncentered deltas,
+    c_t = <Delta_t, v1>, affine OLS in t, W0 + c(T) v1."""
+    import numpy as np
+
+    M = np.stack([d.reshape(-1) for d in deltas]).astype(np.float64)
+    _, S, Vt = np.linalg.svd(M, full_matrices=False)
+    v1 = Vt[0]
+    c = M @ v1
+    t = np.asarray(steps, dtype=np.float64)
+    a = np.sum((t - t.mean()) * (c - c.mean())) / np.sum((t - t.mean()) ** 2)
+    b = c.mean() - a * t.mean()
+    return w0.reshape(-1).astype(np.float64) + (a * target + b) * v1
+
+
+def test_relex_matches_published_algorithm_with_intercept_and_full_prefix():
+    torch.manual_seed(3)
+    steps = list(range(1, 21))
+    w0 = torch.randn(10, 7)
+    direction = torch.randn(10, 7)
+    # affine coefficient with a nonzero intercept + small per-step noise (a through-origin fit is wrong here)
+    deltas = [(0.03 * t + 0.4) * direction + 0.01 * torch.randn(10, 7) for t in steps]
+    sds = [(t, {"w": w0 + d}) for t, d in zip(steps, deltas)]
+    out, stats = extrapolate_relex_state_dicts({"w": w0}, sds, target_step=80, out_dtype=torch.float32)
+    ref = _reference_relex_numpy(w0.numpy(), [d.numpy() for d in deltas], steps, 80)
+    assert torch.allclose(out["w"].reshape(-1).double(), torch.from_numpy(ref), atol=1e-4)
+    assert stats["n_obs"] == 20 and stats["algorithm"].startswith("relex_wei2026")
+    # exact affine trajectory is recovered exactly (intercept included)
+    exact = [(t, {"w": w0 + (0.03 * t + 0.4) * direction}) for t in steps]
+    out2, _ = extrapolate_relex_state_dicts({"w": w0}, exact, target_step=80, out_dtype=torch.float32)
+    assert torch.allclose(out2["w"], w0 + (0.03 * 80 + 0.4) * direction, atol=1e-4)
+
+
+def test_lora_relex_factor_space_equals_dense_published_algorithm_and_keeps_warm_start():
+    from src.online.relex import extrapolate_relex_lora_into_base_sd
+
+    torch.manual_seed(5)
+    out_f, in_f, r = 12, 9, 3
+    steps = list(range(1, 21))
+    w_warm = torch.randn(out_f, in_f)  # e.g. merged compiled policy (Compile -> RELEX)
+    A0 = torch.randn(r, in_f) * 0.3
+    snaps, dense = [], []
+    for t in steps:  # both factors drift + noise: realistic LoRA trajectory
+        A = A0 + 0.01 * t * torch.randn(r, in_f) * 0.1
+        B = 0.02 * t * torch.randn(out_f, r) * 0.2 + 0.01 * torch.randn(out_f, r)
+        snaps.append((t, {"layer.q_proj": {"lora_A": A, "lora_B": B}}))
+        dense.append((B @ A).numpy())
+    out, stats = extrapolate_relex_lora_into_base_sd(
+        {"layer.q_proj.weight": w_warm, "other": torch.ones(2)}, snaps, target_step=80,
+        out_dtype=torch.float32, device="cpu",
+    )
+    ref = _reference_relex_numpy(w_warm.numpy(), dense, steps, 80)
+    assert torch.allclose(out["layer.q_proj.weight"].reshape(-1).double(), torch.from_numpy(ref), atol=1e-4)
+    assert torch.equal(out["other"], torch.ones(2))
+    # the warm start is kept: with zero LoRA deltas the result is exactly the warm-start weight
+    zero = [(t, {"layer.q_proj": {"lora_A": A0, "lora_B": torch.zeros(out_f, r)}}) for t in steps]
+    out0, _ = extrapolate_relex_lora_into_base_sd({"layer.q_proj.weight": w_warm}, zero, 80, out_dtype=torch.float32, device="cpu")
+    assert torch.equal(out0["layer.q_proj.weight"], w_warm)

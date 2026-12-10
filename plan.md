@@ -27,6 +27,7 @@ Follow strictly in order (`1` → `28`). Do not jump ahead until the current box
 ### Phase 3: Gate C — Fixing Existing Baseline & Hybrid Weak Spots (§3.2, §4.4)
 9. [x] Debug and tune **`7B → 1.7B` Online Direct-OPD** (diagnose the `51.4%` collapse via LR / KL β / clipping sweep) so `Online Direct-OPD` is a genuinely strong, non-strawman baseline.
 10. [x] Fix **`Compile → RELEX`** by anchoring GRPO's KL reference to the compiled policy $\pi_{\text{compiled}}$ (instead of frozen $M_2^{\mathrm{base}}$) and run matched GPU-minute curves (`5, 10, 15, 25, 50, 100%` budget) on `1.7B` vs. Standalone Scratch GRPO / RELEX.
+    - **Correction (2026-12-10):** the Step 10 RELEX numbers (`step10_*_relex_eval.json`: 45.0 / 41.7 MATH-500) came from a non-faithful RELEX (only steps 15 and 20 observed, coefficient fit forced through the origin), which extrapolated *below* its own step-20 checkpoints. They are withdrawn. `src/online/relex.py` now implements the published algorithm (every step 1..T_cut, uncentered per-tensor rank-1 SVD, affine OLS c(t)=at+b; verified against a reference port); Step 15 re-runs Standalone RELEX and Compile → RELEX with T_cut = 20 of 80.
 
 ---
 

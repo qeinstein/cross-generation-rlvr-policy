@@ -43,6 +43,9 @@ LOG_DIR = REPO / "logs" / "pipeline"
 LOCAL_MODELS = REPO / "models_local"
 ARTIFACT_REPO = "Fluxx08/cross-generation-rlvr-artifacts"
 SEEDS = [42, 123, 456]
+# Published RELEX observes EVERY step of the prefix (steps 1..T_cut); T_cut = 20 of 80 (25%) keeps the
+# Step 10 observation budget while matching the algorithm of Wei et al. (2026).
+RELEX_OBS_STEPS = [str(t) for t in range(1, 21)]
 MIN_FREE_GB = 90.0  # headroom for merged checkpoints, vLLM merge dirs, logit caches
 
 # Repos that ship duplicate shard sets: served from an index-only local snapshot (same weights).
@@ -199,7 +202,7 @@ def online_job(
         # Step 10 protocol (Gate C): 80 steps x 4 prompts x G=8, KL 0.01 to pi_ref, RELEX from steps 15/20 -> 80
         base += [
             "--steps", "80", "--prompts-per-step", "4", "--group-size", "8", "--max-new-tokens", "768",
-            "--lr", "3e-5", "--kl-coef", "0.01", "--relex-steps", "15", "20", "--relex-target-step", "80",
+            "--lr", "3e-5", "--kl-coef", "0.01", "--relex-steps", *RELEX_OBS_STEPS, "--relex-target-step", "80",
             "--train-micro-batch-size", "2" if big else "4", "--curve-steps",
         ]
     else:
@@ -259,6 +262,18 @@ def build_jobs() -> list[Job]:
                                 suites=CODE_SUITES,
                                 extra=["--domain", "code", "--prompt-mode", pm, "--max-model-len", "3072",
                                        "--micro-batch-size", "8", "--cache-batch-size", "16"]))
+    # Step 13 (code Step-0): re-measure code gamma_CSH under the fixed sandbox (supersedes the legacy
+    # phase6_step0_code_rlvr audit). Symmetric prompt mode per pair; M2 arrays come from 13d/13e.
+    s13_base = step5_outputs("step13_code_base", "1.7B_code_base", SEEDS)[0]
+    s13_inst = step5_outputs("step13_code_inst", "1.7B_code_inst", SEEDS)[0]
+    s0_out = f"{EVALS}/step13_code_step0_audit.json"
+    jobs.append(Job(
+        "13f_code_step0", 13,
+        _py("run_step13_code_step0.py", "--m1-rl", model_arg(ACECODER),
+            "--pair", f"code_base={s13_base}:base", "--pair", f"code_inst={s13_inst}:instruct",
+            "--suites", *CODE_SUITES, "--max-model-len", "3072", "--output", s0_out),
+        done_has_key(s0_out, "complete"), [(ACECODER, None)], requires=[s13_base, s13_inst],
+    ))
 
     # Step 14: forward same-size 8B and 14B, full + hard math
     jobs.append(compile_job("14a_8b", 14, m1b=Q25_7, m1rl=Q25_7_RL, m2=Q3_8, scale="8B", prefix="step14_default",

@@ -71,7 +71,8 @@ def test_online_protocols_match_tuned_step9_and_step10_configs():
     g = jobs["15_grpo_1.7B_s42"]  # Step 10 Gate C protocol
     assert (val(g, "--steps"), val(g, "--prompts-per-step"), val(g, "--group-size")) == ("80", "4", "8")
     assert (val(g, "--lr"), val(g, "--kl-coef"), val(g, "--max-new-tokens")) == ("3e-5", "0.01", "768")
-    assert g[g.index("--relex-steps") + 1 : g.index("--relex-steps") + 3] == ["15", "20"]
+    i = g.index("--relex-steps")
+    assert g[i + 1 : i + 21] == [str(t) for t in range(1, 21)] and g[i + 21] == "--relex-target-step"
     o = jobs["15_direct_opd_1.7B_s42"]  # Step 9 tuned 100%-budget protocol
     assert (val(o, "--steps"), val(o, "--prompts-per-step"), val(o, "--lr"), val(o, "--kl-coef")) == (
         "20", "16", "1e-4", "0.0"

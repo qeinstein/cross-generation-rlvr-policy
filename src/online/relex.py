@@ -1,11 +1,66 @@
-"""Exact CPU RELEX Rank-1 Temporal Trajectory Extrapolation (Wei et al., arXiv:2605.21468)."""
+"""RELEX: rank-1 temporal trajectory extrapolation (Wei et al., arXiv:2605.21468), faithful reimplementation.
+
+Published algorithm (paper Alg. 2 and github.com/weizhepei/RELEX scripts/svd_extrapolation.py), per tensor:
+  1. Deltas from the initial weights for EVERY observed step t = 1..T_cut: Delta_t = W_t - W_0
+     (W_0 anchors the deltas but is not itself a row), stacked as M in R^{T_cut x d}. No centering.
+  2. SVD of M (via the T_cut x T_cut Gram matrix); keep the top right singular vector v_1.
+  3. Coefficients c_t = <Delta_t, v_1>.
+  4. Affine least squares over all observed points: c(t) = a t + b (with intercept).
+  5. W_hat_T = W_0 + c(T) v_1, computed in fp32 and cast to bf16.
+
+The earlier implementation in this repo used only two checkpoints (steps 15 and 20) and a fit through the
+origin, i.e. no temporal denoising and a different line; that is NOT the published method and produced
+extrapolations below the very checkpoints they were fitted on. Callers must pass the full consecutive
+prefix of checkpoints (steps 1..T_cut).
+"""
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Sequence
 
 import numpy as np
 import torch
+
+
+def _affine_ols(ts: torch.Tensor, cs: torch.Tensor) -> tuple[float, float]:
+    """Least-squares slope and intercept of c(t) = a t + b (float64)."""
+    t = ts.double()
+    c = cs.double()
+    t_mean = t.mean()
+    var = ((t - t_mean) ** 2).sum()
+    if float(var) <= 0.0:
+        raise ValueError("RELEX needs at least two distinct observed steps")
+    a = float(((t - t_mean) * (c - c.mean())).sum() / var)
+    b = float(c.mean() - a * t_mean)
+    return a, b
+
+
+def _check_steps(steps: Sequence[int]) -> torch.Tensor:
+    if len(steps) < 2:
+        raise ValueError(f"RELEX requires >= 2 observed checkpoints, got {len(steps)}")
+    if len(set(steps)) != len(steps) or min(steps) < 1:
+        raise ValueError(f"Observed steps must be distinct positive integers, got {steps}")
+    return torch.tensor([float(s) for s in steps], dtype=torch.float64)
+
+
+def _rank1_from_gram(G: torch.Tensor) -> tuple[torch.Tensor, float, float]:
+    """Top eigenpair of the KxK Gram matrix: (u_1, sigma_1, explained variance)."""
+    eigvals, eigvecs = torch.linalg.eigh(G.double())
+    top = float(eigvals[-1].clamp(min=0.0))
+    tot = float(eigvals.clamp(min=0.0).sum())
+    return eigvecs[:, -1], top**0.5, top / (tot + 1e-30)
+
+
+def _stats(explained: list[float], target_step: int, steps: Sequence[int]) -> dict:
+    return {
+        "algorithm": "relex_wei2026_affine_ols_rank1",
+        "n_tensors_extrapolated": len(explained),
+        "mean_rank1_explained_var": round(float(np.mean(explained)), 6) if explained else 0.0,
+        "min_rank1_explained_var": round(float(np.min(explained)), 6) if explained else 0.0,
+        "target_step": int(target_step),
+        "obs_steps": [int(s) for s in steps],
+        "n_obs": len(steps),
+    }
 
 
 def extrapolate_relex_state_dicts(
@@ -14,131 +69,80 @@ def extrapolate_relex_state_dicts(
     target_step: int,
     *,
     out_dtype: torch.dtype | None = None,
-) -> tuple[dict[str, torch.Tensor], dict[str, float]]:
-    """Extrapolate a model or LoRA state dict from early GRPO checkpoints to `target_step`.
-
-    Works identically for full-parameter weights AND for LoRA checkpoints (or Compile -> RELEX
-    where `base_sd` is the merged compiled warm-start pi_compiled!).
-    Uses the exact KxK Gram-matrix rank-1 SVD per parameter tensor with least-squares temporal
-    slope c(t) = slope * t.
-    """
-    if len(step_sds) < 2:
-        raise ValueError(f"RELEX requires >= 2 early checkpoints, got {len(step_sds)}")
-
+) -> tuple[dict[str, torch.Tensor], dict]:
+    """Full-parameter RELEX: extrapolate every floating tensor from checkpoints at steps 1..T_cut."""
     steps = [int(s) for s, _ in step_sds]
-    ts = torch.tensor(steps, dtype=torch.float32)
-    denom_t = float((ts * ts).sum().item())
-    if denom_t <= 0.0:
-        raise ValueError(f"Step indices must be positive, got {steps}")
-
+    ts = _check_steps(steps)
     new_sd: dict[str, torch.Tensor] = {}
-    explained_vars: list[float] = []
-
+    explained: list[float] = []
     for k, base_w in base_sd.items():
         if not base_w.is_floating_point():
             new_sd[k] = base_w.clone()
             continue
-
-        bw_f32 = base_w.detach().cpu().float()
-        deltas = torch.stack(
-            [(sd[k].detach().cpu().float() - bw_f32).reshape(-1) for _, sd in step_sds], dim=0
-        )
-        # Tiny KxK Gram matrix G = D D^T avoids large P-dimensional SVD
-        G = deltas @ deltas.T
-        eigvals, eigvecs = torch.linalg.eigh(G)
-        top_val = float(eigvals[-1].clamp(min=0.0).item())
-        tot_val = float(eigvals.clamp(min=0.0).sum().item())
-
-        if top_val < 1e-18:
-            new_sd[k] = base_w.clone()
-            continue
-
-        explained_vars.append(top_val / (tot_val + 1e-18))
-        u1 = eigvecs[:, -1]
-        v1 = (u1 @ deltas) / (top_val**0.5 + 1e-12)
-        c_obs = deltas @ v1
-        slope = float((ts * c_obs).sum().item()) / denom_t
-        c_target = slope * float(target_step)
-
+        w0 = base_w.detach().cpu().float()
+        M = torch.stack([(sd[k].detach().cpu().float() - w0).reshape(-1) for _, sd in step_sds], dim=0)
+        u1, sigma, ev = _rank1_from_gram(M @ M.T)
         target_dtype = out_dtype if out_dtype is not None else base_w.dtype
-        new_sd[k] = (bw_f32 + (c_target * v1).reshape_as(bw_f32)).to(target_dtype)
+        if sigma < 1e-12:  # tensor never moved
+            new_sd[k] = base_w.clone().to(target_dtype)
+            continue
+        explained.append(ev)
+        v1 = (u1.float() @ M) / sigma  # unit-norm top right singular vector
+        c = sigma * u1  # c_t = <Delta_t, v1>
+        a, b = _affine_ols(ts, c)
+        c_T = a * float(target_step) + b
+        new_sd[k] = (w0 + (c_T * v1).reshape_as(w0)).to(target_dtype)
+    return new_sd, _stats(explained, target_step, steps)
 
-    stats = {
-        "n_tensors_extrapolated": len(explained_vars),
-        "mean_rank1_explained_var": round(float(np.mean(explained_vars)), 6) if explained_vars else 0.0,
-        "min_rank1_explained_var": round(float(np.min(explained_vars)), 6) if explained_vars else 0.0,
-        "target_step": int(target_step),
-        "obs_steps": steps,
-    }
-    return new_sd, stats
 
-
+@torch.no_grad()
 def extrapolate_relex_lora_into_base_sd(
     base_sd: dict[str, torch.Tensor],
     lora_step_sds: Sequence[tuple[int, dict[str, dict[str, torch.Tensor]]]],
     target_step: int,
     *,
     out_dtype: torch.dtype | None = None,
-) -> tuple[dict[str, torch.Tensor], dict[str, float]]:
-    """Exact linear weight-space RELEX extrapolation for LoRA checkpoints (zero quadratic B*A distortion).
+    device: str | torch.device | None = None,
+) -> tuple[dict[str, torch.Tensor], dict]:
+    """RELEX for LoRA training, exact in weight space and computed in factor space.
 
-    Extrapolating `lora_A` and `lora_B` separately causes a quadratic O(T^2) blow-up in B(T) @ A(T)
-    whenever both factors drift. Instead, we materialize the exact effective weight delta
-    `Delta_W(t) = lora_B(t) @ lora_A(t)` per linear layer at each early checkpoint and perform
-    exact rank-1 temporal extrapolation directly in weight space: W(T) = W_0 + slope * T * v_1.
+    The trained weight at step t is W_0 + B_t A_t (W_0 = warm-start weights, e.g. the merged compiled
+    policy for Compile -> RELEX), so Delta_t = B_t A_t. With B = [B_1 .. B_K] (out x Kr) and
+    A = [A_1; ..; A_K] (Kr x in), the Gram matrix <Delta_i, Delta_j> is the block-sum of
+    (B^T B) * (A A^T)^T, and the extrapolated delta c(T) v_1 = sum_j w_j B_j A_j with
+    w_j = c(T) u_1[j] / sigma_1, i.e. one (out x Kr) @ (Kr x in) product. Identical to the dense
+    computation but never materializes K full-size deltas.
     """
-    if len(lora_step_sds) < 2:
-        raise ValueError(f"RELEX requires >= 2 early checkpoints, got {len(lora_step_sds)}")
-
     steps = [int(s) for s, _ in lora_step_sds]
-    ts = torch.tensor(steps, dtype=torch.float32)
-    denom_t = float((ts * ts).sum().item())
-    if denom_t <= 0.0:
-        raise ValueError(f"Step indices must be positive, got {steps}")
-
-    new_sd = {k: v.clone() for k, v in base_sd.items()}
-    mod_names = list(lora_step_sds[0][1].keys())
-    explained_vars: list[float] = []
-
-    for mod_name in mod_names:
+    ts = _check_steps(steps)
+    K = len(steps)
+    dev = torch.device(device) if device is not None else (
+        torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
+    )
+    new_sd = dict(base_sd)  # untouched tensors are shared (never mutated); updated ones are new tensors
+    explained: list[float] = []
+    for mod_name in lora_step_sds[0][1].keys():
         w_key = f"{mod_name}.weight"
         if w_key not in base_sd:
             raise KeyError(f"LoRA module weight '{w_key}' not found in base_sd")
-        bw_f32 = base_sd[w_key].detach().cpu().float()
-
-        deltas = torch.stack(
-            [
-                (
-                    snap[mod_name]["lora_B"].detach().cpu().float()
-                    @ snap[mod_name]["lora_A"].detach().cpu().float()
-                ).reshape(-1)
-                for _, snap in lora_step_sds
-            ],
-            dim=0,
-        )
-        G = deltas @ deltas.T
-        eigvals, eigvecs = torch.linalg.eigh(G)
-        top_val = float(eigvals[-1].clamp(min=0.0).item())
-        tot_val = float(eigvals.clamp(min=0.0).sum().item())
-
-        if top_val < 1e-18:
+        Bs = [snap[mod_name]["lora_B"].to(dev, torch.float32) for _, snap in lora_step_sds]
+        As = [snap[mod_name]["lora_A"].to(dev, torch.float32) for _, snap in lora_step_sds]
+        r = As[0].shape[0]
+        Bc = torch.cat(Bs, dim=1)  # (out, K r)
+        Ac = torch.cat(As, dim=0)  # (K r, in)
+        P = (Bc.T @ Bc) * (Ac @ Ac.T).T  # (K r, K r); block (i, j) sums to <B_i A_i, B_j A_j>
+        G = P.reshape(K, r, K, r).sum(dim=(1, 3))
+        u1, sigma, ev = _rank1_from_gram(G)
+        if sigma < 1e-12:
             continue
-
-        explained_vars.append(top_val / (tot_val + 1e-18))
-        u1 = eigvecs[:, -1]
-        v1 = (u1 @ deltas) / (top_val**0.5 + 1e-12)
-        c_obs = deltas @ v1
-        slope = float((ts * c_obs).sum().item()) / denom_t
-        c_target = slope * float(target_step)
-
+        explained.append(ev)
+        c = sigma * u1
+        a, b = _affine_ols(ts, c)
+        c_T = a * float(target_step) + b
+        w = (c_T * u1 / sigma).to(torch.float32)  # weight of each Delta_j in c(T) v_1
+        delta = (Bc * w.repeat_interleave(r).unsqueeze(0)) @ Ac
         target_dtype = out_dtype if out_dtype is not None else base_sd[w_key].dtype
-        new_sd[w_key] = (bw_f32 + (c_target * v1).reshape_as(bw_f32)).to(target_dtype)
-
-    stats = {
-        "n_tensors_extrapolated": len(explained_vars),
-        "mean_rank1_explained_var": round(float(np.mean(explained_vars)), 6) if explained_vars else 0.0,
-        "min_rank1_explained_var": round(float(np.min(explained_vars)), 6) if explained_vars else 0.0,
-        "target_step": int(target_step),
-        "obs_steps": steps,
-    }
-    return new_sd, stats
+        w0 = base_sd[w_key].to(dev, torch.float32)
+        new_sd[w_key] = (w0 + delta).to(target_dtype).cpu()
+        del Bs, As, Bc, Ac, P, delta, w0
+    return new_sd, _stats(explained, target_step, steps)

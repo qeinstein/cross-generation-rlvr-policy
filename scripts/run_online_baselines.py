@@ -475,7 +475,10 @@ def main() -> None:
     parser.add_argument("--grad-checkpointing", action="store_true")
     parser.add_argument("--vllm-rollouts", dest="vllm_rollouts", action="store_true", default=None)
     parser.add_argument("--no-vllm-rollouts", dest="vllm_rollouts", action="store_false")
-    parser.add_argument("--relex-steps", nargs="*", type=int, default=[15, 20], help="Checkpoints for CPU RELEX")
+    parser.add_argument(
+        "--relex-steps", nargs="*", type=int, default=list(range(1, 21)),
+        help="Observed prefix for RELEX: every step 1..T_cut (published algorithm)",
+    )
     parser.add_argument("--relex-target-step", type=int, default=80)
     parser.add_argument("--curve-steps", nargs="*", type=int, default=[], help="Matched GPU-minute checkpoints to save")
     parser.add_argument("--prior-compile-sec", type=float, default=0.0, help="Prior offline compile sec for compile_relex")
