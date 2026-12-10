@@ -24,8 +24,8 @@ import torch
 
 def _affine_ols(ts: torch.Tensor, cs: torch.Tensor) -> tuple[float, float]:
     """Least-squares slope and intercept of c(t) = a t + b (float64)."""
-    t = ts.double()
-    c = cs.double()
+    t = ts.detach().double().cpu()
+    c = cs.detach().double().cpu()
     t_mean = t.mean()
     var = ((t - t_mean) ** 2).sum()
     if float(var) <= 0.0:
