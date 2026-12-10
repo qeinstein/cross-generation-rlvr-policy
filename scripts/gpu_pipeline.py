@@ -285,9 +285,11 @@ def build_jobs() -> list[Job]:
     # Gate B (Llama 0-shot) withdrawal and the OLMo pre-registered gamma audit. One job per model so each
     # vLLM engine is torn down by process exit.
     diag_out = f"{EVALS}/diag_math_eval_format.json"
-    olmo_settings = ["base:768", "base:4096", "instruct:4096"]
+    # The RL-Zero-Math run answered the prompt-format question (768 tokens: 9.0%, 96.8% truncated; 4096: 50.4%),
+    # so the other OLMo models keep only the 768-vs-4096 comparison that corrects the pre-registered gamma inputs.
+    olmo_settings = ["base:768", "base:4096"]
     for dname, spec, settings in (
-        ("olmo_rlzero_math", OLMO_RLZ_MATH, olmo_settings),
+        ("olmo_rlzero_math", OLMO_RLZ_MATH, olmo_settings + ["instruct:4096"]),
         ("olmo_main_base", f"{OLMO}@main", olmo_settings),
         ("olmo_s1_base", f"{OLMO}@stage1-step1413814", olmo_settings),
         ("olmo_s1_teacher", f"{OLMO}@stage1-step1413814+{OLMO_TEACHER}:1.0", olmo_settings),
