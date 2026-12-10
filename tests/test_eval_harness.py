@@ -279,3 +279,33 @@ def test_sandbox_semantics_unchanged_and_vfork_spawn(monkeypatch):
     assert _t.time() - t0 < 5.0
     # bootstrap names do not leak into the test's globals
     assert run_code_test_isolated("assert 'cpu' not in globals() and 'runpy' not in globals()")[0]
+
+
+def test_sandbox_concurrency_never_exceeds_cpu_slots(monkeypatch):
+    """Concurrent sandboxed programs are capped (wall-clock timeouts must not depend on load)."""
+    import threading as _th
+
+    import src.eval_harness.verifiers as V
+
+    monkeypatch.setattr(V, "_SANDBOX_SLOTS", _th.BoundedSemaphore(2))
+    live, peak, lock = [0], [0], _th.Lock()
+    real_popen = V.subprocess.Popen
+
+    class Spy(real_popen):
+        def __init__(self, *a, **kw):
+            with lock:
+                live[0] += 1
+                peak[0] = max(peak[0], live[0])
+            super().__init__(*a, **kw)
+
+        def communicate(self, *a, **kw):
+            try:
+                return super().communicate(*a, **kw)
+            finally:
+                with lock:
+                    live[0] -= 1
+
+    monkeypatch.setattr(V.subprocess, "Popen", Spy)
+    res = V.verify_code_scripts_parallel(["import time; time.sleep(0.2)"] * 8, max_workers=8)
+    assert all(res) and peak[0] == 2
+    assert V.effective_cpu_count() >= 1

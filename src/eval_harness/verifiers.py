@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from typing import Any, Sequence
 
 
@@ -313,6 +314,39 @@ _SANDBOX_BOOT = (
 )
 
 
+def effective_cpu_count() -> int:
+    """CPUs this process may actually use: the min of affinity and the cgroup CPU quota.
+
+    os.cpu_count() reports host cores (e.g. 256) inside a container capped at ~27 CPUs."""
+    try:
+        n = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        n = os.cpu_count() or 1
+    for path in ("/sys/fs/cgroup/cpu.max",):  # cgroup v2
+        try:
+            quota, period = open(path).read().split()[:2]
+            if quota != "max":
+                n = min(n, max(1, int(int(quota) / int(period))))
+        except (OSError, ValueError):
+            pass
+    try:  # cgroup v1
+        q = int(open("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read())
+        per = int(open("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read())
+        if q > 0 and per > 0:
+            n = min(n, max(1, q // per))
+    except (OSError, ValueError):
+        pass
+    return max(1, n)
+
+
+# Process-wide cap on concurrently *executing* sandboxed programs. Tests are CPU-bound and judged
+# against a wall-clock timeout, so running more of them than there are CPUs makes correct-but-slow
+# programs time out spuriously (scoring depends on machine load, not on the program). Several
+# verification pools may run at once (overlapped with generation), so the cap must be global.
+# The wall-clock timeout only starts once a slot is held. Two CPUs are left for the evaluator.
+_SANDBOX_SLOTS = threading.BoundedSemaphore(max(1, effective_cpu_count() - 2))
+
+
 def run_code_test_isolated(
     script: str,
     *,
@@ -329,6 +363,7 @@ def run_code_test_isolated(
     mem_bytes = int(mem_limit_mb) * 1024 * 1024 if mem_limit_mb > 0 else 0
     tmp_path = None
     proc = None
+    _SANDBOX_SLOTS.acquire()
     try:
         with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
             f.write(script)
@@ -363,6 +398,7 @@ def run_code_test_isolated(
                 pass
         return False, ""
     finally:
+        _SANDBOX_SLOTS.release()
         if tmp_path and os.path.exists(tmp_path):
             try:
                 os.remove(tmp_path)
