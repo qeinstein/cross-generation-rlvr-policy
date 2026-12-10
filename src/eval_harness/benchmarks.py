@@ -381,8 +381,14 @@ def load_benchmark(
                     except Exception:
                         try:
                             priv = pickle.loads(zlib.decompress(base64.b64decode(priv_raw)))
+                            if isinstance(priv, str):
+                                priv = json.loads(priv)
                         except Exception:
                             priv = []
+            if not isinstance(pub, list):
+                pub = []
+            if not isinstance(priv, list):
+                priv = []
             all_tcs = [tc for tc in (pub + priv) if isinstance(tc, dict) and tc.get("testtype", "stdin") == "stdin"]
             if not all_tcs:
                 continue
