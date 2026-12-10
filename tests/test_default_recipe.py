@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -169,3 +170,53 @@ def test_end_to_end_cpu_1round_and_2round_pure_rank1_and_monotone_kl(tmp_path):
     cache_student_at_topidx_batched(m2, weak_r1, shared_vocab=vocab, batch_size=4, device="cpu")
     assert weak_r1[0]["lp_pi1"].shape == weak_r1[0]["lp_m2"].shape
     assert weak_r1[0]["ent_pi1"].shape == weak_r1[0]["ent_m2"].shape
+
+
+def _arm_stage_stub(seqs_by_seed):
+    import types
+
+    class _M:
+        def to(self, *_):
+            return self
+
+        def parameters(self):
+            return []
+
+    return {
+        "seqs_r1_by_seed": seqs_by_seed, "trackers": {s: types.SimpleNamespace(summary=lambda: {}, append_ledger=lambda p: None) for s in seqs_by_seed},
+        "spec_by_seed": {s: {"save_path": f"/tmp/arm_s{s}.pt"} for s in seqs_by_seed}, "m2_cpu": _M(),
+        "seeds": list(seqs_by_seed), "shared_vocab": 10, "tok_m2": types.SimpleNamespace(pad_token_id=0),
+        "eff_micro_bs": 4, "eff_grad_ckpt": False,
+    }
+
+
+def test_alltok_arm_uses_locked_round1_fit_with_only_the_mask_changed(monkeypatch):
+    import src.compiler.default_recipe as R
+
+    seqs = {42: [{"dummy": 1}], 123: [{"dummy": 2}]}
+    monkeypatch.setattr(R, "_multiseed_r1_stage", lambda **kw: _arm_stage_stub(seqs))
+    monkeypatch.setattr(R, "attach_rank_adapters", lambda student, rank: {})
+    target_calls, fit_calls = [], []
+    monkeypatch.setattr(R, "build_target_probs", lambda s, **kw: (target_calls.append(kw), (["t"], {"active_frac": 1.0}))[1])
+    monkeypatch.setattr(R, "fit_rank_adapter_kl", lambda *a, **kw: (fit_calls.append(kw), {"last_kl": 0.1})[1])
+    out = R.compile_alltok_raw_arm_multiseed(m1_base="a", m1_rl="b", m2_base="c",
+                                             seed_specs=[{"seed": 42}, {"seed": 123}], device="cpu")
+    C = R.DEFAULT_CONFIG
+    assert set(out) == {42, 123} and all(o["arm"] == R.ALLTOK_RAW_ARM for o in out.values())
+    assert all(kw["mask_mode"] == "alltok" and kw["shift_mode"] == "raw_rl" and kw["clip_val"] == C.clip_val
+               for kw in target_calls)
+    for kw, s in zip(fit_calls, (42, 123)):
+        assert (kw["epochs"], kw["batch_size"], kw["lr"], kw["eta_min"], kw["grad_clip"], kw["warmup_frac"]) == (
+            C.epochs_r1, C.batch_size, C.base_lr, C.eta_min, C.grad_clip, C.warmup_frac)
+        assert kw["auto_lr"] is True and kw["restore_best_epoch"] is True and kw["warm_start"] is False
+        assert kw["ref_key"] == "lp_m2" and kw["seed"] == s and kw["save_path"] == f"/tmp/arm_s{s}.pt"
+
+
+def test_alltok_arm_refuses_an_empty_prefix_cache(monkeypatch):
+    import src.compiler.default_recipe as R
+
+    monkeypatch.setattr(R, "_multiseed_r1_stage", lambda **kw: _arm_stage_stub({42: []}))
+    monkeypatch.setattr(R, "attach_rank_adapters", lambda student, rank: {})
+    with pytest.raises(RuntimeError, match="empty Round-1 prefix cache"):
+        R.compile_alltok_raw_arm_multiseed(m1_base="a", m1_rl="b", m2_base="c", seed_specs=[{"seed": 42}],
+                                           device="cpu")

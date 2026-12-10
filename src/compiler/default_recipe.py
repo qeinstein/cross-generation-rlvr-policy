@@ -680,63 +680,27 @@ def compile_fork_default(
     return result
 
 
-def compile_fork_default_multiseed(
+def _multiseed_r1_stage(
     *,
     m1_base: str,
     m1_rl: str,
     m2_base: str,
     seed_specs: Sequence[dict[str, Any]],
-    scale: str = "",
-    config: ForkCompileDefaultConfig = DEFAULT_CONFIG,
-    domain: str = "math",
-    m1_revision: str | None = None,
-    m2_revision: str | None = None,
-    m1_rl_adapter_path: str | Path | None = None,
-    prompt_mode: str = "base",
-    micro_batch_size: int = 16,
-    cache_batch_size: int = 24,
-    grad_checkpointing: bool = False,
-    device: str = "cuda",
-    ledger_path: str | Path | None = None,
-) -> dict[int, dict[str, Any]]:
-    """Multi-seed batched ForkCompile-Default (2.5-3.5x faster, bit-for-bit identical per-seed math).
-
-    Each item in `seed_specs` is a dict with:
-      - "seed": int
-      - "save_path": Path | str
-      - "cache_r1_path": Path | str | None
-      - "cache_r2_path": Path | str | None
-    Amortizes expensive 7B-14B model loads (6 total instead of 18 across 3 seeds) and vLLM engine
-    startups (2 total instead of 6) while keeping every seed's prompt pool, sampling seed, targets,
-    and Rank-1 adapter optimization strictly independent.
-    """
-    if len(seed_specs) <= 1:
-        if not seed_specs:
-            return {}
-        sp = seed_specs[0]
-        res = compile_fork_default(
-            m1_base=m1_base,
-            m1_rl=m1_rl,
-            m2_base=m2_base,
-            save_path=sp["save_path"],
-            scale=scale,
-            seed=int(sp["seed"]),
-            config=config,
-            domain=domain,
-            m1_revision=m1_revision,
-            m2_revision=m2_revision,
-            m1_rl_adapter_path=m1_rl_adapter_path,
-            prompt_mode=prompt_mode,
-            cache_r1_path=sp.get("cache_r1_path"),
-            cache_r2_path=sp.get("cache_r2_path"),
-            micro_batch_size=micro_batch_size,
-            cache_batch_size=cache_batch_size,
-            grad_checkpointing=grad_checkpointing,
-            device=device,
-            ledger_path=ledger_path,
-        )
-        return {int(sp["seed"]): res}
-
+    scale: str,
+    config: ForkCompileDefaultConfig,
+    domain: str,
+    m1_revision: str | None,
+    m2_revision: str | None,
+    m1_rl_adapter_path: str | Path | None,
+    prompt_mode: str,
+    micro_batch_size: int,
+    cache_batch_size: int,
+    grad_checkpointing: bool,
+    device: str,
+) -> dict[str, Any]:
+    """Stage 1 of multi-seed ForkCompile-Default: tokenizers, limits, prompt pools, and the Round-1 prefix +
+    logit caches (loaded from `cache_r1_path` when present, else generated and saved there). Shared verbatim
+    by the locked recipe and by the AllTok-raw comparison arm so both see identically built caches."""
     from transformers import AutoTokenizer
 
     tok_m1_kw: dict[str, Any] = {"trust_remote_code": True}
@@ -898,6 +862,87 @@ def compile_fork_default_multiseed(
                     },
                     cf,
                 )
+
+    return {
+        "tok_m2": tok_m2, "shared_vocab": shared_vocab, "seeds": seeds, "spec_by_seed": spec_by_seed,
+        "trackers": trackers, "prompts_r2_by_seed": prompts_r2_by_seed, "seqs_r1_by_seed": seqs_r1_by_seed,
+        "m2_cpu": m2_cpu, "gen_stop": gen_stop, "vllm_max_num_seqs": vllm_max_num_seqs,
+        "eff_cache_bs_m2": eff_cache_bs_m2, "eff_cache_bs_m1": eff_cache_bs_m1,
+        "eff_softmax_chunk": eff_softmax_chunk, "eff_grad_ckpt": eff_grad_ckpt, "eff_micro_bs": eff_micro_bs,
+    }
+
+
+def compile_fork_default_multiseed(
+    *,
+    m1_base: str,
+    m1_rl: str,
+    m2_base: str,
+    seed_specs: Sequence[dict[str, Any]],
+    scale: str = "",
+    config: ForkCompileDefaultConfig = DEFAULT_CONFIG,
+    domain: str = "math",
+    m1_revision: str | None = None,
+    m2_revision: str | None = None,
+    m1_rl_adapter_path: str | Path | None = None,
+    prompt_mode: str = "base",
+    micro_batch_size: int = 16,
+    cache_batch_size: int = 24,
+    grad_checkpointing: bool = False,
+    device: str = "cuda",
+    ledger_path: str | Path | None = None,
+) -> dict[int, dict[str, Any]]:
+    """Multi-seed batched ForkCompile-Default (2.5-3.5x faster, bit-for-bit identical per-seed math).
+
+    Each item in `seed_specs` is a dict with:
+      - "seed": int
+      - "save_path": Path | str
+      - "cache_r1_path": Path | str | None
+      - "cache_r2_path": Path | str | None
+    Amortizes expensive 7B-14B model loads (6 total instead of 18 across 3 seeds) and vLLM engine
+    startups (2 total instead of 6) while keeping every seed's prompt pool, sampling seed, targets,
+    and Rank-1 adapter optimization strictly independent.
+    """
+    if len(seed_specs) <= 1:
+        if not seed_specs:
+            return {}
+        sp = seed_specs[0]
+        res = compile_fork_default(
+            m1_base=m1_base,
+            m1_rl=m1_rl,
+            m2_base=m2_base,
+            save_path=sp["save_path"],
+            scale=scale,
+            seed=int(sp["seed"]),
+            config=config,
+            domain=domain,
+            m1_revision=m1_revision,
+            m2_revision=m2_revision,
+            m1_rl_adapter_path=m1_rl_adapter_path,
+            prompt_mode=prompt_mode,
+            cache_r1_path=sp.get("cache_r1_path"),
+            cache_r2_path=sp.get("cache_r2_path"),
+            micro_batch_size=micro_batch_size,
+            cache_batch_size=cache_batch_size,
+            grad_checkpointing=grad_checkpointing,
+            device=device,
+            ledger_path=ledger_path,
+        )
+        return {int(sp["seed"]): res}
+
+    st = _multiseed_r1_stage(
+        m1_base=m1_base, m1_rl=m1_rl, m2_base=m2_base, seed_specs=seed_specs, scale=scale, config=config,
+        domain=domain, m1_revision=m1_revision, m2_revision=m2_revision, m1_rl_adapter_path=m1_rl_adapter_path,
+        prompt_mode=prompt_mode, micro_batch_size=micro_batch_size, cache_batch_size=cache_batch_size,
+        grad_checkpointing=grad_checkpointing, device=device,
+    )
+    (tok_m2, shared_vocab, seeds, spec_by_seed, trackers, prompts_r2_by_seed, seqs_r1_by_seed, m2_cpu,
+     gen_stop, vllm_max_num_seqs, eff_cache_bs_m2, eff_cache_bs_m1, eff_softmax_chunk, eff_grad_ckpt,
+     eff_micro_bs) = (
+        st["tok_m2"], st["shared_vocab"], st["seeds"], st["spec_by_seed"], st["trackers"],
+        st["prompts_r2_by_seed"], st["seqs_r1_by_seed"], st["m2_cpu"], st["gen_stop"], st["vllm_max_num_seqs"],
+        st["eff_cache_bs_m2"], st["eff_cache_bs_m1"], st["eff_softmax_chunk"], st["eff_grad_ckpt"],
+        st["eff_micro_bs"],
+    )
 
     # Stage 2: Load M2_base ONCE, attach Rank-1 adapters, and fit Round 1 across all seeds
     if m2_cpu is not None:
@@ -1179,3 +1224,106 @@ def compile_fork_default_multiseed(
         if ledger_path is not None:
             trackers[s].append_ledger(ledger_path)
     return results_by_seed
+
+
+ALLTOK_RAW_ARM = "alltok_raw_1r"
+
+
+def compile_alltok_raw_arm_multiseed(
+    *,
+    m1_base: str,
+    m1_rl: str,
+    m2_base: str,
+    seed_specs: Sequence[dict[str, Any]],
+    scale: str = "",
+    config: ForkCompileDefaultConfig = DEFAULT_CONFIG,
+    domain: str = "math",
+    m1_revision: str | None = None,
+    m2_revision: str | None = None,
+    m1_rl_adapter_path: str | Path | None = None,
+    prompt_mode: str = "base",
+    micro_batch_size: int = 16,
+    cache_batch_size: int = 24,
+    grad_checkpointing: bool = False,
+    device: str = "cuda",
+    ledger_path: str | Path | None = None,
+) -> dict[int, dict[str, Any]]:
+    """Comparison arm (not the method): ForkCompile-Default Round 1 with every token shifted.
+
+    Identical to the locked recipe's Round-1 fit -- same R1 prefix cache (`cache_r1_path`, built by the
+    shared Stage-1 code when absent), raw clipped Delta_RL target, rank, epochs, LR schedule, warmup,
+    auto-LR and best-epoch restore -- except mask_mode="alltok" instead of the top-`fork_frac` forks,
+    and no Round 2 (as in the Gate A AllTok-raw arm). It isolates the token-selection choice.
+    Each seed_spec: {"seed", "save_path", "cache_r1_path"}.
+    """
+    if not seed_specs:
+        return {}
+    st = _multiseed_r1_stage(
+        m1_base=m1_base, m1_rl=m1_rl, m2_base=m2_base, seed_specs=seed_specs, scale=scale, config=config,
+        domain=domain, m1_revision=m1_revision, m2_revision=m2_revision, m1_rl_adapter_path=m1_rl_adapter_path,
+        prompt_mode=prompt_mode, micro_batch_size=micro_batch_size, cache_batch_size=cache_batch_size,
+        grad_checkpointing=grad_checkpointing, device=device,
+    )
+    seqs_r1_by_seed, trackers, spec_by_seed = st["seqs_r1_by_seed"], st["trackers"], st["spec_by_seed"]
+    if st["m2_cpu"] is not None:
+        student = st["m2_cpu"].to(device)
+    else:
+        student = load_text_causal_lm(
+            m2_base, revision=m2_revision, device=device, dtype=torch.bfloat16, attn_implementation="auto"
+        )
+    for p in student.parameters():
+        p.requires_grad = False
+    adapters = attach_rank_adapters(student, rank=config.rank)
+
+    out: dict[int, dict[str, Any]] = {}
+    try:
+        for s in st["seeds"]:
+            if not seqs_r1_by_seed[s]:
+                raise RuntimeError(f"empty Round-1 prefix cache for seed {s}")
+            targets, mask_stats = build_target_probs(
+                seqs_r1_by_seed[s], shift_mode="raw_rl", mask_mode="alltok", fork_frac=config.fork_frac,
+                clip_val=config.clip_val, seed=s,
+            )
+            fit = fit_rank_adapter_kl(
+                student,
+                adapters,
+                seqs_r1_by_seed[s],
+                targets,
+                shared_vocab=st["shared_vocab"],
+                pad_token_id=st["tok_m2"].pad_token_id,
+                epochs=config.epochs_r1,
+                batch_size=config.batch_size,
+                micro_batch_size=st["eff_micro_bs"],
+                lr=config.base_lr,
+                eta_min=config.eta_min,
+                grad_clip=config.grad_clip,
+                grad_checkpointing=st["eff_grad_ckpt"],
+                seed=s,
+                device=device,
+                save_path=spec_by_seed[s]["save_path"],
+                tracker=trackers[s],
+                warm_start=False,
+                auto_lr=True,
+                ref_key="lp_m2",
+                warmup_frac=config.warmup_frac,
+                restore_best_epoch=True,
+                stage_name="adapter_fit",
+            )
+            if ledger_path is not None:
+                trackers[s].append_ledger(ledger_path)
+            out[s] = {
+                "arm": ALLTOK_RAW_ARM,
+                "config": {**config.to_dict(), "mask_mode": "alltok", "shift_mode": "raw_rl", "rounds": 1},
+                "mask_stats": mask_stats,
+                "fit": fit,
+                "compute": trackers[s].summary(),
+                "adapter_path": str(spec_by_seed[s]["save_path"]),
+            }
+    finally:
+        for ad in adapters.values():
+            ad.reset_adapter()
+        del student, adapters
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    return out

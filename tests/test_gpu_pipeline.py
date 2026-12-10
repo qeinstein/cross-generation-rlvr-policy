@@ -150,3 +150,24 @@ def test_gpu_release_overlap_runs_independent_job_and_holds_dependent_job(tmp_pa
     assert all(pl.state["jobs"][n]["status"] == "done" for n in "ABC")
     out = capsys.readouterr().out
     assert "GPU released by A" in out and "waiting for A" in out
+
+
+def test_compile_jobs_carry_alltok_arm_and_need_both_evals(tmp_path, monkeypatch):
+    import json as _json
+
+    jobs = {j.name: j for j in gp.build_jobs()}
+    for n in ("13d_code_base", "13e_code_inst", "14a_8b", "14b_14b", "13g_alltok_0.6B", "13g_alltok_4B"):
+        assert "--alltok-raw-arm" in jobs[n].argv, n
+    j = jobs["13g_alltok_1.7B"]
+    assert set(j.requires) == set(gp.step5_outputs("step5_default", "1.7B", gp.SEEDS))
+    suites = ["math500", "math500_hard_p32", "amc23", "gsm8k", "aime_24_26"]
+    monkeypatch.setattr(gp, "REPO", tmp_path)
+    for p in j.outputs:
+        f = tmp_path / p
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(_json.dumps({"eval": {s: {} for s in suites}}))
+    assert not j.done()
+    for p in j.outputs:
+        (tmp_path / p).write_text(_json.dumps({"eval": {s: {} for s in suites},
+                                               "alltok_raw_eval": {s: {} for s in suites}}))
+    assert j.done()

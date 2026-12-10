@@ -155,7 +155,10 @@ def compile_job(
     m1_rev: str | None = None,
     m2_rev: str | None = None,
     m1rl_adapter: str | None = None,
+    alltok_arm: bool = True,
+    requires: list[str] | None = None,
 ) -> Job:
+    """ForkCompile-Default compile + eval for 3 seeds, plus (by default) the AllTok-raw comparison arm."""
     argv = _py(
         "run_step5_verify_default.py",
         "--m1-base", model_arg(m1b), "--m1-rl", model_arg(m1rl), "--m2-base", model_arg(m2),
@@ -167,10 +170,15 @@ def compile_job(
         argv += ["--m2-revision", m2_rev]
     if m1rl_adapter:
         argv += ["--m1-rl-adapter", m1rl_adapter]
+    if alltok_arm:
+        argv += ["--alltok-raw-arm"]
     models = [(m1b, m1_rev), (m1rl, m1_rev if m1rl_adapter else None), (m2, m2_rev)]
+    outs = step5_outputs(prefix, scale, SEEDS)
+    done_default = done_eval_keys(outs, suites)
+    done_arm = done_eval_keys(outs, suites, key="alltok_raw_eval")
     return Job(
-        name, step, argv, done_eval_keys(step5_outputs(prefix, scale, SEEDS), suites), models,
-        requires=[m1rl_adapter] if m1rl_adapter else [], outputs=step5_outputs(prefix, scale, SEEDS),
+        name, step, argv, (lambda: done_default() and done_arm()) if alltok_arm else done_default, models,
+        requires=([m1rl_adapter] if m1rl_adapter else []) + (requires or []), outputs=outs,
     )
 
 
@@ -308,6 +316,16 @@ def build_jobs() -> list[Job]:
             "--suites", *CODE_SUITES, "--max-model-len", "3072", "--output", s0_out),
         done_has_key(s0_out, "complete"), [(ACECODER, None)], requires=[s13_base, s13_inst], outputs=[s0_out],
     ))
+
+    # Step 13 (AllTok-raw arm on the completed math pairs): fork adapters + evals already exist in
+    # step5_default_*; only the comparison arm is fit (Round-1 caches regenerated, same prompts/seeds) and
+    # evaluated on the same five suites. Placed after the rest of Step 13 so the core finishes first.
+    step13_math_suites = ["math500", "math500_hard_p32", "amc23", "gsm8k", "aime_24_26"]
+    for scale, m1b, m1rl, m2 in (("0.6B", Q25_7, Q25_7_RL, Q3_06), ("1.7B", Q25_15, Q25_15_RL, Q3_17),
+                                 ("4B", Q25_14, Q25_14_RL, Q3_4)):
+        jobs.append(compile_job(f"13g_alltok_{scale}", 13, m1b=m1b, m1rl=m1rl, m2=m2, scale=scale,
+                                prefix="step5_default", suites=step13_math_suites, extra=[],
+                                requires=step5_outputs("step5_default", scale, SEEDS)))
 
     # Step 14: forward same-size 8B and 14B, full + hard math
     jobs.append(compile_job("14a_8b", 14, m1b=Q25_7, m1rl=Q25_7_RL, m2=Q3_8, scale="8B", prefix="step14_default",

@@ -17,7 +17,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.compiler.default_recipe import DEFAULT_CONFIG, compile_fork_default_multiseed
+from src.compiler.default_recipe import (
+    ALLTOK_RAW_ARM,
+    DEFAULT_CONFIG,
+    compile_alltok_raw_arm_multiseed,
+    compile_fork_default_multiseed,
+)
 from src.eval_harness.model_loader import AdapterSpec
 from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
 
@@ -45,6 +50,12 @@ def main() -> None:
     parser.add_argument("--out-dir", default="results/evals")
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
     parser.add_argument("--gpu-mem-util", type=float, default=0.92)
+    parser.add_argument(
+        "--alltok-raw-arm",
+        action="store_true",
+        help="Also fit + evaluate the AllTok-raw comparison arm (locked R1 fit, every token shifted) per seed; "
+        "results go to the 'alltok_raw_compile' / 'alltok_raw_eval' keys of the same per-seed JSON",
+    )
     args = parser.parse_args()
 
     adapter_dir = Path(args.adapter_dir)
@@ -54,6 +65,7 @@ def main() -> None:
 
     reports: dict[int, dict] = {}
     adapter_paths: dict[int, Path] = {}
+    cache_r1_by_seed: dict[int, Path] = {}
 
     # Stage 1: Compile ForkCompile-Default for every missing seed (batched across seeds -> 3x fewer model loads!)
     pending_compile_specs: list[dict] = []
@@ -89,6 +101,7 @@ def main() -> None:
                 if cand.exists():
                     reuse_r1 = cand
             cache_r1 = reuse_r1 or (adapter_dir / f"cache_r1_{args.scale}_s{seed}.pt")
+            cache_r1_by_seed[seed] = cache_r1
             cache_r2 = adapter_dir / f"cache_r2_{args.scale}_s{seed}.pt"
             pending_compile_specs.append(
                 {
@@ -129,6 +142,50 @@ def main() -> None:
                 flush=True,
             )
 
+    # Stage 1b: AllTok-raw comparison arm (reuses the Round-1 prefix cache when it exists)
+    arm_paths: dict[int, Path] = {}
+    if args.alltok_raw_arm:
+        arm_specs: list[dict] = []
+        for seed in args.seeds:
+            arm_paths[seed] = adapter_dir / f"alltok_raw_{args.scale.lower()}_s{seed}.pt"
+            if "alltok_raw_compile" in reports[seed] and arm_paths[seed].exists():
+                continue
+            cache_r1 = cache_r1_by_seed.get(seed)
+            if cache_r1 is None:
+                cand = Path(args.reuse_r1_cache_dir) / f"cache_{args.scale}_s{seed}.pt" if args.reuse_r1_cache_dir else None
+                cache_r1 = cand if cand is not None and cand.exists() else adapter_dir / f"cache_r1_{args.scale}_s{seed}.pt"
+            arm_specs.append({"seed": seed, "save_path": arm_paths[seed], "cache_r1_path": cache_r1,
+                              "_cache_preexisting": cache_r1.exists()})
+        if arm_specs:
+            arm_map = compile_alltok_raw_arm_multiseed(
+                m1_base=args.m1_base,
+                m1_rl=args.m1_rl,
+                m2_base=args.m2_base,
+                seed_specs=arm_specs,
+                scale=args.scale,
+                config=DEFAULT_CONFIG,
+                domain=args.domain,
+                m1_revision=args.m1_revision,
+                m2_revision=args.m2_revision,
+                m1_rl_adapter_path=args.m1_rl_adapter,
+                prompt_mode=args.prompt_mode,
+                micro_batch_size=args.micro_batch_size,
+                cache_batch_size=args.cache_batch_size,
+                grad_checkpointing=args.grad_checkpointing,
+                ledger_path=args.ledger,
+            )
+            for sp in arm_specs:
+                seed = sp["seed"]
+                comp = dict(arm_map[seed])
+                # Prefixes are shared with the default adapter only when its R1 cache was still on disk; a
+                # regenerated cache uses the same prompts and sampling seed, but vLLM sampling is not
+                # guaranteed bit-identical across runs.
+                comp["prefixes_shared_with_default"] = bool(sp["_cache_preexisting"])
+                reports[seed]["alltok_raw_compile"] = comp
+                atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{seed}.json", reports[seed])
+                print(f"[Step5 {args.scale} s{seed}] {ALLTOK_RAW_ARM} fit done "
+                      f"(shared prefixes={comp['prefixes_shared_with_default']})", flush=True)
+
     # Stage 2: Single persistent vLLM session evaluating Base + all compiled seeds with zero missing cells
     pending_variants: list[tuple[str, list[AdapterSpec], int]] = []
     any_base = next(
@@ -146,12 +203,15 @@ def main() -> None:
             reports[s]["base_eval"] = any_base
             atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
 
-    seed_by_vname: dict[str, int] = {}
+    seed_by_vname: dict[str, tuple[int, str]] = {}
+    eval_keys = ["eval"] + (["alltok_raw_eval"] if args.alltok_raw_arm else [])
     for s in args.seeds:
-        if "eval" not in reports[s] or any(b not in reports[s]["eval"] for b in args.benchmarks):
-            vname = f"s{s}_default"
-            seed_by_vname[vname] = s
-            pending_variants.append((vname, [AdapterSpec(path=str(adapter_paths[s]), scale=DEFAULT_CONFIG.alpha)], s))
+        for key in eval_keys:
+            if key not in reports[s] or any(b not in reports[s][key] for b in args.benchmarks):
+                vname = f"s{s}_default" if key == "eval" else f"s{s}_alltok_raw"
+                ad = adapter_paths[s] if key == "eval" else arm_paths[s]
+                seed_by_vname[vname] = (s, key)
+                pending_variants.append((vname, [AdapterSpec(path=str(ad), scale=DEFAULT_CONFIG.alpha)], s))
 
     if not pending_variants:
         print(f"[Step5 {args.scale}] All evaluations already complete!", flush=True)
@@ -163,15 +223,15 @@ def main() -> None:
                 reports[s].setdefault("base_eval", {}).update(v_bench)
                 atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
         else:
-            s = seed_by_vname[vname]
-            reports[s].setdefault("eval", {}).update(v_bench)
+            s, key = seed_by_vname[vname]
+            reports[s].setdefault(key, {}).update(v_bench)
             atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
 
     # Compute strictly missing suites so partial-suite resume never re-evaluates completed suites
     missing_suites: list[str] = []
     for b in args.benchmarks:
         base_missing = any(b not in reports[s].get("base_eval", {}) for s in args.seeds)
-        eval_missing = any(b not in reports[s].get("eval", {}) for s in args.seeds)
+        eval_missing = any(b not in reports[s].get(k, {}) for s in args.seeds for k in eval_keys)
         if base_missing or eval_missing:
             missing_suites.append(b)
     if not missing_suites:
