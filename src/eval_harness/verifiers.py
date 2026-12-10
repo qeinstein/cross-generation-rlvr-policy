@@ -7,7 +7,6 @@ import functools
 import math
 import os
 import re
-import resource
 import signal
 import subprocess
 import sys
@@ -290,18 +289,28 @@ def extract_python_code(raw: str, prompt_prefix: str = "", entry_point: str | No
     return text
 
 
-def _sandbox_preexec(cpu_sec: int, mem_bytes: int):
-    """Apply hard CPU, address-space, and process-group limits in the child subprocess."""
-    os.setsid()
-    try:
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_sec, cpu_sec))
-    except (ValueError, OSError):
-        pass
-    if mem_bytes > 0:
-        try:
-            resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
-        except (ValueError, OSError):
-            pass
+# Resource limits are applied by a tiny bootstrap *inside* the child interpreter instead of a
+# preexec_fn. A preexec_fn forces CPython to fork() the parent, which copies the page tables of the
+# (100+ GB virtual, CUDA-mapped, many-threaded) evaluator process and holds its mmap lock while doing
+# so, stalling every other thread (vLLM prompt rendering) for the duration. Without preexec_fn,
+# CPython spawns with vfork(), whose cost is independent of the parent's size. The limits are
+# identical (RLIMIT_CPU, RLIMIT_AS, new session/process group) and are set before any test code runs.
+_SANDBOX_BOOT = (
+    "import resource, runpy, sys\n"
+    "cpu, mem, path = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]\n"
+    "try:\n"
+    "    resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))\n"
+    "except (ValueError, OSError):\n"
+    "    pass\n"
+    "if mem > 0:\n"
+    "    try:\n"
+    "        resource.setrlimit(resource.RLIMIT_AS, (mem, mem))\n"
+    "    except (ValueError, OSError):\n"
+    "        pass\n"
+    "del cpu, mem, resource\n"
+    "sys.argv = [path]\n"
+    "runpy.run_path(path, run_name='__main__')\n"
+)
 
 
 def run_code_test_isolated(
@@ -326,12 +335,12 @@ def run_code_test_isolated(
             tmp_path = f.name
 
         proc = subprocess.Popen(
-            [sys.executable, "-I", tmp_path],
+            [sys.executable, "-I", "-c", _SANDBOX_BOOT, str(cpu_sec), str(mem_bytes), tmp_path],
             stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
-            preexec_fn=lambda: _sandbox_preexec(cpu_sec, mem_bytes),
+            start_new_session=True,  # setsid(): killpg(proc.pid) reaps the whole tree; vfork-compatible
         )
         out, _ = proc.communicate(input=stdin_data, timeout=timeout_sec)
         return proc.returncode == 0, out or ""

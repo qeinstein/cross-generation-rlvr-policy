@@ -243,3 +243,39 @@ def test_atomic_write_and_presets(tmp_path: Path):
         "mmlu_nonmath",
         "arc_challenge",
     ]
+
+
+def test_sandbox_semantics_unchanged_and_vfork_spawn(monkeypatch):
+    """The sandbox must keep its exact semantics while never passing preexec_fn (which forces a
+    fork() of the huge evaluator process and stalls vLLM via the mmap lock)."""
+    import subprocess as _sp
+
+    seen = {}
+    real_popen = _sp.Popen
+
+    def spy(*a, **kw):
+        seen.update(kw)
+        return real_popen(*a, **kw)
+
+    monkeypatch.setattr(_sp, "Popen", spy)
+    ok, out = run_code_test_isolated("assert __name__ == '__main__'\nprint('hi')")
+    assert ok and out.strip() == "hi"
+    assert seen.get("preexec_fn") is None and seen.get("start_new_session") is True
+    # failures / exit codes propagate
+    assert not run_code_test_isolated("assert 1 == 2")[0]
+    assert not run_code_test_isolated("import sys; sys.exit(3)")[0]
+    assert run_code_test_isolated("import sys; sys.exit(0)")[0]
+    # stdin is delivered
+    ok, out = run_code_test_isolated("print(int(input()) * 2)", stdin_data="21\n")
+    assert ok and out.strip() == "42"
+    # address-space limit is enforced before test code runs
+    assert not run_code_test_isolated("x = bytearray(600 * 1024 * 1024)", mem_limit_mb=256)[0]
+    assert run_code_test_isolated("x = bytearray(64 * 1024 * 1024)", mem_limit_mb=1024)[0]
+    # CPU-time limit kills a spinning child even with a generous wall-clock timeout
+    import time as _t
+
+    t0 = _t.time()
+    assert not run_code_test_isolated("while True: pass", timeout_sec=1.0)[0]
+    assert _t.time() - t0 < 5.0
+    # bootstrap names do not leak into the test's globals
+    assert run_code_test_isolated("assert 'cpu' not in globals() and 'runpy' not in globals()")[0]
