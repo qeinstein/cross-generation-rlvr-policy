@@ -1,0 +1,83 @@
+{
+  "config": {
+    "fork_frac": 0.2,
+    "tau_delta": 0.25,
+    "rank": 1,
+    "alpha": 1.0,
+    "n_prefixes_r1": 256,
+    "n_prefixes_r2": 256,
+    "top_k": 32,
+    "max_new_tokens": 640,
+    "epochs_r1": 6,
+    "epochs_r2": 4,
+    "batch_size": 16,
+    "clip_val": 3.0,
+    "base_lr": 0.001,
+    "eta_min": 1e-05,
+    "warmup_frac": 0.1,
+    "grad_clip": 1.0
+  },
+  "shared_vocab": 151665,
+  "shift_diagnostics": {
+    "n_seqs": 256,
+    "total_tokens": 115728,
+    "mean_entropy_m2": 0.35027,
+    "fork_tau_80": 0.68863,
+    "median_abs_delta_rl_forks": 0.317,
+    "mean_abs_delta_rl_forks": 0.39905,
+    "raw_absorbed_frac_forks": 0.26111,
+    "raw_absorbed_frac_forks_top1": 0.363,
+    "raw_absorbed_frac_routine": 0.35007
+  },
+  "auto_triggered_round2": false,
+  "rounds_executed": 1,
+  "round1": {
+    "mask_stats": {
+      "total_tokens": 115728,
+      "active_tokens": 23146,
+      "active_frac": 0.200003,
+      "fork_tau": 0.688631
+    },
+    "fit": {
+      "n_seqs": 256,
+      "steps": 96,
+      "lr_used": 0.0009927,
+      "kl_init": 0.019708,
+      "first_kl": 0.018764,
+      "last_kl": 0.008224,
+      "n_trainable_params": 1089536,
+      "adapter_bytes": 4481657
+    }
+  },
+  "compute": {
+    "run_id": "fork_default_1.7b_s42",
+    "scale": "1.7B",
+    "method": "fork_compile_default",
+    "started_utc": "2026-12-09T21:08:05.842865+00:00",
+    "gpu_name": "NVIDIA A100-SXM4-40GB",
+    "n_gpus": 1,
+    "peak_vram_gb": 32.914,
+    "prefix_gen_sec": 67.63,
+    "logit_cache_sec": 21.81,
+    "adapter_fit_sec": 85.69,
+    "offline_e2e_sec": 175.13,
+    "online_train_sec": 0.0,
+    "relex_cpu_sec": 0.0,
+    "merge_sec": 0.0,
+    "eval_sec": 0.0,
+    "total_wall_sec": 181.13,
+    "gpu_hours": 0.05031,
+    "hourly_rate_usd": 2.5,
+    "estimated_cost_usd": 0.1258,
+    "stages_sec": {
+      "adapter_fit": 85.69,
+      "logit_cache": 21.81,
+      "prefix_gen": 67.63
+    },
+    "stage_calls": {
+      "adapter_fit": 1,
+      "logit_cache": 1,
+      "prefix_gen": 1
+    }
+  }
+}
