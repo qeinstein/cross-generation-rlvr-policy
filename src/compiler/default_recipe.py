@@ -50,6 +50,19 @@ from .rank_adapter import RankKLinear, attach_rank_adapters, load_rank_adapters,
 from .targets import build_target_probs, build_token_mask, compute_shift_diagnostics
 
 
+def prefix_stop_strings(domain: str, prompt_mode: str) -> tuple[str, ...]:
+    """Stop strings for unlabeled prefix generation, matched to the prompt format.
+
+    Base-format code prompts end inside an open ```python fence, so the first ``` the model emits is the
+    closing fence. Chat (instruct) responses OPEN with ```python, so a ``` stop would end every response
+    at its first token; there the chat model's own end-of-turn terminates generation (same convention
+    as the evaluation harness, which uses no fence stop in instruct mode).
+    """
+    if domain.lower() == "code":
+        return () if prompt_mode == "instruct" else ("\n```", "```", "\n\nTask:", "\nTask:")
+    return ("\n\nProblem:", "\nProblem:")  # math: unchanged
+
+
 @dataclass(frozen=True)
 class ForkCompileDefaultConfig:
     """Frozen hyperparameter specification for ForkCompile-Default (never tuned per model)."""
@@ -310,11 +323,7 @@ def compile_fork_default(
     eff_softmax_chunk = int(lim["softmax_chunk"])
     eff_grad_ckpt = bool(lim["grad_ckpt"])
     eff_micro_bs = int(lim["micro_bs"])
-    gen_stop = (
-        ("\n```", "```", "\n\nTask:", "\nTask:")
-        if domain.lower() == "code"
-        else ("\n\nProblem:", "\nProblem:")
-    )
+    gen_stop = prefix_stop_strings(domain, prompt_mode)
 
     # Load or build calibration prompt pool (R1 = first 256, R2 = next 256, strictly disjoint)
     if prompts_r1 is None or prompts_r2 is None:
@@ -755,11 +764,7 @@ def compile_fork_default_multiseed(
     eff_softmax_chunk = int(lim["softmax_chunk"])
     eff_grad_ckpt = bool(lim["grad_ckpt"])
     eff_micro_bs = int(lim["micro_bs"])
-    gen_stop = (
-        ("\n```", "```", "\n\nTask:", "\nTask:")
-        if domain.lower() == "code"
-        else ("\n\nProblem:", "\nProblem:")
-    )
+    gen_stop = prefix_stop_strings(domain, prompt_mode)
 
     loader_fn = (
         load_unlabeled_code_calibration_prompts

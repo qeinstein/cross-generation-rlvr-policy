@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.compiler.default_recipe import prefix_stop_strings
 from src.compiler.offline_baselines import fit_rank1_offline_dpo, fit_rank1_offline_sft
 from src.compiler.offline_compiler import (
     generate_unlabeled_prefixes_vllm,
@@ -113,11 +114,7 @@ def main() -> None:
         prompt_mode=args.prompt_mode,
         tokenizer=tok_m2,
     )
-    gen_stop = (
-        ("\n```", "```", "\n\nTask:", "\nTask:")
-        if args.domain == "code"
-        else ("\n\nProblem:", "\nProblem:")
-    )
+    gen_stop = prefix_stop_strings(args.domain, args.prompt_mode)  # no ``` stop for chat-format code
 
     pm_suffix = f"_{args.prompt_mode}" if args.prompt_mode != "base" else ""
     tag = f"{args.scale.lower().replace('.', '')}_{args.domain}{pm_suffix}_s{args.seed}"

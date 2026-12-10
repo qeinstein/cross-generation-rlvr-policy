@@ -364,3 +364,19 @@ def test_grouped_prefix_generation_fuses_groups_with_per_request_seed_and_lora(m
     res2 = oc.generate_unlabeled_prefixes_vllm_grouped("/nonexistent/model", mixed)
     assert len(calls) == 2 and created["max_loras"] == 1
     assert int(res2[0][0]["ids"][-1]) == 30 and int(res2[1][0]["ids"][-1]) == 42
+
+
+def test_prefix_stop_strings_match_prompt_format():
+    """Instruct (chat) code responses open with ```python: a ``` stop would truncate them to ~0 tokens."""
+    from src.compiler.default_recipe import prefix_stop_strings
+    from src.online.vllm_rollout import truncate_at_stop_strings
+
+    assert prefix_stop_strings("code", "instruct") == ()
+    assert "```" in prefix_stop_strings("code", "base")
+    assert prefix_stop_strings("math", "base") == prefix_stop_strings("math", "instruct") == ("\n\nProblem:", "\nProblem:")
+    chat_reply = "```python\ndef f(x):\n    return x\n```"
+    tok = _CharTok()
+    ids = torch.tensor(_ids(chat_reply))
+    n_base, _ = truncate_at_stop_strings(tok, ids, list(prefix_stop_strings("code", "base")))
+    assert n_base <= 1  # demonstrates the bug the instruct setting avoids
+    assert not prefix_stop_strings("code", "instruct")
