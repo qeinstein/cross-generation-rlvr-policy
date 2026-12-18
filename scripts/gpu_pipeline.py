@@ -374,9 +374,10 @@ def build_jobs() -> list[Job]:
         jobs.append(online_job(f"15_grpo_14B_s{s}", 15, "grpo", m2=Q3_14, scale="14B", seed=s,
                                suites=MATH_SUITES_HARD, big=True))
 
-    # Step 16: OLMo-3 7B Stage 1 -> Stage 2 (compile + RELEX + Direct-OPD / S2D-OPD)
+    # Step 16: OLMo-3 7B Stage 1 -> Stage 2 (pre-registered relex_dominant test: compile + RELEX only).
     # OLMo-3 Stage-2 is a long-CoT model (>60% truncated at 768 tokens per diag_math_eval_format.json);
-    # evaluate its math suites at 4096 tokens.
+    # evaluate its math suites at 4096 tokens. Direct-OPD/S2D-OPD are omitted here because the Stage-1
+    # teacher is 6.4% vs 42.2% Stage-2 base; strong OLMo-3 RLVR transfer is evaluated in Steps 17 and 18.
     jobs.append(compile_job("16_olmo_compile", 16, m1b=OLMO, m1rl=OLMO, m2=OLMO, scale="olmo3_7b_s1s2",
                             prefix="step16_default", suites=MATH_SUITES, m1_rev=OLMO_S1, m2_rev=OLMO_S2,
                             m1rl_adapter=OLMO_TEACHER,
@@ -386,9 +387,6 @@ def build_jobs() -> list[Job]:
         oc = dict(m2=OLMO, m2_rev=OLMO_S2, scale="olmo3_7b_s1s2", seed=s, suites=MATH_SUITES, big=True,
                   eval_max_new_tokens=4096)
         jobs.append(online_job(f"16_grpo_olmo_s{s}", 16, "grpo", **oc))
-        for meth in ("direct_opd", "s2d_opd"):
-            jobs.append(online_job(f"16_{meth}_olmo_s{s}", 16, meth, m1b=OLMO, m1rl=OLMO, m1_rev=OLMO_S1,
-                                   m1rl_adapter=OLMO_TEACHER, **oc))
 
     # Step 17: same-format multi-domain composition (+ MMLU-500 / ARC-C retention for Step 21)
     comp_suites = ["math500", "humaneval_plus", "mbpp_plus", "mmlu_500", "arc_challenge"]
