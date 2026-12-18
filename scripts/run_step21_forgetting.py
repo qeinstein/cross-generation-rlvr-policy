@@ -27,6 +27,12 @@ def main() -> None:
     parser.add_argument("--revision", default=None)
     parser.add_argument("--scale", required=True)
     parser.add_argument("--adapters", nargs="+", required=True, help="SEED=PATH entries, e.g. 42=results/.../s42.pt")
+    parser.add_argument(
+        "--alltok-adapters",
+        nargs="*",
+        default=[],
+        help="Optional AllTok-raw SEED=PATH entries evaluated in the same vLLM session (saved to alltok_raw_eval)",
+    )
     parser.add_argument("--suites", nargs="+", default=["mmlu_500", "arc_challenge"])
     parser.add_argument("--prompt-mode", default="base", choices=["base", "instruct", "math_4shot"])
     parser.add_argument("--gpu-mem-util", type=float, default=0.92)
@@ -40,6 +46,13 @@ def main() -> None:
             raise FileNotFoundError(f"Missing compiled adapter for seed {seed_s}: {path}")
         seed_paths.append((int(seed_s), path))
 
+    alltok_paths: list[tuple[int, str]] = []
+    for raw in args.alltok_adapters:
+        seed_s, path = raw.split("=", 1)
+        if not Path(path).exists():
+            raise FileNotFoundError(f"Missing AllTok-raw adapter for seed {seed_s}: {path}")
+        alltok_paths.append((int(seed_s), path))
+
     report: dict = {
         "meta": {
             "experiment": "step21_forgetting",
@@ -48,18 +61,23 @@ def main() -> None:
             "scale": args.scale,
             "suites": list(args.suites),
             "adapters": {str(s): p for s, p in seed_paths},
+            "alltok_adapters": {str(s): p for s, p in alltok_paths},
         },
         "base_eval": {},
         "eval": {},
+        "alltok_raw_eval": {},
     }
     out_path = Path(args.output)
 
     variants = [("__base__", [], seed_paths[0][0])]
     variants += [(f"fork_s{s}", [AdapterSpec(path=p, scale=1.0)], s) for s, p in seed_paths]
+    variants += [(f"alltok_s{s}", [AdapterSpec(path=p, scale=1.0)], s) for s, p in alltok_paths]
 
     def _on_done(vname: str, v_bench: dict) -> None:
         if vname == "__base__":
             report["base_eval"].update(v_bench)
+        elif vname.startswith("alltok_"):
+            report["alltok_raw_eval"].setdefault(vname, {}).update(v_bench)
         else:
             report["eval"].setdefault(vname, {}).update(v_bench)
         atomic_write_json(out_path, report)

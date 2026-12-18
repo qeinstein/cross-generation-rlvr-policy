@@ -114,6 +114,46 @@ def test_gpu_pipeline_eviction_invalidates_fetched_and_olmo_eval_budgets():
     assert ("org/model_b", None) in pipe.fetched
 
 
+def test_locked_reviewer_hardening_jobs_in_gpu_pipeline():
+    import scripts.gpu_pipeline as gp
+
+    jobs = {j.name: j for j in gp.build_jobs()}
+
+    # 1. Code pillar v2 uses Base->Base AceCoder-Base; Step 17 qwen3_8b also uses AceCoder-Base
+    argv_13d2 = jobs["13d_code_base_v2"].argv
+    assert gp.CODER_7_BASE in argv_13d2
+    assert any("AceCoder-Qwen2.5-Coder-7B-Base-Rule" in x for x in argv_13d2)
+    assert "13e_code_inst_v2" in jobs
+    assert "13f_code_step0_base_v2" in jobs
+    argv_17q = jobs["17_qwen3_8b_s42"].argv
+    assert gp.CODER_7_BASE in argv_17q
+    assert any("AceCoder-Qwen2.5-Coder-7B-Base-Rule" in x for x in argv_17q)
+
+    # 2. Step 14 hard-math teacher evals & Step 15 compute-budget curves + 14B compile->RELEX
+    assert "14c_teacher_hard_math_7b" in jobs
+    assert "14c_teacher_hard_math_14b" in jobs
+    for name in ("15_grpo_1.7B_s42", "15_grpo_8B_s42", "15_grpo_14B_s42"):
+        argv = jobs[name].argv
+        assert "--eval-curve" in argv
+        idx = argv.index("--curve-steps")
+        assert argv[idx + 1 : idx + 4] == ["10", "20", "40"]
+    assert "15_compile_relex_14B_s42" in jobs
+    assert "--eval-curve" in jobs["15_compile_relex_14B_s42"].argv()
+
+    # 3. Step 16 Option 1 (no direct_opd / s2d_opd on 6.4% S1 teacher)
+    assert "16_direct_opd_olmo_s42" not in jobs
+    assert "16_s2d_opd_olmo_s42" not in jobs
+
+    # 4. Steps 18-19 AllTok cross-tokenizer ablations + Step 21 AllTok-raw forgetting comparison
+    for name in ("18_ct_alltok_llama31_8b_s42", "19_ct_alltok_qwen35_9b_s42"):
+        argv = jobs[name].argv
+        assert "--fork-frac" in argv and argv[argv.index("--fork-frac") + 1] == "1.0"
+        assert "--no-round2" in argv
+    argv_21 = jobs["21_forgetting_8B"].argv
+    assert "--alltok-adapters" in argv_21
+    assert any("alltok_raw_8b_s42.pt" in x for x in argv_21)
+
+
 def test_code_calibration_loader_filters_mbpp_task_ids():
     if not HAS_TORCH:
         return
@@ -197,6 +237,7 @@ if __name__ == "__main__":
     test_math_verifier_large_integers_and_unbracketed_lists()
     test_runner_per_suite_max_new_tokens_override()
     test_gpu_pipeline_eviction_invalidates_fetched_and_olmo_eval_budgets()
+    test_locked_reviewer_hardening_jobs_in_gpu_pipeline()
     test_code_calibration_loader_filters_mbpp_task_ids()
     test_oov_tokens_masked_not_replaced_with_eos()
     print("ALL AUDIT REGRESSION TESTS PASSED")

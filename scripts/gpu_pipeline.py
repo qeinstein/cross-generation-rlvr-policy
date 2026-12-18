@@ -51,12 +51,16 @@ RELEX_OBS_STEPS = [str(t) for t in range(1, 21)]
 MIN_FREE_GB = 90.0  # headroom for merged checkpoints, vLLM merge dirs, logit caches
 
 # Repos that ship duplicate shard sets: served from an index-only local snapshot (same weights).
-LOCAL_SNAPSHOT_REPOS = {"TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule"}
+LOCAL_SNAPSHOT_REPOS = {
+    "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule",
+    "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Base-Rule",
+}
 
 # ---- Models ---------------------------------------------------------------------------------
 Q25_15, Q25_15_RL = "Qwen/Qwen2.5-1.5B", "hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo"
 Q25_7, Q25_7_RL = "Qwen/Qwen2.5-7B", "hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo"
 Q25_14, Q25_14_RL = "Qwen/Qwen2.5-14B", "hkust-nlp/Qwen-2.5-14B-SimpleRL-Zoo"
+CODER_7_BASE, ACECODER_BASE = "Qwen/Qwen2.5-Coder-7B", "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Base-Rule"
 CODER_7, ACECODER = "Qwen/Qwen2.5-Coder-7B-Instruct", "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule"
 Q3_06, Q3_17, Q3_17_INST = "Qwen/Qwen3-0.6B-Base", "Qwen/Qwen3-1.7B-Base", "Qwen/Qwen3-1.7B"
 Q3_4, Q3_8, Q3_14 = "Qwen/Qwen3-4B-Base", "Qwen/Qwen3-8B-Base", "Qwen/Qwen3-14B-Base"
@@ -141,6 +145,10 @@ def adapter_path(scale: str, seed: int) -> str:
     return f"{ADAPTERS}/fork_default_{scale.lower()}_s{seed}.pt"
 
 
+def alltok_adapter_path(scale: str, seed: int) -> str:
+    return f"{ADAPTERS}/alltok_raw_{scale.lower()}_s{seed}.pt"
+
+
 def compile_job(
     name: str,
     step: int,
@@ -203,6 +211,7 @@ def online_job(
     big: bool = False,
     max_model_len: int | None = None,
     eval_max_new_tokens: int | None = None,
+    curve_steps: list[int] | None = None,
 ) -> Job:
     """Online baseline with the tuned Step 9 (OPD) / Step 10 (GRPO, Compile->RELEX) protocols."""
     out = f"{EVALS}/step{step}_{method}_{scale.lower()}_s{seed}.json"
@@ -221,12 +230,16 @@ def online_job(
     if big:
         base += ["--grad-checkpointing"]
     if method in ("grpo", "compile_relex"):
-        # Step 10 protocol (Gate C): 80 steps x 4 prompts x G=8, KL 0.01 to pi_ref, RELEX from steps 15/20 -> 80
+        # Step 10 protocol (Gate C): 80 steps x 4 prompts x G=8, KL 0.01 to pi_ref, RELEX from steps 1..20 -> 80
         base += [
             "--steps", "80", "--prompts-per-step", "4", "--group-size", "8", "--max-new-tokens", "768",
             "--lr", "3e-5", "--kl-coef", "0.01", "--relex-steps", *RELEX_OBS_STEPS, "--relex-target-step", "80",
-            "--train-micro-batch-size", "2" if big else "4", "--curve-steps",
+            "--train-micro-batch-size", "2" if big else "4",
         ]
+        if curve_steps:
+            base += ["--curve-steps", *[str(c) for c in curve_steps], "--eval-curve"]
+        else:
+            base += ["--curve-steps"]
     else:
         # Step 9 tuned 100%-budget protocol: 20 steps x 16 prompts, lr 1e-4 cosine, KL 0, 512 tokens
         base += [
@@ -276,11 +289,24 @@ def build_jobs() -> list[Job]:
     jobs: list[Job] = []
 
     # Step 13 (remainder): 1.7B Code, Base and Instruct targets
+    # Step 13 (code, v1 legacy Instruct->Base archived): kept so existing done files stay green, while v2
+    # below runs the matched-format Base->Base pair (AceCoder-Base) + fixed <think> / leak-free Instruct pair.
     for nm, m2, pm, scale, prefix in (
         ("13d_code_base", Q3_17, "base", "1.7B_code_base", "step13_code_base"),
         ("13e_code_inst", Q3_17_INST, "instruct", "1.7B_code_inst", "step13_code_inst"),
     ):
         jobs.append(compile_job(nm, 13, m1b=CODER_7, m1rl=ACECODER, m2=m2, scale=scale, prefix=prefix,
+                                suites=CODE_SUITES,
+                                extra=["--domain", "code", "--prompt-mode", pm, "--max-model-len", "3072",
+                                       "--micro-batch-size", "8", "--cache-batch-size", "16"]))
+    # Step 13 (code, v2 clean): Base->Base uses Qwen2.5-Coder-7B -> AceCoder-Qwen2.5-Coder-7B-Base-Rule
+    # with balanced MBPP+HumanEval calibration prompts (zero MBPP+ task_id leakage); Instruct->Instruct
+    # re-runs after the Qwen3 <think>->EOS masking fix + harder Alpaca coding prompts.
+    for nm, m1b, m1rl, m2, pm, scale, prefix in (
+        ("13d_code_base_v2", CODER_7_BASE, ACECODER_BASE, Q3_17, "base", "1.7B_code_base_v2", "step13_code_base_v2"),
+        ("13e_code_inst_v2", CODER_7, ACECODER, Q3_17_INST, "instruct", "1.7B_code_inst_v2", "step13_code_inst_v2"),
+    ):
+        jobs.append(compile_job(nm, 13, m1b=m1b, m1rl=m1rl, m2=m2, scale=scale, prefix=prefix,
                                 suites=CODE_SUITES,
                                 extra=["--domain", "code", "--prompt-mode", pm, "--max-model-len", "3072",
                                        "--micro-batch-size", "8", "--cache-batch-size", "16"]))
@@ -321,6 +347,16 @@ def build_jobs() -> list[Job]:
             "--suites", *CODE_SUITES, "--max-model-len", "3072", "--output", s0_out),
         done_has_key(s0_out, "complete"), [(ACECODER, None)], requires=[s13_base, s13_inst], outputs=[s0_out],
     ))
+    s13_base_v2 = step5_outputs("step13_code_base_v2", "1.7B_code_base_v2", SEEDS)[0]
+    s0_base_v2_out = f"{EVALS}/step13_code_step0_base_v2.json"
+    jobs.append(Job(
+        "13f_code_step0_base_v2", 13,
+        _py("run_step13_code_step0.py", "--m1-rl", model_arg(ACECODER_BASE),
+            "--pair", f"code_base_v2={s13_base_v2}:base",
+            "--suites", *CODE_SUITES, "--max-model-len", "3072", "--output", s0_base_v2_out),
+        done_has_key(s0_base_v2_out, "complete"), [(ACECODER_BASE, None)],
+        requires=[s13_base_v2], outputs=[s0_base_v2_out],
+    ))
 
     # Step 13 (AllTok-raw arm on the completed math pairs): fork adapters + evals already exist in
     # step5_default_*; only the comparison arm is fit (Round-1 caches regenerated, same prompts/seeds) and
@@ -332,23 +368,32 @@ def build_jobs() -> list[Job]:
                                 prefix="step5_default", suites=step13_math_suites, extra=[],
                                 requires=step5_outputs("step5_default", scale, SEEDS)))
 
-    # Step 14: forward same-size 8B and 14B, full + hard math
+    # Step 14: forward same-size 8B and 14B, full + hard math + teacher hard-math gamma_CSH evals
     jobs.append(compile_job("14a_8b", 14, m1b=Q25_7, m1rl=Q25_7_RL, m2=Q3_8, scale="8B", prefix="step14_default",
                             suites=MATH_SUITES_HARD,
                             extra=["--micro-batch-size", "8", "--cache-batch-size", "16", "--grad-checkpointing"]))
     jobs.append(compile_job("14b_14b", 14, m1b=Q25_14, m1rl=Q25_14_RL, m2=Q3_14, scale="14B", prefix="step14_default",
                             suites=MATH_SUITES_HARD,
                             extra=["--micro-batch-size", "4", "--cache-batch-size", "8", "--grad-checkpointing"]))
+    hard_only = ["aime_24_26", "olympiadbench"]
+    for tag, m1rl in (("7b", Q25_7_RL), ("14b", Q25_14_RL)):
+        t_out = f"{EVALS}/step14_teacher_hard_math_{tag}.json"
+        jobs.append(Job(
+            f"14c_teacher_hard_math_{tag}", 14,
+            _py("run_eval.py", "--model", model_arg(m1rl), "--suites", *hard_only, "--seed", "42", "--output", t_out),
+            done_eval_keys([t_out], hard_only, key="benchmarks"), [(m1rl, None)], outputs=[t_out],
+        ))
 
     # Step 15: Pillar 1 offline (Rank-1 SFT / DPO) + 100%-budget online baselines, 3 seeds each.
     p1 = [
         # scale, m1b, m1rl, m2, domain, prompt_mode, suites, compile json prefix, big, max_model_len
         ("0.6B", Q25_7, Q25_7_RL, Q3_06, "math", "base", MATH_SUITES, "step5_default", False, None),
         ("1.7B", Q25_15, Q25_15_RL, Q3_17, "math", "base", MATH_SUITES, "step5_default", False, None),
-        ("1.7B_code_base", CODER_7, ACECODER, Q3_17, "code", "base", CODE_SUITES, "step13_code_base", False, 3072),
+        ("1.7B_code_base_v2", CODER_7_BASE, ACECODER_BASE, Q3_17, "code", "base", CODE_SUITES, "step13_code_base_v2", False, 3072),
         ("4B", Q25_14, Q25_14_RL, Q3_4, "math", "base", MATH_SUITES, "step5_default", False, None),
         ("8B", Q25_7, Q25_7_RL, Q3_8, "math", "base", MATH_SUITES_HARD, "step14_default", True, None),
     ]
+    curve_scales = {"1.7B", "8B"}
     for scale, m1b, m1rl, m2, dom, pm, suites, cprefix, big, mml in p1:
         for s in SEEDS:
             off_out = f"{EVALS}/step15_offline_{scale.lower()}_s{s}.json"
@@ -361,18 +406,24 @@ def build_jobs() -> list[Job]:
                 off_argv += ["--max-model-len", str(mml)]
             jobs.append(Job(f"15_offline_{scale}_s{s}", 15, off_argv, done_has_key(off_out, "variants"),
                             [(m1rl, None), (m2, None)], outputs=[off_out]))
+            c_steps = [10, 20, 40] if (scale in curve_scales and s == 42) else None
             common = dict(m2=m2, scale=scale, seed=s, suites=suites, domain=dom, prompt_mode=pm, big=big,
                           max_model_len=mml)
-            jobs.append(online_job(f"15_grpo_{scale}_s{s}", 15, "grpo", **common))
+            jobs.append(online_job(f"15_grpo_{scale}_s{s}", 15, "grpo", curve_steps=c_steps, **common))
             cj = step5_outputs(cprefix, scale, [s])[0]
             jobs.append(online_job(f"15_compile_relex_{scale}_s{s}", 15, "compile_relex",
-                                   init_adapter=adapter_path(scale, s), compile_json=cj, **common))
+                                   init_adapter=adapter_path(scale, s), compile_json=cj,
+                                   curve_steps=c_steps, **common))
             for meth in ("direct_opd", "s2d_opd"):
                 jobs.append(online_job(f"15_{meth}_{scale}_s{s}", 15, meth, m1b=m1b, m1rl=m1rl, **common))
-    # 14B Standalone RELEX: required by Step 22 to score the preregistered Qwen2.5-14B -> Qwen3-14B pair
+    # 14B Standalone RELEX (3 seeds, pre-registered pair) + s42 Compile->RELEX curve (forward-upgrade warm-start)
     for s in SEEDS:
+        c_steps_14 = [10, 20, 40] if s == 42 else None
         jobs.append(online_job(f"15_grpo_14B_s{s}", 15, "grpo", m2=Q3_14, scale="14B", seed=s,
-                               suites=MATH_SUITES_HARD, big=True))
+                               suites=MATH_SUITES_HARD, big=True, curve_steps=c_steps_14))
+    jobs.append(online_job("15_compile_relex_14B_s42", 15, "compile_relex", m2=Q3_14, scale="14B", seed=42,
+                           suites=MATH_SUITES_HARD, big=True, init_adapter=adapter_path("14B", 42),
+                           compile_json=step5_outputs("step14_default", "14B", [42])[0], curve_steps=[10, 20, 40]))
 
     # Step 16: OLMo-3 7B Stage 1 -> Stage 2 (pre-registered relex_dominant test: compile + RELEX only).
     # OLMo-3 Stage-2 is a long-CoT model (>60% truncated at 768 tokens per diag_math_eval_format.json);
@@ -389,10 +440,11 @@ def build_jobs() -> list[Job]:
         jobs.append(online_job(f"16_grpo_olmo_s{s}", 16, "grpo", **oc))
 
     # Step 17: same-format multi-domain composition (+ MMLU-500 / ARC-C retention for Step 21)
+    # Both OLMo-3 and Qwen3-8B now use strictly Base->Base RLVR teachers (zero Instruct->Base mismatch).
     comp_suites = ["math500", "humaneval_plus", "mbpp_plus", "mmlu_500", "arc_challenge"]
     for scale, m2, mmb, mmr, mcb, mcr in (
         ("olmo3_7b", OLMO, OLMO, OLMO_RLZ_MATH, OLMO, OLMO_RLZ_CODE),
-        ("qwen3_8b", Q3_8, Q25_7, Q25_7_RL, CODER_7, ACECODER),
+        ("qwen3_8b", Q3_8, Q25_7, Q25_7_RL, CODER_7_BASE, ACECODER_BASE),
     ):
         for s in SEEDS:
             out = f"{EVALS}/step17_composition_{scale}_s{s}.json"
@@ -434,6 +486,19 @@ def build_jobs() -> list[Job]:
                 c_argv += ["--m1-revision", m1rev]
             jobs.append(Job(f"{step}_ct_opd_{scale}_s{s}", step, c_argv, done_has_key(out, "variants"),
                             [(m1b, m1rev), (m1rl, None), (m2, None)], outputs=[out]))
+        # 1-seed AllTok cross-tokenizer ablation (fork_frac=1.0, 1R) on Llama-3.1-8B & Qwen3.5-9B
+        if scale in ("llama31_8b", "qwen35_9b"):
+            at_prefix = f"step{step}_ct_alltok_{scale}"
+            at_argv = _py("run_pillar34_cross_tokenizer_multiseed.py", "--m1-base", m1b, "--m1-rl", m1rl,
+                          "--m2-base", m2, "--scale", scale, "--prompt-mode", pm, "--seeds", "42",
+                          "--fork-frac", "1.0", "--no-round2",
+                          "--suites", *CT_SUITES, "--out-prefix", at_prefix, "--grad-checkpointing")
+            if m1rev:
+                at_argv += ["--m1-revision", m1rev]
+            at_outs = [f"{EVALS}/{at_prefix}_s42.json"]
+            jobs.append(Job(f"{step}_ct_alltok_{scale}_s42", step, at_argv,
+                            done_eval_keys(at_outs, CT_SUITES),
+                            [(m1b, m1rev), (m1rl, None), (m2, None)], outputs=at_outs))
 
     # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B)
     for scale, m1b, m1rl, m2 in (("4B", Q25_14, Q25_14_RL, Q3_4), ("8B", Q25_7, Q25_7_RL, Q3_8)):
@@ -444,17 +509,21 @@ def build_jobs() -> list[Job]:
         jobs.append(Job(f"20_sweeps_{scale}", 20, argv, done_has_key(out, "variants"),
                         [(m1b, None), (m1rl, None), (m2, None)], outputs=[out]))
 
-    # Step 21: non-domain forgetting (composed adapters are covered by Step 17's MMLU/ARC suites)
+    # Step 21: non-domain forgetting (ForkCompile-Default + AllTok-raw in one vLLM session;
+    # composed adapters are covered by Step 17's MMLU/ARC suites)
     for scale, m2, rev in (("1.7B", Q3_17, None), ("8B", Q3_8, None), ("14B", Q3_14, None),
                            ("olmo3_7b_s1s2", OLMO, OLMO_S2)):
         out = f"{EVALS}/step21_forgetting_{scale.lower()}.json"
         ads = [adapter_path(scale, s) for s in SEEDS]
+        at_ads = [alltok_adapter_path(scale, s) for s in SEEDS]
         argv = _py("run_step21_forgetting.py", "--base", m2, "--scale", scale,
-                   "--adapters", *[f"{s}={a}" for s, a in zip(SEEDS, ads)], "--output", out)
+                   "--adapters", *[f"{s}={a}" for s, a in zip(SEEDS, ads)],
+                   "--alltok-adapters", *[f"{s}={a}" for s, a in zip(SEEDS, at_ads)],
+                   "--output", out)
         if rev:
             argv += ["--revision", rev]
         jobs.append(Job(f"21_forgetting_{scale}", 21, argv, done_has_key(out, "complete"), [(m2, rev)],
-                        requires=ads, outputs=[out]))
+                        requires=ads + at_ads, outputs=[out]))
     return jobs
 
 

@@ -102,7 +102,9 @@ def load_unlabeled_code_calibration_prompts(
     except Exception:
         pass
 
-    prompts: list[str] = []
+    mbpp_prompts: list[str] = []
+    alpaca_mbpp_prompts: list[str] = []
+    alpaca_docstring_prompts: list[str] = []
     errors: list[str] = []
     # 1. MBPP train + validation splits, excluding any task_id or text present in MBPP+ test
     for sp in ("train", "validation"):
@@ -118,43 +120,81 @@ def load_unlabeled_code_calibration_prompts(
                     continue
                 tlist = row.get("test_list") or []
                 first_t = str(tlist[0]) if tlist else ""
-                prompts.append(format_mbpp_prompt(txt, first_t, prompt_mode=prompt_mode, tokenizer=tokenizer))
+                mbpp_prompts.append(format_mbpp_prompt(txt, first_t, prompt_mode=prompt_mode, tokenizer=tokenizer))
         except Exception as exc:
             errors.append(f"mbpp/{sp}: {exc}")
 
-    # 2. Supplement with iamtarun/python_code_instructions_18k_alpaca if more prompts are needed (e.g. 512 for 2R)
-    if len(prompts) < n_prompts:
-        try:
-            ds2 = load_dataset("iamtarun/python_code_instructions_18k_alpaca", split="train")
-            for row in ds2:
-                inst = str(row.get("instruction", "")).strip()
-                if not inst or len(inst) > 600:
-                    continue
-                norm = re.sub(r"\s+", " ", inst.lower())
-                if norm in test_texts or any(f"def {ep}(" in norm for ep in test_entry_points):
-                    continue
-                inp_txt = str(row.get("input", "")).strip()
-                full_task = f"{inst}\nInput: {inp_txt}" if inp_txt else inst
-                prompts.append(
-                    format_mbpp_prompt(
-                        full_task,
-                        "write a clean, self-contained Python function",
-                        prompt_mode=prompt_mode,
-                        tokenizer=tokenizer,
-                    )
+    # 2. Load leak-free iamtarun/python_code_instructions_18k_alpaca prompts:
+    #    - In base mode, extract function-signature/docstring headers (HumanEval-style) so calibration
+    #      covers BOTH MBPP-style ("Task: ...") and HumanEval-style ("def fn(...): \"\"\"...\"\"\"")
+    #      completions (~50/50 mix, eliminating format skew).
+    #    - In instruct mode, prioritize these harder/diverse instructions over trivial MBPP one-liners
+    #      so post-trained students have non-trivial fork entropy.
+    try:
+        from src.eval_harness.benchmarks import format_humaneval_prompt
+
+        ds2 = load_dataset("iamtarun/python_code_instructions_18k_alpaca", split="train")
+        target_cap = max(n_prompts * 2, 1024)
+        for row in ds2:
+            inst = str(row.get("instruction", "")).strip()
+            if not inst or len(inst) > 600:
+                continue
+            norm = re.sub(r"\s+", " ", inst.lower())
+            if norm in test_texts or any(f"def {ep}(" in norm for ep in test_entry_points):
+                continue
+            inp_txt = str(row.get("input", "")).strip()
+            full_task = f"{inst}\nInput: {inp_txt}" if inp_txt else inst
+            alpaca_mbpp_prompts.append(
+                format_mbpp_prompt(
+                    full_task,
+                    "write a clean, self-contained Python function",
+                    prompt_mode=prompt_mode,
+                    tokenizer=tokenizer,
                 )
-                if len(prompts) >= max(n_prompts * 2, 1024):
-                    break
-        except Exception as exc:
-            errors.append(f"python_code_instructions_18k_alpaca: {exc}")
+            )
+            if prompt_mode == "base" and len(alpaca_docstring_prompts) < target_cap:
+                out_code = str(row.get("output", "") or "")
+                m_def = re.search(r"^(def\s+([a-zA-Z_]\w*)\s*\([^)]*\)\s*(?:->\s*[^:\n]+)?\s*:)", out_code, flags=re.M)
+                if m_def and m_def.group(2).lower() not in test_entry_points:
+                    doc = inst.replace('"""', "'''").strip()
+                    sig = m_def.group(1).strip()
+                    he_stub = f'{sig}\n    """{doc}"""\n'
+                    alpaca_docstring_prompts.append(
+                        format_humaneval_prompt(he_stub, prompt_mode="base", tokenizer=tokenizer)
+                    )
+            if len(alpaca_mbpp_prompts) >= target_cap and (
+                prompt_mode != "base" or len(alpaca_docstring_prompts) >= target_cap
+            ):
+                break
+    except Exception as exc:
+        errors.append(f"python_code_instructions_18k_alpaca: {exc}")
+
+    rng = random.Random(seed)
+    rng.shuffle(mbpp_prompts)
+    rng.shuffle(alpaca_mbpp_prompts)
+    rng.shuffle(alpaca_docstring_prompts)
+
+    if prompt_mode == "instruct" and alpaca_mbpp_prompts:
+        # Prioritize harder Alpaca coding instructions; supplement with MBPP if needed
+        prompts = (alpaca_mbpp_prompts + mbpp_prompts)[:n_prompts]
+    elif prompt_mode == "base" and alpaca_docstring_prompts:
+        # Balanced 50/50 mix of MBPP-style and HumanEval-docstring completion formats
+        mbpp_pool = mbpp_prompts + alpaca_mbpp_prompts
+        n_doc = min(len(alpaca_docstring_prompts), n_prompts // 2)
+        n_mbpp = min(len(mbpp_pool), n_prompts - n_doc)
+        prompts = mbpp_pool[:n_mbpp] + alpaca_docstring_prompts[:n_doc]
+        if len(prompts) < n_prompts:
+            rem = mbpp_pool[n_mbpp:] + alpaca_docstring_prompts[n_doc:]
+            prompts.extend(rem[: n_prompts - len(prompts)])
+        rng.shuffle(prompts)
+    else:
+        prompts = (mbpp_prompts + alpaca_mbpp_prompts)[:n_prompts]
 
     if len(prompts) < n_prompts:
         raise RuntimeError(
             f"Loaded only {len(prompts)} code calibration prompts (requested {n_prompts}); errors={errors}"
         )
 
-    rng = random.Random(seed)
-    rng.shuffle(prompts)
     return prompts[:n_prompts]
 
 

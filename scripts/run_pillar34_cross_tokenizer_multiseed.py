@@ -97,6 +97,11 @@ def main() -> None:
     parser.add_argument("--cache-batch-size", type=int, default=16)
     parser.add_argument("--grad-checkpointing", action="store_true")
     parser.add_argument("--use-bpm", action="store_true")
+    parser.add_argument(
+        "--no-round2",
+        action="store_true",
+        help="Disable automatic Round-2 moving anchor (used by the 1R AllTok cross-tokenizer ablation)",
+    )
     parser.add_argument("--adapter-dir", default="results/adapters/pillar34")
     parser.add_argument("--out-dir", default="results/evals")
     parser.add_argument("--out-prefix", required=True)
@@ -110,6 +115,8 @@ def main() -> None:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     variant_tag = "bpm" if args.use_bpm else "shared_support"
+    if args.fork_frac >= 0.999:
+        variant_tag = f"{variant_tag}_alltok"
 
     tok_stu = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
     if tok_stu.pad_token_id is None:
@@ -167,7 +174,12 @@ def main() -> None:
 
     if pending_compile_seeds:
         trackers = {
-            s: ComputeTracker(run_id=f"ct_{args.scale.lower()}_{variant_tag}_s{s}", scale=args.scale, method=f"ct_{variant_tag}")
+            s: ComputeTracker(
+                run_id=f"ct_{args.scale.lower()}_{variant_tag}_s{s}",
+                scale=args.scale,
+                method=f"ct_{variant_tag}",
+                n_gpus=1,
+            )
             for s in pending_compile_seeds
         }
         prompts_r1: dict[int, list[str]] = {}
@@ -279,7 +291,7 @@ def main() -> None:
         try:
             for s in pending_compile_seeds:
                 diag = compute_cross_tokenizer_shift_diagnostics(seqs_r1[s], fork_frac=args.fork_frac)
-                run_r2 = should_run_round2(diag, tau_delta=args.tau_delta)
+                run_r2 = (not args.no_round2) and should_run_round2(diag, tau_delta=args.tau_delta)
                 targets_r1, stats_r1 = build_cross_tokenizer_targets(
                     seqs_r1[s], shift_mode="raw_rl", fork_frac=args.fork_frac
                 )
@@ -304,8 +316,9 @@ def main() -> None:
                     warmup_frac=0.10,
                     restore_best_epoch=True,
                 )
+                audit_frac = args.fork_frac if args.fork_frac < 0.99 else DEFAULT_CONFIG.fork_frac
                 reports[s]["tokenizer_invariance_audit"] = audit_tokenizer_invariance(
-                    seqs_r1[s], tok_stu, tok_tea, fork_frac=args.fork_frac, use_cached_alignment=True
+                    seqs_r1[s], tok_stu, tok_tea, fork_frac=audit_frac, use_cached_alignment=True
                 )
                 reports[s]["compile"] = {
                     "shift_diagnostics": diag,
