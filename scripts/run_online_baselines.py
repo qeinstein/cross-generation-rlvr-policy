@@ -485,6 +485,7 @@ def main() -> None:
     parser.add_argument("--eval-curve", action="store_true", help="Evaluate all saved --curve-steps checkpoints")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
+    parser.add_argument("--eval-max-new-tokens", type=int, default=None, help="Optional max_new_tokens override for eval suites")
     parser.add_argument("--gpu-mem-util", type=float, default=0.88)
     parser.add_argument("--ckpt-dir", default="artifacts/checkpoints/online")
     parser.add_argument("--output", required=True)
@@ -508,7 +509,7 @@ def main() -> None:
     ckpt_root.mkdir(parents=True, exist_ok=True)
     out_file = Path(args.output)
 
-    tracker = ComputeTracker(run_id=ckpt_root.name, scale=args.scale, method=args.method)
+    tracker = ComputeTracker(run_id=ckpt_root.name, scale=args.scale, method=args.method, n_gpus=1)
 
     tok_m2_kw = {"trust_remote_code": True}
     if args.m2_revision is not None:
@@ -516,6 +517,7 @@ def main() -> None:
     tok = AutoTokenizer.from_pretrained(args.m2_base, **tok_m2_kw)
     if tok.pad_token_id is None:
         tok.pad_token_id = tok.eos_token_id
+    tok.truncation_side = "left"
 
     shared_vocab = len(tok)
     if args.m1_base:
@@ -525,8 +527,14 @@ def main() -> None:
         tok_m1 = AutoTokenizer.from_pretrained(args.m1_base, **tok_m1_kw)
         shared_vocab = min(shared_vocab, len(tok_m1))
 
+    # Keep vision tower intact on student so save_pretrained() writes complete VL checkpoints (e.g. Qwen3.5-9B).
     student = load_text_causal_lm(
-        args.m2_base, revision=args.m2_revision, device="cuda", dtype=torch.bfloat16, attn_implementation="auto"
+        args.m2_base,
+        revision=args.m2_revision,
+        device="cuda",
+        dtype=torch.bfloat16,
+        attn_implementation="auto",
+        drop_vision_tower=False,
     )
     if args.init_adapter:
         merge_rank_adapters_into_model(student, [AdapterSpec.parse(args.init_adapter)])
@@ -639,7 +647,6 @@ def main() -> None:
     curve_ckpts: dict[int, dict] = {}
     step_logs: list[dict] = []
     pool_idx = 0
-    t_train_start = time.perf_counter()
 
     m2_low = args.m2_base.lower()
     if gpu_prof.is_80gb_class:
@@ -682,6 +689,8 @@ def main() -> None:
         except Exception as e:
             print(f"[{args.method}] Colocated vLLM rollout fallback to HF generate ({e})", flush=True)
             vllm_rollout_engine = None
+
+    t_train_start = time.perf_counter()
 
     import contextlib
 
@@ -1058,7 +1067,7 @@ def main() -> None:
                     out_dtype=torch.bfloat16,
                 )
 
-    final_train_sec = round(time.perf_counter() - t_train_start, 2)
+    final_train_sec = round(float(tracker.stage_seconds.get("online_train", time.perf_counter() - t_train_start)), 2)
     final_dir = ckpt_root / "final"
     final_lora_pt: Path | None = None
     if args.lora_rank > 0:
@@ -1102,8 +1111,11 @@ def main() -> None:
     atomic_write_json(out_file, report)
 
     if not args.skip_eval:
+        base_rec_len = recommend_max_model_len(args.suites, model_id=args.m2_base)
+        if args.eval_max_new_tokens is not None:
+            base_rec_len = max(base_rec_len, int(args.eval_max_new_tokens) + 1024)
         eval_max_len = args.max_model_len or (
-            max(3072, recommend_max_model_len(args.suites)) if args.prompt_mode == "math_4shot" else None
+            max(3072, base_rec_len) if args.prompt_mode == "math_4shot" else (base_rec_len if args.eval_max_new_tokens else None)
         )
         if args.lora_rank > 0 and args.eval_curve and curve_ckpts:
             # Evaluate all LoRA curve checkpoints + final in ONE persistent multi-LoRA vLLM session!
@@ -1130,6 +1142,7 @@ def main() -> None:
                 prompt_mode=args.prompt_mode,
                 seed=args.seed,
                 max_model_len=eval_max_len,
+                max_new_tokens_override=args.eval_max_new_tokens,
                 max_lora_rank=max(32, args.lora_rank),
                 gpu_memory_utilization=args.gpu_mem_util,
                 on_variant_done=_on_done,
@@ -1144,6 +1157,7 @@ def main() -> None:
                         prompt_mode=args.prompt_mode,
                         seed=args.seed,
                         max_model_len=eval_max_len,
+                        max_new_tokens_override=args.eval_max_new_tokens,
                         gpu_memory_utilization=args.gpu_mem_util,
                     )
                     report["curve_evals"][f"step_{st_num}"] = c_ev["benchmarks"]
@@ -1155,6 +1169,7 @@ def main() -> None:
                 prompt_mode=args.prompt_mode,
                 seed=args.seed,
                 max_model_len=eval_max_len,
+                max_new_tokens_override=args.eval_max_new_tokens,
                 gpu_memory_utilization=args.gpu_mem_util,
             )
             report["final_eval"] = final_eval["benchmarks"]
@@ -1168,6 +1183,7 @@ def main() -> None:
                 prompt_mode=args.prompt_mode,
                 seed=args.seed,
                 max_model_len=eval_max_len,
+                max_new_tokens_override=args.eval_max_new_tokens,
                 gpu_memory_utilization=args.gpu_mem_util,
             )
             report["relex_eval"] = relex_eval["benchmarks"]

@@ -901,7 +901,8 @@ def cache_cross_tokenizer_teacher_on_forks(
                     )
                 for k_i, sc in zip(bpm_indices, scores):
                     seqs[seq_i][key][t_val, k_i] = sc
-                    seqs[seq_i][mask_key][t_val, k_i] = True
+                    if float(sc) > -1e8:
+                        seqs[seq_i][mask_key][t_val, k_i] = True
             del out_seq, seq_logits, past_kv
 
     # Recompute canonical shared_mask cleanly as exact intersection across all teacher keys

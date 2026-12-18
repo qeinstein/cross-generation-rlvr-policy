@@ -697,6 +697,8 @@ def _multiseed_r1_stage(
     cache_batch_size: int,
     grad_checkpointing: bool,
     device: str,
+    method: str = "fork_compile_default",
+    run_id_prefix: str = "fork_default",
 ) -> dict[str, Any]:
     """Stage 1 of multi-seed ForkCompile-Default: tokenizers, limits, prompt pools, and the Round-1 prefix +
     logit caches (loaded from `cache_r1_path` when present, else generated and saved there). Shared verbatim
@@ -739,7 +741,12 @@ def _multiseed_r1_stage(
     seeds = [int(sp["seed"]) for sp in seed_specs]
     spec_by_seed = {int(sp["seed"]): sp for sp in seed_specs}
     trackers = {
-        s: ComputeTracker(run_id=f"fork_default_{scale.lower() or 'run'}_s{s}", scale=scale, method="fork_compile_default")
+        s: ComputeTracker(
+            run_id=f"{run_id_prefix}_{scale.lower() or 'run'}_s{s}",
+            scale=scale,
+            method=method,
+            n_gpus=1,
+        )
         for s in seeds
     }
 
@@ -934,6 +941,7 @@ def compile_fork_default_multiseed(
         domain=domain, m1_revision=m1_revision, m2_revision=m2_revision, m1_rl_adapter_path=m1_rl_adapter_path,
         prompt_mode=prompt_mode, micro_batch_size=micro_batch_size, cache_batch_size=cache_batch_size,
         grad_checkpointing=grad_checkpointing, device=device,
+        method=ALLTOK_RAW_ARM, run_id_prefix=ALLTOK_RAW_ARM,
     )
     (tok_m2, shared_vocab, seeds, spec_by_seed, trackers, prompts_r2_by_seed, seqs_r1_by_seed, m2_cpu,
      gen_stop, vllm_max_num_seqs, eff_cache_bs_m2, eff_cache_bs_m1, eff_softmax_chunk, eff_grad_ckpt,
@@ -1263,6 +1271,7 @@ def compile_alltok_raw_arm_multiseed(
         domain=domain, m1_revision=m1_revision, m2_revision=m2_revision, m1_rl_adapter_path=m1_rl_adapter_path,
         prompt_mode=prompt_mode, micro_batch_size=micro_batch_size, cache_batch_size=cache_batch_size,
         grad_checkpointing=grad_checkpointing, device=device,
+        method=ALLTOK_RAW_ARM, run_id_prefix=ALLTOK_RAW_ARM,
     )
     seqs_r1_by_seed, trackers, spec_by_seed = st["seqs_r1_by_seed"], st["trackers"], st["spec_by_seed"]
     if st["m2_cpu"] is not None:
@@ -1308,7 +1317,16 @@ def compile_alltok_raw_arm_multiseed(
                 warmup_frac=config.warmup_frac,
                 restore_best_epoch=True,
                 stage_name="adapter_fit",
+                alpha=config.alpha,
             )
+            e2e_s = (
+                float(trackers[s].stage_seconds.get("prefix_gen", 0.0))
+                + float(trackers[s].stage_seconds.get("logit_cache", 0.0))
+                + float(trackers[s].stage_seconds.get("adapter_fit", 0.0))
+            )
+            trackers[s]._prior_wall_sec = 0.0
+            trackers[s]._started_at = time.perf_counter() - e2e_s
+            compute_s = trackers[s].summary()
             if ledger_path is not None:
                 trackers[s].append_ledger(ledger_path)
             out[s] = {
@@ -1316,7 +1334,7 @@ def compile_alltok_raw_arm_multiseed(
                 "config": {**config.to_dict(), "mask_mode": "alltok", "shift_mode": "raw_rl", "rounds": 1},
                 "mask_stats": mask_stats,
                 "fit": fit,
-                "compute": trackers[s].summary(),
+                "compute": compute_s,
                 "adapter_path": str(spec_by_seed[s]["save_path"]),
             }
     finally:

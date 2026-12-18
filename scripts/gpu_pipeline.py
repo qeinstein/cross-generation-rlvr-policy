@@ -202,6 +202,7 @@ def online_job(
     compile_json: str | None = None,
     big: bool = False,
     max_model_len: int | None = None,
+    eval_max_new_tokens: int | None = None,
 ) -> Job:
     """Online baseline with the tuned Step 9 (OPD) / Step 10 (GRPO, Compile->RELEX) protocols."""
     out = f"{EVALS}/step{step}_{method}_{scale.lower()}_s{seed}.json"
@@ -215,6 +216,8 @@ def online_job(
         base += ["--m2-revision", m2_rev]
     if max_model_len:
         base += ["--max-model-len", str(max_model_len)]
+    if eval_max_new_tokens:
+        base += ["--eval-max-new-tokens", str(eval_max_new_tokens)]
     if big:
         base += ["--grad-checkpointing"]
     if method in ("grpo", "compile_relex"):
@@ -372,12 +375,16 @@ def build_jobs() -> list[Job]:
                                suites=MATH_SUITES_HARD, big=True))
 
     # Step 16: OLMo-3 7B Stage 1 -> Stage 2 (compile + RELEX + Direct-OPD / S2D-OPD)
+    # OLMo-3 Stage-2 is a long-CoT model (>60% truncated at 768 tokens per diag_math_eval_format.json);
+    # evaluate its math suites at 4096 tokens.
     jobs.append(compile_job("16_olmo_compile", 16, m1b=OLMO, m1rl=OLMO, m2=OLMO, scale="olmo3_7b_s1s2",
                             prefix="step16_default", suites=MATH_SUITES, m1_rev=OLMO_S1, m2_rev=OLMO_S2,
                             m1rl_adapter=OLMO_TEACHER,
-                            extra=["--micro-batch-size", "8", "--cache-batch-size", "16", "--grad-checkpointing"]))
+                            extra=["--micro-batch-size", "8", "--cache-batch-size", "16", "--grad-checkpointing",
+                                   "--eval-max-new-tokens", "4096"]))
     for s in SEEDS:
-        oc = dict(m2=OLMO, m2_rev=OLMO_S2, scale="olmo3_7b_s1s2", seed=s, suites=MATH_SUITES, big=True)
+        oc = dict(m2=OLMO, m2_rev=OLMO_S2, scale="olmo3_7b_s1s2", seed=s, suites=MATH_SUITES, big=True,
+                  eval_max_new_tokens=4096)
         jobs.append(online_job(f"16_grpo_olmo_s{s}", 16, "grpo", **oc))
         for meth in ("direct_opd", "s2d_opd"):
             jobs.append(online_job(f"16_{meth}_olmo_s{s}", 16, meth, m1b=OLMO, m1rl=OLMO, m1_rev=OLMO_S1,
@@ -395,6 +402,8 @@ def build_jobs() -> list[Job]:
                        "--m1-math-rl", model_arg(mmr), "--m1-code-base", model_arg(mcb), "--m1-code-rl",
                        model_arg(mcr), "--scale", scale, "--seed", str(s), "--grad-checkpointing",
                        "--suites", *comp_suites, "--output", out)
+            if scale == "olmo3_7b":
+                argv += ["--eval-math-max-new-tokens", "4096"]
             jobs.append(Job(f"17_{scale}_s{s}", 17, argv, done_has_key(out, "variants"),
                             [(m2, None), (mmb, None), (mmr, None), (mcb, None), (mcr, None)], outputs=[out]))
 
@@ -483,10 +492,12 @@ def fetch_model(repo: str, revision: str | None) -> None:
         snapshot_download(repo, revision=revision, allow_patterns=allow)
 
 
-def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float) -> None:
-    """Free HF-cache space: drop models no future job needs, then those needed furthest away."""
+def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float) -> set[str]:
+    """Free HF-cache space: drop models no future job needs, then those needed furthest away.
+    Returns the set of evicted repo_ids so callers can invalidate in-memory fetch caches."""
+    evicted: set[str] = set()
     if free_gb() >= need_gb:
-        return
+        return evicted
     from huggingface_hub import scan_cache_dir
 
     info = scan_cache_dir()
@@ -502,6 +513,8 @@ def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float)
         print(f"[pipeline] evicting {r.repo_id} ({r.size_on_disk / 1e9:.1f} GB, next use: "
               f"{next_use.get(r.repo_id, 'never')})", flush=True)
         info.delete_revisions(*[rev.commit_hash for rev in r.revisions]).execute()
+        evicted.add(r.repo_id)
+    return evicted
 
 
 # ---- Runner ---------------------------------------------------------------------------------
@@ -548,7 +561,9 @@ class Pipeline:
                 if (repo, rev) in self.fetched:
                     continue
                 with self.evict_lock:
-                    evict_for(self._future_models(self.cur), protect, MIN_FREE_GB + 35.0)
+                    evicted = evict_for(self._future_models(self.cur), protect, MIN_FREE_GB + 35.0)
+                    if evicted:
+                        self.fetched = {(r, rv) for (r, rv) in self.fetched if r not in evicted}
                 t0 = time.time()
                 try:
                     fetch_model(repo, rev)

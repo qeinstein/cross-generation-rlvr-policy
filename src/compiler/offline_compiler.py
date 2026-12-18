@@ -79,6 +79,7 @@ def load_unlabeled_code_calibration_prompts(
 
     test_texts: set[str] = set()
     test_entry_points: set[str] = set()
+    test_mbpp_ids: set[int] = set()
     try:
         mbpp_test = load_dataset("evalplus/mbppplus", split="test")
         for r in mbpp_test:
@@ -86,6 +87,9 @@ def load_unlabeled_code_calibration_prompts(
             ep = str(r.get("entry_point", "")).strip().lower()
             if ep:
                 test_entry_points.add(ep)
+            m_tid = re.search(r"\d+", str(r.get("task_id", "")))
+            if m_tid:
+                test_mbpp_ids.add(int(m_tid.group(0)))
     except Exception:
         pass
     try:
@@ -100,11 +104,14 @@ def load_unlabeled_code_calibration_prompts(
 
     prompts: list[str] = []
     errors: list[str] = []
-    # 1. MBPP train + validation splits (strictly disjoint from MBPP+ test)
+    # 1. MBPP train + validation splits, excluding any task_id or text present in MBPP+ test
     for sp in ("train", "validation"):
         try:
             ds = load_dataset("google-research-datasets/mbpp", "full", split=sp)
             for row in ds:
+                m_row_tid = re.search(r"\d+", str(row.get("task_id", "")))
+                if m_row_tid and int(m_row_tid.group(0)) in test_mbpp_ids:
+                    continue
                 txt = str(row.get("text", "")).strip()
                 norm = re.sub(r"\s+", " ", txt.lower())
                 if not txt or norm in test_texts:
@@ -789,18 +796,23 @@ def cache_teacher_at_topidx_batched(
         merge_rank_adapters_into_model(mdl, [AdapterSpec(path=str(adapter_path), scale=1.0)])
     mdl.eval()
 
+    safe_oov_id = pad_token_id if 0 <= pad_token_id < shared_vocab else 0
     order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]))
     for st in range(0, len(order), batch_size):
         idxs = order[st : st + batch_size]
         max_l = max(int(seqs[i]["ids"].shape[0]) for i in idxs)
-        inp_cpu = torch.full((len(idxs), max_l), pad_token_id, dtype=torch.long)
+        inp_cpu = torch.full((len(idxs), max_l), safe_oov_id, dtype=torch.long)
         msk_cpu = torch.zeros((len(idxs), max_l), dtype=torch.long)
         for bi, i in enumerate(idxs):
             ids = seqs[i]["ids"].clone()
-            ids[ids >= shared_vocab] = eos_token_id
+            # Mask out student-only special tokens (e.g. Qwen3 <think>/</think> >= 151665) in attention
+            # rather than replacing them with eos_token_id (<|im_end|>), preserving exact response offsets.
+            oov_mask = ids >= shared_vocab
+            if bool(oov_mask.any().item()):
+                ids[oov_mask] = safe_oov_id
             L = int(ids.shape[0])
             inp_cpu[bi, :L] = ids
-            msk_cpu[bi, :L] = 1
+            msk_cpu[bi, :L] = (~oov_mask).long()
         inp = inp_cpu.to(device, non_blocking=True)
         msk = msk_cpu.to(device, non_blocking=True)
 
@@ -978,6 +990,7 @@ def fit_rank_adapter_kl(
     warmup_frac: float = 0.0,
     restore_best_epoch: bool = False,
     stage_name: str = "adapter_fit",
+    alpha: float = 1.0,
 ) -> dict[str, Any]:
     """Fit attached RankKLinear adapters via vectorized response-only forward KL on top-K targets."""
     if len(seqs) != len(targets):
@@ -991,7 +1004,7 @@ def fit_rank_adapter_kl(
     for ad in adapters.values():
         if not warm_start:
             ad.reset_adapter()
-        ad.scale = 1.0
+        ad.scale = float(alpha)
 
     kl_init = compute_initial_kl(seqs, targets, ref_key=ref_key) if all(ref_key in s for s in seqs) else None
     eff_lr = compute_auto_lr(student, kl_init, base_lr=lr, max_lr=lr) if (auto_lr and kl_init is not None) else lr
@@ -1117,7 +1130,8 @@ def fit_rank_adapter_kl(
         bucket_order = list(range(len(packed_buckets)))
         for ep_i in range(epochs):
             rng.shuffle(bucket_order)
-            epoch_loss_sum = 0.0
+            epoch_tok_kl_sum = 0.0
+            epoch_tok_count = 0
             for bi_grp in bucket_order:
                 opt.zero_grad(set_to_none=True)
                 bloss = 0.0
@@ -1136,6 +1150,8 @@ def fit_rank_adapter_kl(
 
                     lp_stu_k = F.log_softmax(lg_k, dim=-1)
                     kl = (mb["flat_plogp"] - mb["flat_ptgt"] * lp_stu_k).sum(dim=-1)
+                    epoch_tok_kl_sum += float(kl.detach().sum().item())
+                    epoch_tok_count += int(kl.numel())
                     mb_loss = kl.mean() * mb["weight"]
                     mb_loss.backward()
                     bloss += float(mb_loss.item())
@@ -1144,13 +1160,12 @@ def fit_rank_adapter_kl(
                 opt.step()
                 sched.step()
                 step_idx += 1
-                epoch_loss_sum += bloss
                 if first_loss is None:
                     first_loss = bloss
                 last_loss = bloss
 
             if restore_best_epoch:
-                ep_kl = epoch_loss_sum / max(1, len(bucket_order))
+                ep_kl = epoch_tok_kl_sum / max(1, epoch_tok_count)
                 if best_epoch_kl is None or ep_kl < best_epoch_kl:
                     best_epoch_kl = ep_kl
                     best_snap = _snapshot_adapters()

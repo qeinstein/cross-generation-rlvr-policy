@@ -42,6 +42,7 @@ def main() -> None:
     parser.add_argument("--m1-rl-adapter", default=None)
     parser.add_argument("--out-prefix", default="step5_default")
     parser.add_argument("--max-model-len", type=int, default=None)
+    parser.add_argument("--eval-max-new-tokens", type=int, default=None, help="Optional max_new_tokens override for eval suites")
     parser.add_argument("--micro-batch-size", type=int, default=16)
     parser.add_argument("--cache-batch-size", type=int, default=24)
     parser.add_argument("--grad-checkpointing", action="store_true")
@@ -186,8 +187,9 @@ def main() -> None:
                 print(f"[Step5 {args.scale} s{seed}] {ALLTOK_RAW_ARM} fit done "
                       f"(shared prefixes={comp['prefixes_shared_with_default']})", flush=True)
 
-    # Stage 2: Single persistent vLLM session evaluating Base + all compiled seeds with zero missing cells
-    pending_variants: list[tuple[str, list[AdapterSpec], int]] = []
+    # Stage 2: Group pending variants by their exact missing suite tuple so partial resumes (e.g. adding
+    # AllTok-raw to completed Step-5 math JSONs) never re-evaluate or overwrite already-finished suites.
+    pending_by_suites: dict[tuple[str, ...], list[tuple[str, list[AdapterSpec], int]]] = {}
     any_base = next(
         (
             reports[s]["base_eval"]
@@ -197,7 +199,11 @@ def main() -> None:
         None,
     )
     if any_base is None:
-        pending_variants.append(("__base__", [], args.seeds[0]))
+        base_missing = tuple(
+            b for b in args.benchmarks if any(b not in reports[s].get("base_eval", {}) for s in args.seeds)
+        )
+        if base_missing:
+            pending_by_suites.setdefault(base_missing, []).append(("__base__", [], args.seeds[0]))
     else:
         for s in args.seeds:
             reports[s]["base_eval"] = any_base
@@ -207,51 +213,55 @@ def main() -> None:
     eval_keys = ["eval"] + (["alltok_raw_eval"] if args.alltok_raw_arm else [])
     for s in args.seeds:
         for key in eval_keys:
-            if key not in reports[s] or any(b not in reports[s][key] for b in args.benchmarks):
+            existing = reports[s].get(key, {})
+            miss = tuple(b for b in args.benchmarks if b not in existing)
+            if miss:
                 vname = f"s{s}_default" if key == "eval" else f"s{s}_alltok_raw"
                 ad = adapter_paths[s] if key == "eval" else arm_paths[s]
                 seed_by_vname[vname] = (s, key)
-                pending_variants.append((vname, [AdapterSpec(path=str(ad), scale=DEFAULT_CONFIG.alpha)], s))
+                pending_by_suites.setdefault(miss, []).append(
+                    (vname, [AdapterSpec(path=str(ad), scale=DEFAULT_CONFIG.alpha)], s)
+                )
 
-    if not pending_variants:
+    if not pending_by_suites:
         print(f"[Step5 {args.scale}] All evaluations already complete!", flush=True)
         return
 
     def _on_done(vname: str, v_bench: dict) -> None:
         if vname == "__base__":
             for s in args.seeds:
-                reports[s].setdefault("base_eval", {}).update(v_bench)
+                dst = reports[s].setdefault("base_eval", {})
+                for b, bval in v_bench.items():
+                    dst.setdefault(b, bval)
                 atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
         else:
             s, key = seed_by_vname[vname]
-            reports[s].setdefault(key, {}).update(v_bench)
+            dst = reports[s].setdefault(key, {})
+            for b, bval in v_bench.items():
+                dst.setdefault(b, bval)
             atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
 
-    # Compute strictly missing suites so partial-suite resume never re-evaluates completed suites
-    missing_suites: list[str] = []
-    for b in args.benchmarks:
-        base_missing = any(b not in reports[s].get("base_eval", {}) for s in args.seeds)
-        eval_missing = any(b not in reports[s].get(k, {}) for s in args.seeds for k in eval_keys)
-        if base_missing or eval_missing:
-            missing_suites.append(b)
-    if not missing_suites:
-        print(f"[Step5 {args.scale}] All evaluations already complete!", flush=True)
-        return
-
-    evaluate_variants_single_vllm_session(
-        base_model=args.m2_base,
-        revision=args.m2_revision,
-        variants=pending_variants,
-        suites=missing_suites,
-        prompt_mode=args.prompt_mode,
-        seed=args.seeds[0],
-        max_model_len=args.max_model_len,
-        max_lora_rank=max(8, DEFAULT_CONFIG.rank),
-        max_loras=max(1, min(8, len(seed_by_vname))),
-        gpu_memory_utilization=args.gpu_mem_util,
-        on_variant_done=_on_done,
-        release_gpu_when_generated=True,
-    )
+    groups = list(pending_by_suites.items())
+    for gi, (suite_tuple, group_variants) in enumerate(groups):
+        eff_max_len = args.max_model_len
+        if args.eval_max_new_tokens is not None:
+            eff_max_len = max(eff_max_len or 0, int(args.eval_max_new_tokens) + 1024)
+        n_loras = sum(1 for _, ads, _ in group_variants if ads)
+        evaluate_variants_single_vllm_session(
+            base_model=args.m2_base,
+            revision=args.m2_revision,
+            variants=group_variants,
+            suites=list(suite_tuple),
+            prompt_mode=args.prompt_mode,
+            seed=args.seeds[0],
+            max_model_len=eff_max_len,
+            max_new_tokens_override=args.eval_max_new_tokens,
+            max_lora_rank=max(8, DEFAULT_CONFIG.rank),
+            max_loras=max(1, min(8, n_loras)),
+            gpu_memory_utilization=args.gpu_mem_util,
+            on_variant_done=_on_done,
+            release_gpu_when_generated=(gi == len(groups) - 1),
+        )
 
 
 if __name__ == "__main__":

@@ -125,11 +125,13 @@ def main() -> None:
         run_id=f"rank1_offline_sft_{tag}",
         method="rank1_offline_sft",
         scale=args.scale,
+        n_gpus=1,
     )
     tracker_dpo = ComputeTracker(
         run_id=f"rank1_offline_dpo_{tag}",
         method="rank1_offline_dpo",
         scale=args.scale,
+        n_gpus=1,
     )
 
     # 1. Generate (or load cached) chosen rollouts y_w ~ M1_RL on the exact 256 calibration prompts
@@ -166,6 +168,10 @@ def main() -> None:
                     max_num_seqs=64 if _is_large_model(args.m1_rl) else 512,
                 )
         torch.save(chosen_seqs, chosen_cache)
+        # DPO also depends on chosen_seqs generation; record its prefix_gen cost on tracker_dpo too.
+        chosen_gen_sec = float(tracker_sft.stage_seconds.get("prefix_gen", 0.0))
+        if chosen_gen_sec > 0.0:
+            tracker_dpo.record_stage("prefix_gen", chosen_gen_sec)
         _cleanup_gpu()
 
     # Retokenize chosen text with student tokenizer if vocabs differ, indexing by exact prompt_idx!
@@ -174,14 +180,23 @@ def main() -> None:
         tok_m1_kw["revision"] = args.m1_revision
     tok_m1 = AutoTokenizer.from_pretrained(args.m1_rl, **tok_m1_kw)
     if tok_m1.get_vocab() != tok_m2.get_vocab():
+        m1_eos_raw = tok_m1.eos_token_id
+        m1_eos_set = set(m1_eos_raw) if isinstance(m1_eos_raw, (list, tuple)) else ({int(m1_eos_raw)} if m1_eos_raw is not None else set())
+        m2_eos_raw = tok_m2.eos_token_id
+        m2_eos_id = int(m2_eos_raw[0]) if isinstance(m2_eos_raw, (list, tuple)) else (int(m2_eos_raw) if m2_eos_raw is not None else None)
         retok_chosen: list[dict[str, Any]] = []
         for idx_fallback, seq in enumerate(chosen_seqs):
             pidx = int(seq.get("prompt_idx", idx_fallback))
             prompt_str = prompts[pidx]
             gen_ids = seq["ids"][int(seq["p_len"]) :].tolist()
+            ended_with_eos = bool(gen_ids) and (int(gen_ids[-1]) in m1_eos_set)
             gen_text = tok_m1.decode(gen_ids, skip_special_tokens=True)
             p_ids = tok_m2.encode(prompt_str, add_special_tokens=True)
-            g_ids = tok_m2.encode(gen_text, add_special_tokens=False) or [tok_m2.eos_token_id]
+            g_ids = tok_m2.encode(gen_text, add_special_tokens=False)
+            if ended_with_eos and m2_eos_id is not None and (not g_ids or g_ids[-1] != m2_eos_id):
+                g_ids.append(m2_eos_id)
+            if not g_ids and m2_eos_id is not None:
+                g_ids = [m2_eos_id]
             retok_chosen.append(
                 {
                     "prompt_idx": pidx,
@@ -274,13 +289,26 @@ def main() -> None:
     del student, adapters
     _cleanup_gpu()
 
+    # Finalize compute summaries BEFORE vLLM evaluation so eval wall-clock is excluded and SFT/DPO don't overlap.
+    import time as _time
+    for tr in (tracker_sft, tracker_dpo):
+        e2e = (
+            float(tr.stage_seconds.get("prefix_gen", 0.0))
+            + float(tr.stage_seconds.get("logit_cache", 0.0))
+            + float(tr.stage_seconds.get("adapter_fit", 0.0))
+        )
+        tr._prior_wall_sec = 0.0
+        tr._started_at = _time.perf_counter() - e2e
+    sft_compute = tracker_sft.summary()
+    dpo_compute = tracker_dpo.summary()
+
     # 4. Evaluate both Rank-1 baselines in ONE single-session multi-LoRA vLLM call
     variants = [
         ("rank1_offline_sft", [AdapterSpec(path=str(sft_pt), scale=1.0)]),
         ("rank1_offline_dpo", [AdapterSpec(path=str(dpo_pt), scale=1.0)]),
     ]
     eval_max_len = args.max_model_len or (
-        max(3072, recommend_max_model_len(args.suites)) if args.prompt_mode == "math_4shot" else None
+        max(3072, recommend_max_model_len(args.suites, model_id=args.m2_base)) if args.prompt_mode == "math_4shot" else None
     )
     eval_res = evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
@@ -308,8 +336,8 @@ def main() -> None:
             "rank1_offline_dpo": dpo_summary,
         },
         "compute": {
-            "rank1_offline_sft": tracker_sft.summary(),
-            "rank1_offline_dpo": tracker_dpo.summary(),
+            "rank1_offline_sft": sft_compute,
+            "rank1_offline_dpo": dpo_compute,
         },
         "variants": eval_res,
     }

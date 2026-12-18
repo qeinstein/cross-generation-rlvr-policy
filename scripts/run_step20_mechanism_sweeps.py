@@ -344,6 +344,8 @@ def main() -> None:
     )
     if args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets:
         eval_res[f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}"] = eval_res["rank_r1"]
+    report["sweep_rounds"] = 1
+    report["sweep_note"] = "1-round mechanism sweep (does not trigger Round-2 moving anchor)"
     report["variants"] = eval_res
     atomic_write_json(out_path, report)
     print(f"[Step 20] Saved mechanism sweeps -> {out_path}", flush=True)

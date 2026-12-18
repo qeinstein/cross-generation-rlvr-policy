@@ -261,13 +261,15 @@ def main() -> None:
         run_id=f"online_ct_opd_{args.scale.lower()}_s{args.seed}",
         method="online_ct_opd",
         scale=args.scale,
+        n_gpus=1,
     )
 
     tok_stu = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
     if tok_stu.pad_token_id is None:
-        tok_stu.pad_token_id = tok_stu.eos_token_id
+        tok_stu.pad_token_id = tok_stu.eos_token_id[0] if isinstance(tok_stu.eos_token_id, (list, tuple)) else tok_stu.eos_token_id
+    tok_stu.truncation_side = "left"
     pad_stu = int(tok_stu.pad_token_id)
-    eos_stu = int(tok_stu.eos_token_id)
+    eos_stu = int(tok_stu.eos_token_id[0] if isinstance(tok_stu.eos_token_id, (list, tuple)) else tok_stu.eos_token_id)
 
     tok_tea_kw: dict[str, Any] = {"trust_remote_code": True}
     if args.m1_revision is not None:
@@ -452,6 +454,7 @@ def main() -> None:
                 _set_use_cache_all(student, False)
 
             # 2. Extract student top-K candidate IDs + frozen ref log-probs on S_t (scale=0.0)
+            student.eval()
             backbone, lm_head = resolve_text_backbone_and_lm_head(student)
             for ad in adapters.values():
                 ad.scale = 0.0
@@ -668,10 +671,13 @@ def main() -> None:
     del student, adapters, opt, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
     _cleanup_gpu()
 
+    # Finalize compute accounting BEFORE vLLM eval so gpu_hours/total_wall_sec exclude eval (matching run_online_baselines.py).
+    compute_summary = tracker.summary()
+    tracker.append_ledger(args.ledger)
+
     # 5. Evaluate final Online CT-OPD adapter via vLLM (math_4shot & AIME-safe max_model_len)
-    eval_max_len = (
-        max(3072, recommend_max_model_len(args.suites)) if args.prompt_mode == "math_4shot" else recommend_max_model_len(args.suites)
-    )
+    base_rec_len = recommend_max_model_len(args.suites, model_id=args.m2_base)
+    eval_max_len = max(3072, base_rec_len) if args.prompt_mode == "math_4shot" else base_rec_len
     eval_res = evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
         variants=[("online_ct_opd", [AdapterSpec(path=str(ad_pt), scale=1.0)])],
@@ -696,11 +702,10 @@ def main() -> None:
         "lora_rank": args.lora_rank,
         "adapter_path": str(ad_pt),
         "step_logs": step_logs,
-        "compute": tracker.summary(),
+        "compute": compute_summary,
         "variants": eval_res,
     }
     atomic_write_json(out_path, payload)
-    tracker.append_ledger(args.ledger)
     print(f"[Online CT-OPD] Saved results -> {out_path}", flush=True)
 
 

@@ -88,7 +88,14 @@ def aggregate_problem_outcomes(
                     float(np.mean([pass_at_k_unbiased(n_samples, counts[i], k) for i in hard_idx])),
                     6,
                 )
-            res["hard_L4_5_pass_at_k"] = res[f"hard_L4_5_pass_at_{n_samples}"]
+            res["hard_L4_5_pass_at_k"] = (
+                res[f"hard_L4_5_pass_at_{n_samples}"]
+                if f"hard_L4_5_pass_at_{n_samples}" in res
+                else round(
+                    float(np.mean([pass_at_k_unbiased(n_samples, counts[i], n_samples) for i in hard_idx])),
+                    6,
+                )
+            )
         res["levels"] = lvl_list
 
     if problem_ids is not None:

@@ -614,16 +614,32 @@ def _score_raw_suites_cpu(
     return out
 
 
+def _resolve_suite_max_new_tokens(
+    override: int | dict[str, int] | None, suite_name: str
+) -> int | None:
+    if override is None:
+        return None
+    if isinstance(override, dict):
+        val = override.get(suite_name)
+        return int(val) if val is not None else None
+    return int(override)
+
+
 def recommend_max_model_len(
     suites: Sequence[str],
-    max_new_tokens_override: int | None = None,
+    max_new_tokens_override: int | dict[str, int] | None = None,
     *,
     model_id: str = "",
 ) -> int:
     """Choose a tight yet prompt-safe max_model_len (6144 on 80GB/<=9B; 5632 on 40GB 14B)."""
     heavy = {"aime_24_26", "olympiadbench"}
     if max_new_tokens_override is not None:
-        return int(max_new_tokens_override) + 1536
+        if isinstance(max_new_tokens_override, dict):
+            vals = [int(v) for k, v in max_new_tokens_override.items() if k in suites and v is not None]
+            if vals:
+                return max(vals) + 1536
+        else:
+            return int(max_new_tokens_override) + 1536
     if any(s in heavy for s in suites):
         prof = get_gpu_profile()
         if model_id and prof.is_40gb_or_less and is_14b_plus_model(model_id):
@@ -649,7 +665,7 @@ def evaluate_variants_single_vllm_session(
     max_loras: int = 8,
     kv_cache_dtype: str = "auto",
     n_samples_override: int | None = None,
-    max_new_tokens_override: int | None = None,
+    max_new_tokens_override: int | dict[str, int] | None = None,
     on_variant_done=None,
     prefer_merged: bool | None = None,
     release_gpu_when_generated: bool = False,
@@ -688,6 +704,21 @@ def evaluate_variants_single_vllm_session(
         # pure bf16 eliminates Punica LoRA decode tax (~20% faster) at negligible 3s merge cost!
         use_merged = should_prefer_merged_vllm(base_model) or (len(variants) == 1 and max_lora_rank >= 32)
 
+    tmp_root: Path | None = None
+    exported_peft: dict[str, Path] = {}
+    eff_max_lora_rank = max_lora_rank
+
+    if has_adapters and not use_merged:
+        # Pre-export tiny PEFT dirs so summed multi-adapter ranks raise max_lora_rank before vLLM init
+        tmp_root = Path(tempfile.mkdtemp(prefix="vllm_peft_"))
+        for item in variants:
+            vname, ad_specs = item[0], item[1]
+            if ad_specs:
+                peft_dir, eff_rank = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
+                exported_peft[vname] = peft_dir
+                if eff_rank > eff_max_lora_rank:
+                    eff_max_lora_rank = eff_rank
+
     if use_merged:
         lora_mode = False
         evaluator = None
@@ -703,7 +734,7 @@ def evaluate_variants_single_vllm_session(
                 max_num_seqs=eff_max_seqs,
                 max_num_batched_tokens=eff_max_batched,
                 enable_lora=has_adapters,
-                max_lora_rank=max_lora_rank,
+                max_lora_rank=eff_max_lora_rank,
                 max_loras=max_loras,
                 kv_cache_dtype=kv_cache_dtype,
             )
@@ -712,12 +743,17 @@ def evaluate_variants_single_vllm_session(
             print(f"[vLLM LoRA fallback] Native LoRA init failed ({e}); falling back to merged eval.", flush=True)
             lora_mode = False
             evaluator = None
+            if tmp_root is not None:
+                shutil.rmtree(tmp_root, ignore_errors=True)
+                tmp_root = None
+                exported_peft.clear()
 
     results: dict[str, dict[str, Any]] = {}
     assert_no_think = prompt_mode == "instruct"
 
     if lora_mode and evaluator is not None:
-        tmp_root = Path(tempfile.mkdtemp(prefix="vllm_peft_"))
+        if tmp_root is None:
+            tmp_root = Path(tempfile.mkdtemp(prefix="vllm_peft_"))
         pending_futs: list[Any] = []
         try:
             specs = [
@@ -726,14 +762,14 @@ def evaluate_variants_single_vllm_session(
                     prompt_mode=prompt_mode,
                     tokenizer=evaluator.tokenizer,
                     n_samples_override=n_samples_override,
-                    max_new_tokens_override=max_new_tokens_override,
+                    max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, s),
                 )
                 for s in suites
             ]
             mc_specs = [sp for sp in specs if sp.kind == "mc"]
             gen_specs = [sp for sp in specs if sp.kind != "mc"]
 
-            # Pre-export all tiny ~4MB PEFT dirs once (< 0.05s each)
+            # Reuse pre-exported PEFT dirs
             prepared: list[tuple[str, Any, int]] = []
             for item in variants:
                 vname = item[0]
@@ -741,7 +777,9 @@ def evaluate_variants_single_vllm_session(
                 v_seed = item[2] if len(item) >= 3 else seed
                 lora_req = None
                 if ad_specs:
-                    peft_dir, _ = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
+                    peft_dir = exported_peft.get(vname)
+                    if peft_dir is None:
+                        peft_dir, _ = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
                     lora_req = evaluator._make_lora_request(peft_dir, name=vname)
                 prepared.append((vname, lora_req, v_seed))
 
@@ -849,7 +887,7 @@ def evaluate_variants_single_vllm_session(
                         prompt_mode=prompt_mode,
                         tokenizer=ev.tokenizer,
                         n_samples_override=n_samples_override,
-                        max_new_tokens_override=max_new_tokens_override,
+                        max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, s),
                     )
                     for s in suites
                 ]
@@ -920,7 +958,7 @@ def run_evaluation_job(
     gpu_memory_utilization: float = 0.92,
     max_model_len: int | None = None,
     n_samples_override: int | None = None,
-    max_new_tokens_override: int | None = None,
+    max_new_tokens_override: int | dict[str, int] | None = None,
     resume: bool = True,
     ledger_path: str | None = "results/compute_ledger.jsonl",
     hourly_rate_usd: float = 2.50,
@@ -980,7 +1018,7 @@ def run_evaluation_job(
                     prompt_mode=prompt_mode,
                     tokenizer=evaluator.tokenizer,
                     n_samples_override=n_samples_override,
-                    max_new_tokens_override=max_new_tokens_override,
+                    max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, suite_name),
                 )
                 with tracker.stage("eval"):
                     res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think)

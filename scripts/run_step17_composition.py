@@ -328,6 +328,12 @@ def main() -> None:
     parser.add_argument("--cache-batch-size", type=int, default=8)
     parser.add_argument("--grad-checkpointing", action="store_true")
     parser.add_argument("--suites", nargs="+", default=["math500", "humaneval_plus", "mbpp_plus", "mmlu_500"])
+    parser.add_argument(
+        "--eval-math-max-new-tokens",
+        type=int,
+        default=None,
+        help="Optional max_new_tokens override applied only to math suites (e.g. 4096 for OLMo-3)",
+    )
     parser.add_argument("--adapter-dir", default="results/adapters/step17_comp")
     parser.add_argument("--output", required=True)
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
@@ -455,6 +461,13 @@ def main() -> None:
         ("alltok_code", [AdapterSpec(path=str(alltok_code_pt), scale=1.0)]),
         ("alltok_composed", [AdapterSpec(path=str(alltok_math_pt), scale=1.0), AdapterSpec(path=str(alltok_code_pt), scale=1.0)]),
     ]
+    math_suite_names = {"math500", "math500_hard_p32", "gsm8k", "amc23", "aime_24_26", "olympiadbench"}
+    eval_override: dict[str, int] | None = None
+    eval_max_len: int | None = None
+    if args.eval_math_max_new_tokens is not None:
+        eval_override = {s: int(args.eval_math_max_new_tokens) for s in args.suites if s in math_suite_names}
+        if eval_override:
+            eval_max_len = int(args.eval_math_max_new_tokens) + 1024
     eval_res = evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
         revision=args.m2_revision,
@@ -462,6 +475,8 @@ def main() -> None:
         suites=args.suites,
         prompt_mode="base",
         seed=args.seed,
+        max_model_len=eval_max_len,
+        max_new_tokens_override=eval_override,
         max_lora_rank=8,
         max_loras=6,
         release_gpu_when_generated=True,

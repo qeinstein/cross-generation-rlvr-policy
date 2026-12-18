@@ -261,8 +261,14 @@ def load_benchmark(
                 ds_dict = load_dataset(repo, cfg) if cfg else load_dataset(repo)
                 ds = next(iter(ds_dict.values()))
             for i, r in enumerate(ds):
-                q = r.get(q_col) or r.get("question") or r.get("Problem")
-                a = r.get(a_col) or r.get("Answer")
+                q = r.get(q_col)
+                if q is None:
+                    q = r.get("question")
+                if q is None:
+                    q = r.get("Problem")
+                a = r.get(a_col)
+                if a is None:
+                    a = r.get("Answer")
                 items.append(
                     {
                         "id": f"{tag}_{i}",
@@ -323,7 +329,7 @@ def load_benchmark(
             kind="code_exec",
             n_samples=n_samples_override or 64,
             max_new_tokens=max_new_tokens_override or 512,
-            stop=["\n```"] if prompt_mode == "base" else [],
+            stop=["\n```"] if prompt_mode != "instruct" else [],
             items=items,
         )
 
@@ -350,7 +356,7 @@ def load_benchmark(
             kind="code_exec",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 512,
-            stop=["\n```"] if prompt_mode == "base" else [],
+            stop=["\n```"] if prompt_mode != "instruct" else [],
             items=items,
         )
 
@@ -410,7 +416,7 @@ def load_benchmark(
             kind="code_stdio",
             n_samples=n_samples_override or 8,
             max_new_tokens=max_new_tokens_override or 1024,
-            stop=["\n```"] if prompt_mode == "base" else [],
+            stop=["\n```"] if prompt_mode != "instruct" else [],
             items=items,
         )
 

@@ -98,11 +98,23 @@ def _to_float(x: str) -> float | None:
         return None
 
 
+def _numbers_equal(pf: float, gf: float) -> bool:
+    """Compare finite floats without equating distinct large integers."""
+    if not (math.isfinite(pf) and math.isfinite(gf)):
+        return False
+    if pf.is_integer() and gf.is_integer():
+        return int(pf) == int(gf)
+    return math.isclose(pf, gf, rel_tol=1e-4, abs_tol=1e-6)
+
+
 def _latex_to_sympy_expr(expr: str):
     """Best-effort conversion of simple normalized LaTeX math into a SymPy expression."""
     import sympy as sp
 
     s = expr
+    # Expand shorthand brace-free LaTeX like \frac12 -> \frac{1}{2} and \sqrt2 -> \sqrt{2}
+    s = re.sub(r"\\frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])", r"\\frac{\1}{\2}", s)
+    s = re.sub(r"\\sqrt\s*([0-9a-zA-Z])", r"\\sqrt{\1}", s)
     # Alternate \sqrt and \frac iteratively from innermost out (handles \frac{\sqrt{2}}{2} AND \sqrt{\frac{1}{2}})
     sqrt_n_pat = re.compile(r"\\sqrt\[([^{}\[\]]+)\]\{([^{}]+)\}")
     sqrt_pat = re.compile(r"\\sqrt\{([^{}]+)\}")
@@ -120,7 +132,8 @@ def _latex_to_sympy_expr(expr: str):
     s = s.replace("^", "**")
     s = s.replace("{", "(").replace("}", ")")
     # Implicit multiplication: 2pi -> 2*pi, 2sqrt -> 2*sqrt, 2( -> 2*(, )( -> )*(, )x -> )*x
-    s = re.sub(r"(\d)(pi|sqrt|sin|cos|tan|log|ln|exp|[a-zA-Z]|\()", r"\1*\2", s)
+    # Negative lookahead preserves scientific notation like 1e-5 or 2.5E+3.
+    s = re.sub(r"(\d)(?![eE][+-]?\d)(pi|sqrt|sin|cos|tan|log|ln|exp|[a-zA-Z]|\()", r"\1*\2", s)
     s = re.sub(r"(\))(\d|[a-zA-Z]|\()", r"\1*\2", s)
     s = re.sub(r"(pi)(\d|[a-zA-Z]|\()", r"\1*\2", s)
     # Parse with evaluate=False so nested powers like 10**(10**10) never trigger Python big-int hangs
@@ -161,6 +174,8 @@ def _sympy_equal(p: str, g: str) -> bool:
         eg = _latex_to_sympy_expr(g)
         if ep is None or eg is None:
             return False
+        if not hasattr(ep, "free_symbols") or not hasattr(eg, "free_symbols"):
+            return False
         # Fast numeric check if expression has no free symbols: return immediately on finite values
         if not ep.free_symbols and not eg.free_symbols:
             try:
@@ -168,7 +183,7 @@ def _sympy_equal(p: str, g: str) -> bool:
                 vg = complex(eg.evalf(15))
                 if all(math.isfinite(x) for x in (vp.real, vp.imag, vg.real, vg.imag)):
                     if abs(vp.imag) < 1e-7 and abs(vg.imag) < 1e-7:
-                        return math.isclose(vp.real, vg.real, rel_tol=1e-4, abs_tol=1e-4)
+                        return _numbers_equal(vp.real, vg.real)
                     return abs(vp - vg) <= 1e-4 * max(1.0, abs(vp), abs(vg))
             except Exception:
                 pass
@@ -244,9 +259,19 @@ def _math_answers_match_scalar(pred_norm: str, gold_norm: str, use_sympy: bool) 
                     for pe, ge in zip(p_elems, g_elems)
                 )
 
+    # Unbracketed comma-separated list matching: e.g. "0.5, 2" vs "\frac{1}{2}, 2"
+    if "," in pred_norm and "," in gold_norm:
+        p_elems = _split_top_level_commas(pred_norm)
+        g_elems = _split_top_level_commas(gold_norm)
+        if len(p_elems) == len(g_elems) and len(p_elems) > 1:
+            return all(
+                _math_answers_match_scalar(normalize_math_answer(pe), normalize_math_answer(ge), use_sympy)
+                for pe, ge in zip(p_elems, g_elems)
+            )
+
     pf, gf = _to_float(pred_norm), _to_float(gold_norm)
     if pf is not None and gf is not None:
-        return math.isclose(pf, gf, rel_tol=1e-4, abs_tol=1e-4)
+        return _numbers_equal(pf, gf)
 
     if use_sympy:
         return _sympy_equal(pred_norm, gold_norm)
@@ -277,8 +302,16 @@ def extract_python_code(raw: str, prompt_prefix: str = "", entry_point: str | No
         if m:
             text = m.group(1)
         else:
-            # Model started inside ```python\n prompt prefix and closed with ```
-            text = text.split("```")[0]
+            # Handle unclosed opening fence (e.g. truncated instruct completion) before assuming a closing fence
+            m_open_py = re.search(r"```(?:python|py)[ \t]*\n(.*)", text, flags=re.DOTALL | re.IGNORECASE)
+            if m_open_py:
+                text = m_open_py.group(1)
+            elif text.lstrip().startswith("```"):
+                m_open_bare = re.match(r"\s*```[^\n]*\n(.*)", text, flags=re.DOTALL)
+                text = m_open_bare.group(1) if m_open_bare else text.lstrip()[3:]
+            else:
+                # Model started inside ```python\n prompt prefix and closed with ```
+                text = text.split("```")[0]
     if entry_point and prompt_prefix:
         if re.search(rf"\bdef\s+{re.escape(entry_point)}\s*\(", text):
             imports = "\n".join(
