@@ -176,6 +176,7 @@ def measure_all_prop3_interferences_single_load(
     fork_frac: float = 0.20,
     logit_chunk_tokens: int = 128,
     device: str = "cuda",
+    preloaded_state: tuple[Any, dict[str, Any], dict[str, torch.Tensor]] | None = None,
 ) -> dict[str, Any]:
     """Run all 4 Proposition 3 functional interference audits in ONE single student model load (~3.5x faster)."""
     gpu_prof = get_gpu_profile()
@@ -184,9 +185,13 @@ def measure_all_prop3_interferences_single_load(
     if device.startswith("cuda") and torch.cuda.is_available():
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.set_float32_matmul_precision("high")
-    mdl = load_text_causal_lm(m2_base, revision=m2_revision, device=device, dtype=torch.bfloat16)
-    adapters = attach_rank_adapters(mdl, rank=1)
-    base_cpu = {name: mod.base.weight.detach().cpu().clone() for name, mod in adapters.items()}
+    owns_model = preloaded_state is None
+    if preloaded_state is not None:
+        mdl, adapters, base_cpu = preloaded_state
+    else:
+        mdl = load_text_causal_lm(m2_base, revision=m2_revision, device=device, dtype=torch.bfloat16)
+        adapters = attach_rank_adapters(mdl, rank=1)
+        base_cpu = {name: mod.base.weight.detach().cpu().clone() for name, mod in adapters.items()}
     mdl.eval()
     backbone, lm_head = resolve_text_backbone_and_lm_head(mdl)
 
@@ -302,8 +307,11 @@ def measure_all_prop3_interferences_single_load(
     code_fork = _compare_pair(code_sub, code_ord, ent_code, fork_code_pt, fork_math_pt)
     code_alltok = _compare_pair(code_sub, code_ord, ent_code, alltok_code_pt, alltok_math_pt)
 
-    del mdl, adapters, base_cpu
-    _cleanup_gpu()
+    if owns_model:
+        del mdl, adapters, base_cpu
+        _cleanup_gpu()
+    else:
+        _apply_composed_delta_inplace(adapters, base_cpu, [], device)
     return {
         "weight_cosine_fork": compute_adapter_matrix_cosine(fork_math_pt, fork_code_pt),
         "weight_cosine_alltok": compute_adapter_matrix_cosine(alltok_math_pt, alltok_code_pt),
@@ -342,6 +350,7 @@ def main() -> None:
         help="Optional max_new_tokens override applied only to math suites (e.g. 4096 for OLMo-3)",
     )
     parser.add_argument("--adapter-dir", default="results/adapters/step17_comp")
+    parser.add_argument("--reuse-base-eval-json", default=None, help="Optional existing eval JSON whose base_eval suites are reused")
     parser.add_argument("--output", default=None)
     parser.add_argument("--out-prefix", default=None, help="Output prefix for --seeds mode: <out-prefix>_s{seed}.json")
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
@@ -492,20 +501,44 @@ def main() -> None:
             alltok_math_fits[s] = {"reused": str(paths[s]["alltok_math"])}
             alltok_code_fits[s] = {"reused": str(paths[s]["alltok_code"])}
 
-    # 3. Proposition 3 functional interference audit per seed
+    # 3. Proposition 3 functional interference audit across ALL seeds in ONE student model load!
     prop3_by_seed: dict[int, dict[str, Any]] = {}
-    for s in pending_seeds:
-        math_seqs = torch.load(paths[s]["cache_math_r1"], map_location="cpu", weights_only=False)["seqs"]
-        code_seqs = torch.load(paths[s]["cache_code_r1"], map_location="cpu", weights_only=False)["seqs"]
-        prop3_by_seed[s] = measure_all_prop3_interferences_single_load(
-            m2_base=args.m2_base, m2_revision=args.m2_revision, math_seqs=math_seqs, code_seqs=code_seqs,
-            pad_token_id=pad_id, fork_math_pt=paths[s]["fork_math"], fork_code_pt=paths[s]["fork_code"],
-            alltok_math_pt=paths[s]["alltok_math"], alltok_code_pt=paths[s]["alltok_code"], device=args.device,
-        )
-        print(f"[Step 17 {args.scale} s{s}] Prop 3 audit done", flush=True)
+    p3_mdl = load_text_causal_lm(args.m2_base, revision=args.m2_revision, device=args.device, dtype=torch.bfloat16)
+    p3_ads = attach_rank_adapters(p3_mdl, rank=1)
+    p3_base_cpu = {name: mod.base.weight.detach().cpu().clone() for name, mod in p3_ads.items()}
+    try:
+        for s in pending_seeds:
+            math_seqs = torch.load(paths[s]["cache_math_r1"], map_location="cpu", weights_only=False)["seqs"]
+            code_seqs = torch.load(paths[s]["cache_code_r1"], map_location="cpu", weights_only=False)["seqs"]
+            prop3_by_seed[s] = measure_all_prop3_interferences_single_load(
+                m2_base=args.m2_base, m2_revision=args.m2_revision, math_seqs=math_seqs, code_seqs=code_seqs,
+                pad_token_id=pad_id, fork_math_pt=paths[s]["fork_math"], fork_code_pt=paths[s]["fork_code"],
+                alltok_math_pt=paths[s]["alltok_math"], alltok_code_pt=paths[s]["alltok_code"], device=args.device,
+                preloaded_state=(p3_mdl, p3_ads, p3_base_cpu),
+            )
+            print(f"[Step 17 {args.scale} s{s}] Prop 3 audit done", flush=True)
+    finally:
+        del p3_mdl, p3_ads, p3_base_cpu
+        _cleanup_gpu()
 
-    # 4. Evaluate Base ONCE + ALL seeds' 6 LoRA variants (18 LoRAs for 3 seeds!) in ONE vLLM session!
-    variants: list[tuple[str, list[AdapterSpec], int]] = [("base", [], pending_seeds[0])]
+    # 4. Evaluate Base ONCE (reusing any already-completed base suites) + ALL seeds' 6 variants!
+    reused_base: dict[str, Any] = {}
+    if args.reuse_base_eval_json and Path(args.reuse_base_eval_json).exists() and args.eval_math_max_new_tokens is None:
+        try:
+            ref_doc = json.loads(Path(args.reuse_base_eval_json).read_text(encoding="utf-8"))
+            ref_meta = ref_doc.get("meta", {})
+            if ref_meta.get("m2_base") == args.m2_base and ref_meta.get("prompt_mode", "base") == "base":
+                cand = ref_doc.get("base_eval", {})
+                for b in args.suites:
+                    if b in cand:
+                        reused_base[b] = cand[b]
+                if reused_base:
+                    print(f"[Step 17 {args.scale}] Reusing base_eval for {sorted(reused_base)} from {args.reuse_base_eval_json}", flush=True)
+        except Exception as e:
+            print(f"[Step 17 {args.scale}] Ignoring --reuse-base-eval-json ({e})", flush=True)
+
+    missing_base_suites = [b for b in args.suites if b not in reused_base]
+    variants: list[tuple[str, list[AdapterSpec], int]] = [] if reused_base else [("base", [], pending_seeds[0])]
     for s in pending_seeds:
         p = paths[s]
         variants.extend([
@@ -533,9 +566,25 @@ def main() -> None:
         max_model_len=eval_max_len,
         max_new_tokens_override=eval_override,
         max_lora_rank=8,
-        max_loras=max(6, min(24, len(variants) - 1)),
-        release_gpu_when_generated=True,
+        max_loras=max(6, min(24, len(variants))),
+        release_gpu_when_generated=(not (reused_base and missing_base_suites)),
     )
+    if reused_base:
+        base_res = dict(reused_base)
+        if missing_base_suites:
+            extra_base = evaluate_variants_single_vllm_session(
+                base_model=args.m2_base,
+                revision=args.m2_revision,
+                variants=[("base", [], pending_seeds[0])],
+                suites=missing_base_suites,
+                prompt_mode="base",
+                seed=pending_seeds[0],
+                max_model_len=eval_max_len,
+                max_new_tokens_override=eval_override,
+                release_gpu_when_generated=True,
+            )["base"]
+            base_res.update(extra_base)
+        eval_res["base"] = base_res
 
     for s in pending_seeds:
         out_p = _out_path_for(s)

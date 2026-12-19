@@ -18,8 +18,13 @@ export PATH="$VENV/bin:$PATH"
 # vLLM pins its own compatible torch + transformers; install it first, then the rest without overriding them.
 "$SYSPY" -m uv pip install --python "$VENV/bin/python" -q vllm
 "$SYSPY" -m uv pip install --python "$VENV/bin/python" -q datasets sympy accelerate psutil hf_transfer safetensors huggingface_hub pytest
-# Best-effort fused kernels for Qwen3.5 GatedDeltaNet (speeds up Step 19 HF forward/backward 2-3x if wheel exists)
-"$SYSPY" -m uv pip install --python "$VENV/bin/python" -q --no-build-isolation flash-linear-attention causal-conv1d 2>/dev/null || true
+# Best-effort fused kernels (installed INDEPENDENTLY so a missing wheel for one never blocks the others!):
+# 1. flash-linear-attention (pure Triton -> 3-5x speedup on Step 19 Qwen3.5-9B GatedDeltaNet)
+"$SYSPY" -m uv pip install --python "$VENV/bin/python" -q flash-linear-attention 2>/dev/null || true
+# 2. causal-conv1d (prebuilt wheel only -> extra speedup for Qwen3.5 short conv)
+"$SYSPY" -m uv pip install --python "$VENV/bin/python" -q --only-binary=:all: causal-conv1d 2>/dev/null || true
+# 3. flash-attn (prebuilt wheel only -> enables FlashAttention-2 across all HF caching & online training)
+"$SYSPY" -m uv pip install --python "$VENV/bin/python" -q --only-binary=:all: flash-attn 2>/dev/null || true
 
 "$VENV/bin/python" - <<'EOF'
 import torch, vllm, transformers

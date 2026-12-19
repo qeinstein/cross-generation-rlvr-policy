@@ -281,17 +281,28 @@ class VLLMEvaluator:
                 kwargs["max_num_seqs"] = min(int(kwargs["max_num_seqs"]), hyb_cap)
         except Exception:
             pass
+        def _init_llm(kw: dict[str, Any]):
+            try:
+                return LLM(**kw)
+            except TypeError:
+                if "language_model_only" in kw:
+                    kw2 = dict(kw)
+                    kw2.pop("language_model_only")
+                    kw2["limit_mm_per_prompt"] = {"image": 0, "video": 0}
+                    try:
+                        return LLM(**kw2)
+                    except TypeError:
+                        kw2.pop("limit_mm_per_prompt", None)
+                        return LLM(**kw2)
+                raise
+
         try:
-            self.llm = LLM(**kwargs)
-        except TypeError:
-            if "language_model_only" in kwargs:
-                kwargs.pop("language_model_only")
-                kwargs["limit_mm_per_prompt"] = {"image": 0, "video": 0}
-                try:
-                    self.llm = LLM(**kwargs)
-                except TypeError:
-                    kwargs.pop("limit_mm_per_prompt", None)
-                    self.llm = LLM(**kwargs)
+            self.llm = _init_llm(kwargs)
+        except Exception as e:
+            if kwargs.get("kv_cache_dtype", "auto") != "auto":
+                print(f"[vLLM] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e}); falling back to 'auto'", flush=True)
+                kwargs["kv_cache_dtype"] = "auto"
+                self.llm = _init_llm(kwargs)
             else:
                 raise
         self.tokenizer = self.llm.get_tokenizer()
@@ -665,6 +676,21 @@ _SUITE_LJF_PRIORITY: dict[str, int] = {
     "humaneval_plus": 20,
 }
 
+_SUITE_EST_GEN_SEQS: dict[str, int] = {
+    "math500": 4000,
+    "math500_hard_p32": 8000,
+    "gsm8k": 5276,
+    "amc23": 2560,
+    "aime_24_26": 720,
+    "olympiadbench": 5400,
+    "humaneval_plus": 10496,
+    "mbpp_plus": 3024,
+    "livecodebench": 2400,
+    "mmlu_nonmath": 0,
+    "mmlu_500": 0,
+    "arc_challenge": 0,
+}
+
 _VLLM_LORA_RANK_BUCKETS: tuple[int, ...] = (8, 16, 32, 64, 128, 256, 320, 512)
 
 
@@ -747,20 +773,28 @@ def evaluate_variants_single_vllm_session(
     import tempfile
 
     eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override, model_id=base_model)
-    rec_seqs, rec_batched = recommend_vllm_limits(base_model, eff_max_len)
-    eff_max_seqs = max_num_seqs if max_num_seqs is not None else rec_seqs
-    eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else rec_batched
     has_adapters = any(len(v[1]) > 0 for v in variants)
+    est_gen_seqs_per_var = sum(_SUITE_EST_GEN_SEQS.get(s.lower().strip(), 1000) for s in suites)
 
     use_merged = bool(prefer_merged)
     if prefer_merged is None and has_adapters:
         from .model_loader import should_prefer_merged_vllm
 
-        # For a single high-rank (r>=32) adapter (e.g. Online CT-OPD / GRPO eval), merging once into
-        # pure bf16 eliminates Punica LoRA decode tax (~20% faster) at negligible 3s merge cost!
-        use_merged = should_prefer_merged_vllm(base_model, revision=revision) or (
-            len(variants) == 1 and max_lora_rank >= 32
+        # Empirical runs (results/evals/step5_default_*) showed Punica LoRA decode adds +26% to +52%
+        # overhead on heavy generative suites (>=3000 seqs/variant, where 1 variant already saturates
+        # max_num_seqs). With FastSafetensorsMerge (~2-4s in /dev/shm overlapped with GPU), pure-BF16
+        # merged eval is 1.25x-1.52x faster on heavy generative suites, while Multi-LoRA stays faster
+        # for MC-only / small suites (e.g. Step 21 MMLU/ARC)!
+        use_merged = (
+            should_prefer_merged_vllm(base_model, revision=revision)
+            or est_gen_seqs_per_var >= 3000
+            or (len(variants) == 1 and max_lora_rank >= 32)
         )
+
+    rec_seqs, rec_batched = recommend_vllm_limits(base_model, eff_max_len, enable_lora=(has_adapters and not use_merged))
+    eff_max_seqs = max_num_seqs if max_num_seqs is not None else rec_seqs
+    eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else rec_batched
+    eff_gpu_util = max(float(gpu_memory_utilization), 0.95) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
 
     tmp_root: Path | None = None
     exported_peft: dict[str, Path] = {}
@@ -797,7 +831,7 @@ def evaluate_variants_single_vllm_session(
                 revision=revision,
                 seed=seed,
                 tensor_parallel_size=tensor_parallel_size,
-                gpu_memory_utilization=gpu_memory_utilization,
+                gpu_memory_utilization=eff_gpu_util,
                 max_model_len=eff_max_len,
                 max_num_seqs=eff_max_seqs,
                 max_num_batched_tokens=eff_max_batched,
@@ -930,57 +964,116 @@ def evaluate_variants_single_vllm_session(
             shutil.rmtree(tmp_root, ignore_errors=True)
         return results
 
-    # Fallback path: merge each variant cleanly if architecture does not support vLLM LoRA
-    for vi, item in enumerate(variants):
-        vname = item[0]
-        ad_specs = item[1]
-        v_seed = item[2] if len(item) >= 3 else seed
-        ctx = MergedModelContext(base_model, ad_specs, revision=revision)
-        with ctx as resolved_path:
-            ev = VLLMEvaluator(
-                resolved_path,
-                revision=None if ad_specs else revision,
-                seed=v_seed,
-                tensor_parallel_size=tensor_parallel_size,
-                gpu_memory_utilization=gpu_memory_utilization,
-                max_model_len=eff_max_len,
-                max_num_seqs=eff_max_seqs,
-                max_num_batched_tokens=eff_max_batched,
-                kv_cache_dtype=kv_cache_dtype,
-            )
-            try:
-                specs = [
-                    load_benchmark(
-                        s,
-                        prompt_mode=prompt_mode,
-                        tokenizer=ev.tokenizer,
-                        n_samples_override=n_samples_override,
-                        max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, s),
+    # Pipelined pure-BF16 merged eval: overlaps variant i+1's FastSafetensorsMerge in /dev/shm AND
+    # variant i-1's CPU verification with GPU vLLM generation on variant i (zero Punica LoRA tax!).
+    from .model_loader import _estimate_model_merge_bytes
+
+    est_merge_b = _estimate_model_merge_bytes(base_model)
+    cb_lock = threading.Lock()
+    cached_specs: list[BenchmarkSpec] | None = None
+    pending_verify: list[Any] = []
+    next_merge_fut: Any = None
+
+    def _enter_merged(ad_specs_arg: Sequence[AdapterSpec]) -> tuple[MergedModelContext, str]:
+        c = MergedModelContext(base_model, ad_specs_arg, revision=revision)
+        rp = c.__enter__()
+        return c, rp
+
+    def _can_prefetch_next(next_idx: int) -> bool:
+        if next_idx >= len(variants) or not variants[next_idx][1]:
+            return False
+        shm = Path("/dev/shm")
+        if not (shm.exists() and os.access(shm, os.W_OK)):
+            return False
+        try:
+            return shutil.disk_usage(shm).free > int(2.3 * est_merge_b)
+        except OSError:
+            return False
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as merge_pool, \
+         concurrent.futures.ThreadPoolExecutor(max_workers=2) as verify_pool:
+        try:
+            for vi, item in enumerate(variants):
+                vname = item[0]
+                ad_specs = item[1]
+                v_seed = item[2] if len(item) >= 3 else seed
+
+                if next_merge_fut is not None:
+                    ctx, resolved_path = next_merge_fut.result()
+                    next_merge_fut = None
+                else:
+                    ctx, resolved_path = _enter_merged(ad_specs)
+
+                try:
+                    # Pre-merge variant vi+1 in background while GPU evaluates variant vi
+                    if _can_prefetch_next(vi + 1):
+                        next_merge_fut = merge_pool.submit(_enter_merged, variants[vi + 1][1])
+
+                    ev = VLLMEvaluator(
+                        resolved_path,
+                        revision=None if ad_specs else revision,
+                        seed=v_seed,
+                        tensor_parallel_size=tensor_parallel_size,
+                        gpu_memory_utilization=eff_gpu_util,
+                        max_model_len=eff_max_len,
+                        max_num_seqs=eff_max_seqs,
+                        max_num_batched_tokens=eff_max_batched,
+                        kv_cache_dtype=kv_cache_dtype,
                     )
-                    for s in suites
-                ]
-                mc_res = {sp.name: ev.evaluate_suite(sp) for sp in specs if sp.kind == "mc"}
-                raw_by_suite, gen_sec = ev.generate_suites_megabatch(
-                    [sp for sp in specs if sp.kind != "mc"], seed=v_seed
-                )
-            finally:
-                ev.close()
-        # GPU is already closed and tmp merge dir cleaned before CPU verification runs!
-        if release_gpu_when_generated and vi == len(variants) - 1:
-            signal_gpu_released()
-        v_bench = _score_raw_suites_cpu(
-            specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think,
-            tag=f"{Path(str(base_model)).name}__{prompt_mode}__{vname}",
-        )
-        for sname, sres in v_bench.items():
-            print(
-                f"[{vname} | {sname}] avg@k={sres['avg_at_k']:.4f} "
-                f"Pass@k={sres['pass_at_k']:.4f} (gen={gen_sec}s)",
-                flush=True,
-            )
-        results[vname] = v_bench
-        if on_variant_done is not None:
-            on_variant_done(vname, v_bench)
+                    try:
+                        if cached_specs is None:
+                            cached_specs = [
+                                load_benchmark(
+                                    s,
+                                    prompt_mode=prompt_mode,
+                                    tokenizer=ev.tokenizer,
+                                    n_samples_override=n_samples_override,
+                                    max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, s),
+                                )
+                                for s in suites
+                            ]
+                        specs = cached_specs
+                        mc_res = {sp.name: ev.evaluate_suite(sp) for sp in specs if sp.kind == "mc"}
+                        raw_by_suite, gen_sec = ev.generate_suites_megabatch(
+                            [sp for sp in specs if sp.kind != "mc"], seed=v_seed
+                        )
+                    finally:
+                        ev.close()
+                finally:
+                    ctx.__exit__(None, None, None)
+
+                # Release GPU as soon as the last variant's vLLM closes (before awaiting CPU verification!)
+                if release_gpu_when_generated and vi == len(variants) - 1:
+                    signal_gpu_released()
+
+                def _score_one(vn=vname, sp_list=specs, raw=raw_by_suite, mcr=mc_res, gs=gen_sec):
+                    vb = _score_raw_suites_cpu(
+                        sp_list, raw, mcr, gs, assert_no_think=assert_no_think,
+                        tag=f"{Path(str(base_model)).name}__{prompt_mode}__{vn}",
+                    )
+                    for sname, sres in vb.items():
+                        print(
+                            f"[{vn} | {sname}] avg@k={sres['avg_at_k']:.4f} "
+                            f"Pass@k={sres['pass_at_k']:.4f} (gen={gs}s, ver={sres.get('verify_sec', 0)}s)",
+                            flush=True,
+                        )
+                    with cb_lock:
+                        results[vn] = vb
+                        if on_variant_done is not None:
+                            on_variant_done(vn, vb)
+                    return vb
+
+                pending_verify.append(verify_pool.submit(_score_one))
+
+            for fut in pending_verify:
+                fut.result()
+        finally:
+            if next_merge_fut is not None:
+                try:
+                    c_left, _ = next_merge_fut.result()
+                    c_left.__exit__(None, None, None)
+                except Exception:
+                    pass
     return results
 
 
@@ -1090,7 +1183,8 @@ def run_evaluation_job(
         return report
 
     eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override, model_id=model)
-    eff_max_seqs, eff_max_batched = recommend_vllm_limits(model, eff_max_len)
+    eff_max_seqs, eff_max_batched = recommend_vllm_limits(model, eff_max_len, enable_lora=False)
+    eff_gpu_util = max(float(gpu_memory_utilization), 0.95) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
     assert_no_think = prompt_mode == "instruct"
     ctx = MergedModelContext(model, adapters)
     with ctx as resolved_path:
@@ -1102,7 +1196,7 @@ def run_evaluation_job(
                 resolved_path,
                 seed=seed,
                 tensor_parallel_size=tensor_parallel_size,
-                gpu_memory_utilization=gpu_memory_utilization,
+                gpu_memory_utilization=eff_gpu_util,
                 max_model_len=eff_max_len,
                 max_num_seqs=eff_max_seqs,
                 max_num_batched_tokens=eff_max_batched,

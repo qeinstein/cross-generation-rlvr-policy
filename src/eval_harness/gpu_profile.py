@@ -147,9 +147,20 @@ def best_attn_implementation(model_id: str, requested: str = "auto", *, profile:
 
 
 def best_kv_cache_dtype(model_id: str, requested: str = "auto", *, profile: GPUProfile | None = None) -> str:
-    """Default to exact bf16 ('auto') for 100% A100/H100 scientific parity; only use fp8 if requested."""
+    """Use native Hopper FP8 E4M3 KV cache on H100+ (SM >= 9) for standard Transformers (~1.5-1.8x faster
+    on 4096-tok suites with BF16 weights); exact BF16 ('auto') on A100 and hybrid/VLM models.
+    Override anytime via env `RLVR_KV_CACHE_DTYPE=auto`.
+    """
+    import os
+
     if requested != "auto":
         return requested
+    env_override = os.environ.get("RLVR_KV_CACHE_DTYPE", "").strip()
+    if env_override:
+        return env_override
+    prof = profile or get_gpu_profile()
+    if prof.has_cuda and prof.sm_major >= 9 and not is_hybrid_or_vlm_model(model_id):
+        return "fp8"
     return "auto"
 
 
@@ -157,9 +168,10 @@ def recommend_vllm_limits(
     model_id: str,
     max_model_len: int,
     *,
+    enable_lora: bool = False,
     profile: GPUProfile | None = None,
 ) -> tuple[int, int]:
-    """Return (max_num_seqs, max_num_batched_tokens) tuned to actual GPU VRAM."""
+    """Return (max_num_seqs, max_num_batched_tokens) tuned to actual GPU VRAM & LoRA mode."""
     prof = profile or get_gpu_profile()
     is_14b = is_14b_plus_model(model_id)
     is_hybrid = is_hybrid_or_vlm_model(model_id)
@@ -168,10 +180,12 @@ def recommend_vllm_limits(
         if is_hybrid:
             return 512, 32768
         if is_14b:
-            return 512, 32768
-        if not is_mid_7b_9b_model(model_id) and max_model_len <= 3072:
+            return (512, 32768) if enable_lora else (768, 49152)
+        if is_mid_7b_9b_model(model_id):
+            return (1024, 32768) if enable_lora else (1024, 65536)
+        if max_model_len <= 3072:
             return 2048, 65536
-        return 1024, 32768
+        return (1024, 32768) if enable_lora else (1536, 65536)
 
     # 40GB A100 / 24GB L4 safe caps
     if is_14b:

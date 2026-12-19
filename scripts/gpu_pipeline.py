@@ -412,12 +412,27 @@ def build_jobs() -> list[Job]:
             lambda outs=off_outs: all(done_has_key(p, "variants")() for p in outs),
             [(m1rl, None), (m2, None)], outputs=off_outs,
         ))
-        # Group OPD jobs (need m1b + m1rl + m2) before GRPO/RELEX (only need m2) for optimal model-cache locality
-        for s in SEEDS:
-            common = dict(m2=m2, scale=scale, seed=s, suites=suites, domain=dom, prompt_mode=pm, big=big,
-                          max_model_len=mml)
-            for meth in ("direct_opd", "s2d_opd"):
-                jobs.append(online_job(f"15_{meth}_{scale}_s{s}", 15, meth, m1b=m1b, m1rl=m1rl, **common))
+        # Fused OPD job (direct_opd + s2d_opd x 3 seeds = 6 runs in ONE student/teacher/vLLM boot!)
+        opd_outs = [f"{EVALS}/step15_{meth}_{scale.lower()}_s{s}.json" for meth in ("direct_opd", "s2d_opd") for s in SEEDS]
+        opd_argv = _py(
+            "run_online_baselines.py",
+            "--methods", "direct_opd", "s2d_opd", "--seeds", *map(str, SEEDS),
+            "--m2-base", model_arg(m2), "--m1-base", model_arg(m1b), "--m1-rl", model_arg(m1rl),
+            "--scale", scale, "--domain", dom, "--prompt-mode", pm, "--lora-rank", "64", "--run-tag", "step15",
+            "--steps", "20", "--prompts-per-step", "16", "--max-new-tokens", "512", "--lr", "1e-4",
+            "--cosine-lr", "--kl-coef", "0.0", "--s2d-keep-frac", "0.2",
+            "--train-micro-batch-size", "2" if big else "4", "--offload-teachers", "--curve-steps",
+            "--suites", *suites, "--out-dir", EVALS, "--ckpt-dir", CKPT_ONLINE,
+        )
+        if big:
+            opd_argv += ["--grad-checkpointing"]
+        if mml:
+            opd_argv += ["--max-model-len", str(mml)]
+        jobs.append(Job(
+            f"15_opd_{scale}", 15, opd_argv,
+            lambda outs=opd_outs: all(done_has_key(p, "final_eval")() for p in outs),
+            [(m2, None), (m1b, None), (m1rl, None)], outputs=opd_outs,
+        ))
         for s in SEEDS:
             c_steps = [10, 20, 40] if (scale in curve_scales and s == 42) else None
             common = dict(m2=m2, scale=scale, seed=s, suites=suites, domain=dom, prompt_mode=pm, big=big,
@@ -466,6 +481,8 @@ def build_jobs() -> list[Job]:
                    "--suites", *comp_suites, "--out-prefix", comp_prefix)
         if scale == "olmo3_7b":
             argv += ["--eval-math-max-new-tokens", "4096"]
+        elif scale == "qwen3_8b":
+            argv += ["--reuse-base-eval-json", f"{EVALS}/step14_default_8b_s42.json"]
         jobs.append(Job(
             f"17_{scale}", 17, argv,
             lambda outs=comp_outs: all(done_has_key(p, "variants")() for p in outs),
@@ -507,26 +524,33 @@ def build_jobs() -> list[Job]:
                             done_eval_keys(at_outs, CT_SUITES),
                             [(m1b, m1rev), (m1rl, None), (m2, None)],
                             requires=[s42_ct_json], outputs=at_outs))
-        for s in SEEDS:
-            out = f"{EVALS}/step{step}_ct_opd_{scale}_s{s}.json"
-            c_argv = _py("run_online_ct_opd.py", "--m1-base", m1b, "--m1-rl", m1rl, "--m2-base", m2,
-                         "--scale", scale, "--prompt-mode", pm, "--seed", str(s), "--suites", *CT_SUITES,
-                         "--output", out)
-            if m1rev:
-                c_argv += ["--m1-revision", m1rev]
-            jobs.append(Job(f"{step}_ct_opd_{scale}_s{s}", step, c_argv, done_has_key(out, "variants"),
-                            [(m1b, m1rev), (m1rl, None), (m2, None)], outputs=[out]))
+        # Fused 3-seed Online CT-OPD (1 pinned 14B/7B teacher load + 1 student load + 1 vLLM boot across all 3 seeds!)
+        ct_opd_prefix = f"{EVALS}/step{step}_ct_opd_{scale}"
+        ct_opd_outs = [f"{ct_opd_prefix}_s{s}.json" for s in SEEDS]
+        c_argv = _py("run_online_ct_opd.py", "--m1-base", m1b, "--m1-rl", m1rl, "--m2-base", m2,
+                     "--scale", scale, "--prompt-mode", pm, "--seeds", *map(str, SEEDS), "--suites", *CT_SUITES,
+                     "--out-prefix", ct_opd_prefix)
+        if m1rev:
+            c_argv += ["--m1-revision", m1rev]
+        jobs.append(Job(
+            f"{step}_ct_opd_{scale}", step, c_argv,
+            lambda outs=ct_opd_outs: all(done_has_key(p, "variants")() for p in outs),
+            [(m1b, m1rev), (m1rl, None), (m2, None)], outputs=ct_opd_outs,
+        ))
         for s in SEEDS:
             if m2 != Q3_8:  # Qwen3-8B-Base Standalone RELEX is the Step 15 8B GRPO run (same protocol)
                 jobs.append(online_job(f"{step}_grpo_{scale}_s{s}", step, "grpo", m2=m2, scale=scale, seed=s,
                                        suites=CT_SUITES, prompt_mode=pm, big=True))
 
-    # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B)
-    for scale, m1b, m1rl, m2 in (("4B", Q25_14, Q25_14_RL, Q3_4), ("8B", Q25_7, Q25_7_RL, Q3_8)):
+    # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B) — reuse existing Step 5/14 Base math500+amc23 evals!
+    for scale, m1b, m1rl, m2, base_ref in (
+        ("4B", Q25_14, Q25_14_RL, Q3_4, f"{EVALS}/step5_default_4b_s42.json"),
+        ("8B", Q25_7, Q25_7_RL, Q3_8, f"{EVALS}/step14_default_8b_s42.json"),
+    ):
         out = f"{EVALS}/step20_sweeps_{scale.lower()}.json"
         argv = _py("run_step20_mechanism_sweeps.py", "--m1-base", m1b, "--m1-rl", m1rl, "--m2-base", m2,
                    "--scale", scale, "--run-rank-sweep", "--run-prefix-sweep", "--grad-checkpointing",
-                   "--output", out)
+                   "--reuse-base-eval-json", base_ref, "--output", out)
         jobs.append(Job(f"20_sweeps_{scale}", 20, argv, done_has_key(out, "variants"),
                         [(m1b, None), (m1rl, None), (m2, None)], outputs=[out]))
 

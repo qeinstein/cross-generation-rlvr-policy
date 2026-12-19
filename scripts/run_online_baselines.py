@@ -530,9 +530,467 @@ def _snapshot_lora_dict(lora_ads) -> dict[str, dict[str, torch.Tensor]]:
     }
 
 
+def _run_fused_opd_multirun(args) -> None:
+    """Fused multi-method/multi-seed Direct-OPD + S2D-OPD runner (1 student/teacher/vLLM boot for all 6 runs!).
+
+    Bit-for-bit identical per-(method, seed) training to running separate processes (resets LoRA weights,
+    optimizer, LR scheduler, prompt pool, and RNG seeds cleanly between each run), then evaluates all
+    trained adapters in one pipelined pure-BF16 vLLM session.
+    """
+    import contextlib
+    import json
+    from transformers import AutoTokenizer
+
+    methods = list(args.methods) if args.methods else [args.method]
+    seeds = [int(s) for s in args.seeds] if args.seeds else [int(args.seed)]
+    if any(m not in ("direct_opd", "s2d_opd") for m in methods):
+        raise ValueError(f"Fused multi-run mode supports only direct_opd/s2d_opd, got {methods}")
+    if not args.m1_base or not args.m1_rl:
+        raise ValueError("--m1-base and --m1-rl are required for OPD")
+    if args.lora_rank <= 0:
+        raise ValueError("Fused multi-run OPD requires --lora-rank > 0")
+    if not args.out_dir:
+        raise ValueError("--out-dir is required when using --methods or --seeds")
+
+    tag_prefix = args.run_tag or "step15"
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    def _out_path(meth: str, s: int) -> Path:
+        return out_dir / f"{tag_prefix}_{meth}_{args.scale.lower()}_s{s}.json"
+
+    pending: list[tuple[str, int]] = []
+    for meth in methods:
+        for s in seeds:
+            op = _out_path(meth, s)
+            if op.exists():
+                try:
+                    if json.loads(op.read_text(encoding="utf-8")).get("final_eval"):
+                        continue
+                except Exception:
+                    pass
+            pending.append((meth, s))
+    if not pending:
+        print(f"[fused_opd {args.scale}] All {len(methods) * len(seeds)} runs already complete!", flush=True)
+        return
+
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.set_float32_matmul_precision("high")
+
+    tok_m2_kw = {"trust_remote_code": True}
+    if args.m2_revision is not None:
+        tok_m2_kw["revision"] = args.m2_revision
+    tok = AutoTokenizer.from_pretrained(args.m2_base, **tok_m2_kw)
+    eos_ids_main = _normalize_eos_ids(tok.eos_token_id)
+    if tok.pad_token_id is None and eos_ids_main:
+        tok.pad_token_id = eos_ids_main[0]
+    eos_id_scalar = eos_ids_main[0] if eos_ids_main else tok.pad_token_id
+    tok.truncation_side = "left"
+
+    tok_m1_kw = {"trust_remote_code": True}
+    if args.m1_revision is not None:
+        tok_m1_kw["revision"] = args.m1_revision
+    tok_m1 = AutoTokenizer.from_pretrained(args.m1_base, **tok_m1_kw)
+    shared_vocab = min(len(tok), len(tok_m1))
+
+    gpu_prof = get_gpu_profile()
+    gpu_total_gb = gpu_prof.gpu_total_gb if gpu_prof.has_cuda else 80.0
+    is_14b_m2 = is_14b_plus_model(args.m2_base)
+    is_mid_m2 = is_mid_7b_9b_model(args.m2_base)
+    is_hyb_m2 = is_hybrid_or_vlm_model(args.m2_base)
+
+    eff_grad_ckpt = bool(args.grad_checkpointing)
+    eff_micro_bs = int(args.train_micro_batch_size)
+    if gpu_prof.is_80gb_class:
+        if not is_14b_m2 and not is_mid_m2 and not is_hyb_m2:
+            eff_grad_ckpt = False
+            eff_micro_bs = max(eff_micro_bs, 16)
+        else:
+            eff_grad_ckpt = True
+            eff_micro_bs = max(eff_micro_bs, 8)
+    args.train_micro_batch_size = eff_micro_bs
+    lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 256
+
+    def _est_model_gb(mid: str | None) -> float:
+        if not mid:
+            return 0.0
+        if is_14b_plus_model(mid):
+            return 29.0
+        if is_mid_7b_9b_model(mid) or "olmo" in mid.lower():
+            return 16.0
+        if any(t in mid.lower() for t in ("4b", "3b")):
+            return 8.5
+        return 3.5
+
+    eff_offload_teachers = bool(args.offload_teachers)
+    if gpu_prof.is_80gb_class and eff_offload_teachers:
+        can_vllm_off, vllm_util_off = can_colocate_vllm_rollouts(
+            args.m2_base, args.lora_rank, has_teachers_in_vram=False, profile=gpu_prof
+        )
+        vllm_reserve_gb = gpu_total_gb * vllm_util_off if can_vllm_off else 0.0
+        est_vram = _est_model_gb(args.m2_base) + 2.0 * _est_model_gb(args.m1_base) + vllm_reserve_gb
+        if est_vram + 14.0 < gpu_total_gb:
+            eff_offload_teachers = False
+            print(f"[fused_opd] Auto-keeping teachers in 80GB VRAM (est={est_vram:.1f}GB < {gpu_total_gb - 14.0:.0f}GB)", flush=True)
+    args.offload_teachers = eff_offload_teachers
+
+    student = load_text_causal_lm(
+        args.m2_base, revision=args.m2_revision, device="cuda", dtype=torch.bfloat16,
+        attn_implementation="auto", drop_vision_tower=False,
+    )
+    for p in student.parameters():
+        p.requires_grad = False
+    lora_ads = attach_rank_adapters(student, rank=args.lora_rank)
+    trainable = [p for ad in lora_ads.values() for p in (ad.lora_A, ad.lora_B)]
+
+    if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_enable"):
+        student.gradient_checkpointing_enable()
+        if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
+            student.enable_input_require_grads()
+            student._rlvr_irg = True
+
+    is_14b_tea_flag = bool(is_14b_plus_model(args.m1_base))
+    teachers_in_vram = bool(not args.offload_teachers or is_14b_tea_flag)
+    auto_vllm_ok, auto_vllm_util, _ = can_colocate_vllm_rollouts_with_sleep(
+        args.m2_base, args.lora_rank, has_teachers_in_vram=teachers_in_vram, profile=gpu_prof
+    )
+    want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts)
+    need_student_offload = bool(args.offload_teachers and gpu_total_gb < 50.0)
+    score_bs = 16 if gpu_prof.is_80gb_class else 4
+    ref_device = "cpu" if args.offload_teachers else "cuda"
+
+    m1_base_mdl, m1_rl_mdl = None, None
+    m1_base_offload, m1_rl_offload = None, None
+    stream_teachers_from_disk = False
+    can_pin_teachers = (not args.offload_teachers) or (gpu_prof.host_ram_gb >= (95.0 if is_14b_tea_flag else 55.0))
+    if can_pin_teachers:
+        m1_base_mdl = load_text_causal_lm(
+            args.m1_base, revision=args.m1_revision, device=ref_device, dtype=torch.bfloat16, attn_implementation="auto"
+        )
+        m1_base_mdl.eval()
+        m1_rl_rev = args.m1_revision if args.m1_rl_adapter is not None else None
+        m1_rl_mdl = load_text_causal_lm(
+            args.m1_rl, revision=m1_rl_rev, device=ref_device, dtype=torch.bfloat16, attn_implementation="auto"
+        )
+        if args.m1_rl_adapter is not None:
+            merge_rank_adapters_into_model(m1_rl_mdl, [AdapterSpec(path=str(args.m1_rl_adapter), scale=1.0)])
+        m1_rl_mdl.eval()
+        if args.offload_teachers:
+            m1_base_offload = PinnedReadOnlyOffload(m1_base_mdl, device="cuda")
+            m1_rl_offload = PinnedReadOnlyOffload(m1_rl_mdl, device="cuda")
+    else:
+        stream_teachers_from_disk = True
+
+    active_stops = (
+        (BASE_CODE_STOPS if args.prompt_mode == "base" else [])
+        if args.domain == "code"
+        else (BASE_MATH_STOPS if args.prompt_mode in ("base", "math_4shot") else [])
+    )
+    max_prompt_len = 1536 if args.prompt_mode == "math_4shot" else 1024
+    m2_low = args.m2_base.lower()
+    gen_bs = (16 if is_14b_m2 else 32) if gpu_prof.is_80gb_class else (8 if (is_14b_m2 or is_hyb_m2 or "olmo" in m2_low) else (16 if is_mid_m2 else 32))
+
+    vllm_rollout_engine: ColocatedVLLMRolloutEngine | None = None
+    if want_vllm_rollouts:
+        try:
+            vllm_rollout_engine = ColocatedVLLMRolloutEngine(
+                args.m2_base,
+                revision=args.m2_revision,
+                max_lora_rank=args.lora_rank,
+                max_prompt_len=max_prompt_len,
+                max_new_tokens=args.max_new_tokens,
+                gpu_memory_utilization=auto_vllm_util if auto_vllm_util > 0 else 0.30,
+                seed=seeds[0],
+            )
+            print(f"[fused_opd {args.scale}] Colocated vLLM LoRA rollout engine ACTIVE (util={auto_vllm_util or 0.30:.2f})", flush=True)
+        except Exception as e:
+            print(f"[fused_opd {args.scale}] Colocated vLLM fallback to HF generate ({e})", flush=True)
+            if vllm_rollout_engine is not None:
+                vllm_rollout_engine.close()
+            vllm_rollout_engine = None
+
+    hf_merge_cache: dict[str, torch.Tensor] = {}
+    pool_cache: dict[int, list[tuple[str, str]]] = {}
+    reports_by_key: dict[str, tuple[Path, dict]] = {}
+    eval_variants: list[tuple[str, list[AdapterSpec], int]] = []
+
+    with contextlib.ExitStack() as rollout_stack:
+        if vllm_rollout_engine is not None:
+            rollout_stack.enter_context(vllm_rollout_engine)
+
+        for cur_method, cur_seed in pending:
+            torch.manual_seed(cur_seed)
+            random.seed(cur_seed)
+            for ad in lora_ads.values():
+                ad.reset_adapter()
+                ad.scale = 1.0
+
+            if need_student_offload:
+                opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+            else:
+                try:
+                    opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
+                except (TypeError, RuntimeError):
+                    opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+
+            scheduler = None
+            if args.cosine_lr and args.steps > 1:
+                warmup_steps = max(1, int(round(0.10 * args.steps)))
+
+                def _lr_lambda(cur_step: int, ws: int = warmup_steps) -> float:
+                    if cur_step < ws:
+                        return float(cur_step + 1) / float(ws)
+                    prog = float(cur_step - ws) / float(max(1, args.steps - ws))
+                    return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+
+                scheduler = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
+
+            if cur_seed not in pool_cache:
+                if args.domain == "code":
+                    c_prompts = load_unlabeled_code_calibration_prompts(
+                        max(512, args.steps * args.prompts_per_step),
+                        seed=cur_seed, prompt_mode=args.prompt_mode, tokenizer=tok,
+                    )
+                    pool_cache[cur_seed] = [(p, "") for p in c_prompts]
+                else:
+                    pool_cache[cur_seed] = load_math_train_pool(seed=cur_seed, prompt_mode=args.prompt_mode, tokenizer=tok)
+            pool = pool_cache[cur_seed]
+
+            tag_part = f"_{args.run_tag}" if args.run_tag else ""
+            ckpt_root = Path(args.ckpt_dir) / f"{args.scale}_{cur_method}{tag_part}_s{cur_seed}"
+            ckpt_root.mkdir(parents=True, exist_ok=True)
+            tracker = ComputeTracker(run_id=ckpt_root.name, scale=args.scale, method=cur_method, n_gpus=1)
+            step_logs: list[dict] = []
+            pool_idx = 0
+            t_train_start = time.perf_counter()
+
+            with tracker.stage("online_train"):
+                for step in range(1, args.steps + 1):
+                    batch_pairs = [pool[(pool_idx + j) % len(pool)] for j in range(args.prompts_per_step)]
+                    pool_idx += args.prompts_per_step
+                    prompts = [p for p, _ in batch_pairs]
+                    G = 2
+                    if vllm_rollout_engine is not None:
+                        rollouts = vllm_rollout_engine.generate_rollouts(
+                            prompts, lora_ads, group_size=G, max_new_tokens=args.max_new_tokens,
+                            temperature=args.temperature, stop_strings=active_stops,
+                            step_seed=cur_seed + step * 1009,
+                        )
+                    else:
+                        if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_disable"):
+                            student.gradient_checkpointing_disable()
+                        with TemporarilyMergedLoRA(lora_ads, cached_base_cpu=hf_merge_cache):
+                            rollouts = sample_rollouts_hf(
+                                student, tok, prompts, group_size=G, max_new_tokens=args.max_new_tokens,
+                                max_prompt_length=max_prompt_len, temperature=args.temperature,
+                                stop_strings=active_stops, gen_batch_size=gen_bs,
+                            )
+                        if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_enable"):
+                            student.gradient_checkpointing_enable()
+
+                    _set_lora_scale(lora_ads, 0.0)
+                    lp_m2_list, tidx_list = score_topk_logprobs_batched(
+                        student, rollouts, shared_vocab=shared_vocab, top_k=32,
+                        pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar,
+                        batch_size=score_bs, mask_oov=False,
+                    )
+                    _set_lora_scale(lora_ads, 1.0)
+
+                    if need_student_offload:
+                        student.to("cpu")
+                        _move_optimizer_state(opt, "cpu")
+                        torch.cuda.empty_cache()
+
+                    if stream_teachers_from_disk:
+                        _tb = load_text_causal_lm(
+                            args.m1_base, revision=args.m1_revision, device="cuda", dtype=torch.bfloat16, attn_implementation="auto"
+                        )
+                        lp_m1b_list, _ = score_topk_logprobs_batched(
+                            _tb, rollouts, shared_vocab=shared_vocab, top_k=32,
+                            pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
+                            batch_size=score_bs, mask_oov=True,
+                        )
+                        del _tb
+                        gc.collect()
+                        torch.cuda.empty_cache()
+                        _tr = load_text_causal_lm(
+                            args.m1_rl, revision=args.m1_revision if args.m1_rl_adapter is not None else None,
+                            device="cuda", dtype=torch.bfloat16, attn_implementation="auto",
+                        )
+                        if args.m1_rl_adapter is not None:
+                            merge_rank_adapters_into_model(_tr, [AdapterSpec(path=str(args.m1_rl_adapter), scale=1.0)])
+                        lp_m1r_list, _ = score_topk_logprobs_batched(
+                            _tr, rollouts, shared_vocab=shared_vocab, top_k=32,
+                            pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
+                            batch_size=score_bs, mask_oov=True,
+                        )
+                        del _tr
+                        gc.collect()
+                        torch.cuda.empty_cache()
+                    else:
+                        if m1_base_offload is not None:
+                            with m1_base_offload:
+                                lp_m1b_list, _ = score_topk_logprobs_batched(
+                                    m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                                    pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
+                                    batch_size=score_bs, mask_oov=True,
+                                )
+                        else:
+                            lp_m1b_list, _ = score_topk_logprobs_batched(
+                                m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                                pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
+                                batch_size=score_bs, mask_oov=True,
+                            )
+                        if m1_rl_offload is not None:
+                            with m1_rl_offload:
+                                lp_m1r_list, _ = score_topk_logprobs_batched(
+                                    m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                                    pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
+                                    batch_size=score_bs, mask_oov=True,
+                                )
+                        else:
+                            lp_m1r_list, _ = score_topk_logprobs_batched(
+                                m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
+                                pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
+                                batch_size=score_bs, mask_oov=True,
+                            )
+
+                    if need_student_offload:
+                        student.to("cuda")
+                        _move_optimizer_state(opt, "cuda")
+
+                    student.train()
+                    _set_use_cache(student, False)
+                    opt.zero_grad(set_to_none=True)
+
+                    order = sorted(range(len(rollouts)), key=lambda i: int(rollouts[i]["ids"].shape[0]))
+                    total_resp_toks = sum(int(r["g_len"]) for r in rollouts)
+                    step_loss = 0.0
+                    step_base_kl = 0.0
+
+                    for mst in range(0, len(order), eff_micro_bs):
+                        sub_idxs = order[mst : mst + eff_micro_bs]
+                        max_l = max(int(rollouts[i]["ids"].shape[0]) for i in sub_idxs)
+                        inp_cpu = torch.full((len(sub_idxs), max_l), tok.pad_token_id, dtype=torch.long)
+                        msk_cpu = torch.zeros((len(sub_idxs), max_l), dtype=torch.long)
+                        for bi, i in enumerate(sub_idxs):
+                            L = int(rollouts[i]["ids"].shape[0])
+                            inp_cpu[bi, :L] = rollouts[i]["ids"]
+                            msk_cpu[bi, :L] = 1
+                        inp = inp_cpu.to("cuda", non_blocking=True)
+                        msk = msk_cpu.to("cuda", non_blocking=True)
+
+                        b_idx, p_idx, _ = _build_response_gather_indices(rollouts, sub_idxs, "cuda")
+                        flat_tidx = torch.cat([tidx_list[i].long() for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
+                        lg_k = _forward_selected_topk_logits(student, inp, msk, b_idx, p_idx, flat_tidx, shared_vocab).float()
+                        lp_m2_f = torch.cat([lp_m2_list[i] for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
+                        lp_1b_f = torch.cat([lp_m1b_list[i] for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
+                        lp_1r_f = torch.cat([lp_m1r_list[i] for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
+                        rmask = torch.ones(int(lg_k.shape[0]), device="cuda")
+
+                        w_mb = int(lg_k.shape[0]) / max(1, total_resp_toks)
+                        if cur_method == "direct_opd":
+                            loss_mb, m_mb = compute_direct_opd_loss(
+                                lg_k, lp_m2_f, lp_1b_f, lp_1r_f, rmask,
+                                shift_clip=args.shift_clip, shift_scale=args.shift_scale,
+                                kl_coef=args.kl_coef, kl_direction=args.kl_direction,
+                            )
+                        else:
+                            loss_mb, m_mb = compute_s2d_opd_loss(
+                                lg_k, lp_m2_f, lp_1b_f, lp_1r_f, rmask,
+                                keep_frac=args.s2d_keep_frac, shift_clip=args.shift_clip,
+                                shift_scale=args.shift_scale, kl_coef=args.kl_coef,
+                                kl_direction=args.kl_direction,
+                            )
+                        scaled = loss_mb * w_mb
+                        scaled.backward()
+                        step_loss += float(scaled.item())
+                        step_base_kl += float(m_mb["base_kl"]) * w_mb
+
+                    if order:
+                        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                        opt.step()
+                    if scheduler is not None:
+                        scheduler.step()
+                    step_logs.append(
+                        {
+                            "step": step,
+                            "loss": round(step_loss, 5),
+                            "base_kl": round(step_base_kl, 5),
+                            "elapsed_sec": round(time.perf_counter() - t_train_start, 2),
+                        }
+                    )
+                    print(f"[{cur_method} s{cur_seed} step {step}/{args.steps}] {step_logs[-1]}", flush=True)
+
+            final_train_sec = round(float(tracker.stage_seconds.get("online_train", time.perf_counter() - t_train_start)), 2)
+            final_lora_pt = ckpt_root / "final_lora.pt"
+            save_rank_adapters(lora_ads, final_lora_pt, dtype=torch.bfloat16)
+            meta_copy = dict(vars(args))
+            meta_copy["method"] = cur_method
+            meta_copy["seed"] = cur_seed
+            out_file = _out_path(cur_method, cur_seed)
+            meta_copy["output"] = str(out_file)
+            report = {
+                "meta": meta_copy,
+                "step_logs": step_logs,
+                "relex_stats": None,
+                "curve_ckpts": {},
+                "final_train_sec": final_train_sec,
+                "final_total_gpu_sec": final_train_sec,
+                "compute": tracker.summary(),
+                "final_ckpt": None,
+                "final_lora_pt": str(final_lora_pt),
+                "relex_ckpt": None,
+                "curve_evals": {},
+            }
+            tracker.append_ledger()
+            atomic_write_json(out_file, report)
+            vkey = f"{cur_method}_s{cur_seed}"
+            reports_by_key[vkey] = (out_file, report)
+            eval_variants.append((vkey, [AdapterSpec(path=str(final_lora_pt), scale=1.0)], cur_seed))
+            del opt, scheduler
+
+    hf_merge_cache.clear()
+    del student, lora_ads, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    if not args.skip_eval and eval_variants:
+        base_rec_len = recommend_max_model_len(args.suites, args.eval_max_new_tokens, model_id=args.m2_base)
+        eval_max_len = args.max_model_len or (
+            max(3072, base_rec_len) if args.prompt_mode == "math_4shot" else base_rec_len
+        )
+        rec_seqs, rec_batched = recommend_vllm_limits(args.m2_base, eval_max_len, enable_lora=False)
+
+        def _on_done(vname: str, v_bench: dict) -> None:
+            op, rep = reports_by_key[vname]
+            rep["final_eval"] = v_bench
+            atomic_write_json(op, rep)
+
+        evaluate_variants_single_vllm_session(
+            base_model=args.m2_base,
+            revision=args.m2_revision,
+            variants=eval_variants,
+            suites=args.suites,
+            prompt_mode=args.prompt_mode,
+            seed=seeds[0],
+            max_model_len=eval_max_len,
+            max_num_seqs=rec_seqs,
+            max_num_batched_tokens=rec_batched,
+            max_new_tokens_override=args.eval_max_new_tokens,
+            max_lora_rank=max(32, args.lora_rank),
+            max_loras=max(1, min(8, len(eval_variants))),
+            gpu_memory_utilization=args.gpu_mem_util,
+            on_variant_done=_on_done,
+            release_gpu_when_generated=True,
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Optimized 100%-budget Online Baselines & Compile->RELEX")
-    parser.add_argument("--method", choices=["grpo", "compile_relex", "direct_opd", "s2d_opd"], required=True)
+    parser.add_argument("--method", choices=["grpo", "compile_relex", "direct_opd", "s2d_opd"], default=None)
+    parser.add_argument("--methods", nargs="+", choices=["direct_opd", "s2d_opd"], default=None, help="Fused multi-method OPD mode")
     parser.add_argument("--m2-base", required=True)
     parser.add_argument("--m1-base", default=None, help="Required for direct_opd and s2d_opd")
     parser.add_argument("--m1-rl", default=None, help="Required for direct_opd and s2d_opd")
@@ -572,13 +1030,23 @@ def main() -> None:
     parser.add_argument("--prior-compile-sec", type=float, default=0.0, help="Prior offline compile sec for compile_relex")
     parser.add_argument("--eval-curve", action="store_true", help="Evaluate all saved --curve-steps checkpoints")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seeds", type=int, nargs="+", default=None, help="Fused multi-seed OPD mode")
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
     parser.add_argument("--eval-max-new-tokens", type=int, default=None, help="Optional max_new_tokens override for eval suites")
     parser.add_argument("--gpu-mem-util", type=float, default=0.92)
     parser.add_argument("--ckpt-dir", default="artifacts/checkpoints/online")
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", default=None)
+    parser.add_argument("--out-dir", default=None, help="Output directory for fused --methods/--seeds OPD mode")
     parser.add_argument("--skip-eval", action="store_true")
     args = parser.parse_args()
+
+    if args.methods or args.seeds:
+        _run_fused_opd_multirun(args)
+        return
+    if not args.method:
+        raise ValueError("--method (or --methods) is required")
+    if not args.output:
+        raise ValueError("--output is required in single-run mode")
 
     if args.method in ("direct_opd", "s2d_opd") and (not args.m1_base or not args.m1_rl):
         raise ValueError(f"--m1-base and --m1-rl are required for {args.method}")

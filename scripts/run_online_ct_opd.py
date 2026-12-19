@@ -249,14 +249,41 @@ def main() -> None:
     parser.add_argument("--kl-coef", type=float, default=0.05)
     parser.add_argument("--clip-val", type=float, default=3.0)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seeds", type=int, nargs="+", default=None, help="Fused multi-seed mode (1 student/teacher/vLLM boot for all seeds)")
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
     parser.add_argument("--adapter-dir", default="results/adapters/online_ct_opd")
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", default=None)
+    parser.add_argument("--out-prefix", default=None, help="Output prefix for --seeds mode: <out-prefix>_s{seed}.json")
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
 
+    seeds = [int(s) for s in args.seeds] if args.seeds else [int(args.seed)]
+    if args.seeds and not args.out_prefix:
+        raise ValueError("--out-prefix is required when --seeds is specified")
+    if not args.seeds and not args.output:
+        raise ValueError("--output is required in single-seed mode")
+
+    def _out_path_for(s: int) -> Path:
+        return Path(f"{args.out_prefix}_s{s}.json") if args.out_prefix else Path(args.output)
+
+    import json
+
     os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
+    pending_seeds: list[int] = []
+    for s in seeds:
+        op = _out_path_for(s)
+        if op.exists():
+            try:
+                if "variants" in json.loads(op.read_text(encoding="utf-8")):
+                    continue
+            except Exception:
+                pass
+        pending_seeds.append(s)
+    if not pending_seeds:
+        print(f"[Online CT-OPD {args.scale}] All seeds already complete!", flush=True)
+        return
+
     from scripts.run_online_baselines import (
         BASE_MATH_STOPS,
         PinnedReadOnlyOffload,
@@ -267,15 +294,8 @@ def main() -> None:
 
     ad_dir = Path(args.adapter_dir)
     ad_dir.mkdir(parents=True, exist_ok=True)
-    out_path = Path(args.output)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-
-    tracker = ComputeTracker(
-        run_id=f"online_ct_opd_{args.scale.lower()}_s{args.seed}",
-        method="online_ct_opd",
-        scale=args.scale,
-        n_gpus=1,
-    )
+    for s in pending_seeds:
+        _out_path_for(s).parent.mkdir(parents=True, exist_ok=True)
 
     tok_stu = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
     if tok_stu.pad_token_id is None:
@@ -288,8 +308,10 @@ def main() -> None:
     if args.m1_revision is not None:
         tok_tea_kw["revision"] = args.m1_revision
     tok_tea = AutoTokenizer.from_pretrained(args.m1_base, **tok_tea_kw)
+    raw_tea_eos = tok_tea.eos_token_id
+    tea_eos_scalar = int(raw_tea_eos[0]) if isinstance(raw_tea_eos, (list, tuple)) else (int(raw_tea_eos) if raw_tea_eos is not None else 0)
     if tok_tea.pad_token_id is None:
-        tok_tea.pad_token_id = tok_tea.eos_token_id
+        tok_tea.pad_token_id = tea_eos_scalar
     pad_tea = int(tok_tea.pad_token_id)
 
     stu_pieces = build_vocab_piece_table(tok_stu)
@@ -298,22 +320,9 @@ def main() -> None:
         tok_stu, tok_tea, student_pieces=stu_pieces, teacher_pieces=tea_pieces
     )
 
-    raw_pool = load_math_train_pool(seed=args.seed)
-    if args.prompt_mode == "math_4shot":
-        train_prompts = [
-            format_math_prompt(
-                p.split("Problem: ", 1)[1].rsplit("\n\nSolution:", 1)[0], prompt_mode="math_4shot"
-            )
-            for p, _ in raw_pool
-        ]
-    else:
-        train_prompts = [p for p, _ in raw_pool]
-
     if args.device.startswith("cuda") and torch.cuda.is_available():
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.set_float32_matmul_precision("high")
-    torch.manual_seed(args.seed)
-    np.random.seed(args.seed)
 
     student = load_text_causal_lm(args.m2_base, device=args.device, dtype=torch.bfloat16)
     for p in student.parameters():
@@ -365,7 +374,7 @@ def main() -> None:
                 max_prompt_len=max_prompt_len,
                 max_new_tokens=args.max_new_tokens,
                 gpu_memory_utilization=auto_vllm_util,
-                seed=args.seed,
+                seed=pending_seeds[0],
             )
             print(f"[Online CT-OPD] Colocated vLLM LoRA rollout engine ACTIVE (util={auto_vllm_util:.2f})", flush=True)
         except Exception as e:
@@ -382,372 +391,402 @@ def main() -> None:
             or not is_14b_tea
         )
     )
-    if not need_student_offload and args.device.startswith("cuda") and torch.cuda.is_available():
-        try:
-            opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
-        except (TypeError, RuntimeError):
-            opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
-    else:
-        opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
-
     if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
         student.enable_input_require_grads()
         student._rlvr_irg = True
     hf_merge_cache: dict[str, torch.Tensor] = {}
 
-    step_logs: list[dict[str, Any]] = []
-    pool_idx = 0
-    t_train_start = time.time()
-
     import contextlib
+
+    ad_pts_by_seed: dict[int, Path] = {}
+    step_logs_by_seed: dict[int, list[dict[str, Any]]] = {}
+    compute_by_seed: dict[int, dict[str, Any]] = {}
 
     with contextlib.ExitStack() as rollout_stack:
         if vllm_rollout_engine is not None:
             rollout_stack.enter_context(vllm_rollout_engine)
-        rollout_stack.enter_context(tracker.stage("online_train"))
-        for step in range(1, args.steps + 1):
-            ts = time.time()
-            batch_p = [train_prompts[(pool_idx + i) % len(train_prompts)] for i in range(args.prompts_per_step)]
-            pool_idx += args.prompts_per_step
-            flat_p = [p for p in batch_p for _ in range(args.group_size)]
 
-            # 1. On-policy student rollouts (colocated vLLM on 80GB or early-stop HF generate)
-            if vllm_rollout_engine is not None:
-                seqs = vllm_rollout_engine.generate_rollouts(
-                    batch_p,
-                    adapters,
-                    group_size=args.group_size,
-                    max_new_tokens=args.max_new_tokens,
-                    temperature=0.8,
-                    top_p=0.95,
-                    stop_strings=BASE_MATH_STOPS,
-                    step_seed=args.seed + step * 1009,
-                )
-            else:
-                student.eval()
-                if hasattr(student, "gradient_checkpointing_disable"):
-                    student.gradient_checkpointing_disable()
-                _set_use_cache_all(student, True)
-                tok_stu.padding_side = "left"
-                seqs = []
-                with TemporarilyMergedLoRA(adapters, cached_base_cpu=hf_merge_cache), torch.inference_mode():
-                    for gst in range(0, len(flat_p), gen_chunk):
-                        enc = tok_stu(
-                            flat_p[gst : gst + gen_chunk],
-                            return_tensors="pt",
-                            padding=True,
-                            truncation=True,
-                            max_length=max_prompt_len,
-                        ).to(args.device)
-                        in_len = int(enc["input_ids"].shape[1])
-                        gen_kw: dict[str, Any] = {
-                            "max_new_tokens": args.max_new_tokens,
-                            "do_sample": True,
-                            "temperature": 0.8,
-                            "top_p": 0.95,
-                            "use_cache": True,
-                            "pad_token_id": pad_stu,
-                            "eos_token_id": eos_stu,
-                            "logits_to_keep": 1,
-                            "stopping_criteria": StoppingCriteriaList(
-                                [
-                                    BatchStopStringsCriteria(
-                                        tok_stu, BASE_MATH_STOPS, prompt_len=in_len, eos_token_id=eos_stu, check_every=16
-                                    )
-                                ]
-                            ),
-                        }
-                        try:
-                            out = student.generate(**enc, **gen_kw)
-                        except TypeError:
-                            gen_kw.pop("logits_to_keep", None)
-                            out = student.generate(**enc, **gen_kw)
-                        for ri in range(out.shape[0]):
-                            p_ids = enc["input_ids"][ri][enc["attention_mask"][ri].bool()].tolist()
-                            raw_g = out[ri, in_len:].tolist()
-                            if eos_stu in raw_g:
-                                raw_g = raw_g[: raw_g.index(eos_stu) + 1]
-                            while len(raw_g) > 1 and raw_g[-1] == pad_stu and pad_stu != eos_stu:
-                                raw_g.pop()
-                            raw_t = torch.tensor(raw_g if raw_g else [eos_stu], dtype=torch.long)
-                            g_len, _ = _truncate_at_stop_strings(tok_stu, raw_t, BASE_MATH_STOPS)
-                            g_ids = raw_t[:g_len].tolist() or [eos_stu]
-                            seqs.append(
-                                {
-                                    "ids": torch.tensor(p_ids + g_ids, dtype=torch.long),
-                                    "p_len": len(p_ids),
-                                    "g_len": len(g_ids),
-                                }
-                            )
-                        del enc, out
-                tok_stu.padding_side = "right"
-                _set_use_cache_all(student, False)
-
-            # 2. Extract student top-K candidate IDs + frozen ref log-probs on S_t (scale=0.0)
-            student.eval()
-            backbone, lm_head = resolve_text_backbone_and_lm_head(student)
+        for cur_seed in pending_seeds:
+            torch.manual_seed(cur_seed)
+            np.random.seed(cur_seed)
             for ad in adapters.values():
-                ad.scale = 0.0
-            # Length-sorted batches (less padding); results are written back by original index
-            aligned_slots: list[dict[str, Any] | None] = [None] * len(seqs)
-            stu_order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]))
-            with torch.inference_mode():
-                stu_score_bs = 16 if gpu_prof.is_80gb_class else 8
-                for st in range(0, len(stu_order), stu_score_bs):
-                    b_ix = stu_order[st : st + stu_score_bs]
-                    b_s = [seqs[i] for i in b_ix]
-                    ml = max(int(s["ids"].shape[0]) for s in b_s)
-                    inp_cpu = torch.full((len(b_s), ml), pad_stu, dtype=torch.long)
-                    msk_cpu = torch.zeros((len(b_s), ml), dtype=torch.long)
-                    rmsk_cpu = torch.zeros((len(b_s), ml - 1), dtype=torch.bool)
-                    for bi, s in enumerate(b_s):
-                        l = int(s["ids"].shape[0])
-                        inp_cpu[bi, :l] = s["ids"]
-                        msk_cpu[bi, :l] = 1
-                        rmsk_cpu[bi, s["p_len"] - 1 : s["p_len"] - 1 + s["g_len"]] = True
-                    h = backbone(
-                        input_ids=inp_cpu.to(args.device, non_blocking=True),
-                        attention_mask=msk_cpu.to(args.device, non_blocking=True),
-                        use_cache=False,
-                    ).last_hidden_state
-                    rh = h[:, :-1, :][rmsk_cpu.to(args.device, non_blocking=True)]
-                    del h
-
-                    cids_list, clgs_list = [], []
-                    for cs in range(0, int(rh.shape[0]), tea_chunk):
-                        lg = lm_head(rh[cs : cs + tea_chunk]).float()
-                        vals, tids = torch.topk(lg, k=min(args.top_k, int(lg.shape[-1])), dim=-1)
-                        cids_list.append(tids.cpu())
-                        clgs_list.append(vals.cpu())
-                        del lg
-                    del rh
-                    flat_cids = torch.cat(cids_list, dim=0)
-                    flat_clgs = torch.cat(clgs_list, dim=0)
-
-                    off = 0
-                    for s_i, s in zip(b_ix, b_s):
-                        gl = int(s["g_len"])
-                        c_stu = flat_cids[off : off + gl]
-                        c_lgs = flat_clgs[off : off + gl]
-                        off += gl
-                        al = align_sequence_byte_boundaries(
-                            tok_stu,
-                            tok_tea,
-                            s["ids"].tolist(),
-                            int(s["p_len"]),
-                            gl,
-                            student_pieces=stu_pieces,
-                            teacher_pieces=tea_pieces,
-                        )
-                        c_tea, v_cand = _dedup_topk_teacher_ids(c_stu, stu_to_tea)
-                        v_tok = (al["teacher_pos"] >= 0) & (v_cand.sum(dim=-1) >= 2)
-                        lp_ref_s = F.log_softmax(c_lgs.masked_fill(~v_cand, -1e9), dim=-1).masked_fill(~v_cand, 0.0)
-                        aligned_slots[s_i] = (
-                            {
-                                "teacher_ids": al["teacher_ids"],
-                                "teacher_pos": al["teacher_pos"],
-                                "cand_stu": c_stu,
-                                "cand_tea": c_tea,
-                                "valid_cand": v_cand,
-                                "valid_tok": v_tok,
-                                "lp_ref_s": lp_ref_s,
-                            }
-                        )
-            aligned_items: list[dict[str, Any]] = [it for it in aligned_slots if it is not None]
-            if len(aligned_items) != len(seqs):
-                raise RuntimeError("CT-OPD student scoring left a rollout unscored")
-
-            # 3. Teacher scoring (GPU-resident, Pinned RAM offload ~1s, or disk fallback)
-            if need_student_offload:
-                _move_optimizer_state(opt, "cpu")
-                student.to("cpu")
-                _cleanup_gpu()
-            if teacher_mode == "gpu":
-                lp_m1_base = _score_loaded_teacher_shared_support(
-                    m1_base_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
-                )
-                lp_m1_rl = _score_loaded_teacher_shared_support(
-                    m1_rl_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
-                )
-            elif teacher_mode == "ram_offload":
-                with m1_base_offload:
-                    lp_m1_base = _score_loaded_teacher_shared_support(
-                        m1_base_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
-                    )
-                with m1_rl_offload:
-                    lp_m1_rl = _score_loaded_teacher_shared_support(
-                        m1_rl_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
-                    )
-            else:
-                lp_m1_base = _score_teacher_shared_support_batch(
-                    args.m1_base,
-                    aligned_items,
-                    revision=args.m1_revision,
-                    pad_token_id=pad_tea,
-                    batch_size=tea_bs,
-                    logit_chunk_tokens=tea_chunk,
-                    device=args.device,
-                )
-                lp_m1_rl = _score_teacher_shared_support_batch(
-                    args.m1_rl,
-                    aligned_items,
-                    revision=None,
-                    pad_token_id=pad_tea,
-                    batch_size=tea_bs,
-                    logit_chunk_tokens=tea_chunk,
-                    device=args.device,
-                )
-
-            # Build exact Proposition-2 target distributions on S_t
-            target_probs_list: list[torch.Tensor] = []
-            total_valid_toks = 0
-            for it, lpb, lpr in zip(aligned_items, lp_m1_base, lp_m1_rl):
-                vc = it["valid_cand"]
-                d_rl = torch.clamp(lpr - lpb, -args.clip_val, args.clip_val).masked_fill(~vc, 0.0)
-                tgt_logits = (it["lp_ref_s"] + d_rl).masked_fill(~vc, -1e9)
-                p_tgt = F.softmax(tgt_logits, dim=-1).masked_fill(~vc, 0.0)
-                target_probs_list.append(p_tgt)
-                total_valid_toks += int(it["valid_tok"].sum().item())
-
-            # 4. Bring student & AdamW back to GPU (if offloaded) and run length-sorted micro-batched CT-OPD update
-            if need_student_offload:
-                student.to(args.device)
-                _move_optimizer_state(opt, args.device)
-            for ad in adapters.values():
+                ad.reset_adapter()
                 ad.scale = 1.0
-            _set_use_cache_all(student, False)
-            student.gradient_checkpointing_enable()
-            student.train()
-            backbone, lm_head = resolve_text_backbone_and_lm_head(student)
-            opt.zero_grad(set_to_none=True)
+            if not need_student_offload and args.device.startswith("cuda") and torch.cuda.is_available():
+                try:
+                    opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
+                except (TypeError, RuntimeError):
+                    opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+            else:
+                opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
 
-            order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]), reverse=True)
-            step_loss = 0.0
-            denom = float(max(1, total_valid_toks))
-
-            for mst in range(0, len(order), micro_bs):
-                mb_i = order[mst : mst + micro_bs]
-                vt_cpu = torch.cat([aligned_items[i]["valid_tok"] for i in mb_i], dim=0)
-                if not vt_cpu.any():
-                    continue
-                mb_s = [seqs[i] for i in mb_i]
-                ml = max(int(s["ids"].shape[0]) for s in mb_s)
-                inp_cpu = torch.full((len(mb_s), ml), pad_stu, dtype=torch.long)
-                msk_cpu = torch.zeros((len(mb_s), ml), dtype=torch.long)
-                rmsk_cpu = torch.zeros((len(mb_s), ml - 1), dtype=torch.bool)
-                for bi, s in enumerate(mb_s):
-                    l = int(s["ids"].shape[0])
-                    inp_cpu[bi, :l] = s["ids"]
-                    msk_cpu[bi, :l] = 1
-                    rmsk_cpu[bi, s["p_len"] - 1 : s["p_len"] - 1 + s["g_len"]] = True
-
-                h = backbone(
-                    input_ids=inp_cpu.to(args.device, non_blocking=True),
-                    attention_mask=msk_cpu.to(args.device, non_blocking=True),
-                    use_cache=False,
-                ).last_hidden_state
-                rh = h[:, :-1, :][rmsk_cpu.to(args.device, non_blocking=True)]
-                del h
-
-                sel_h = rh[vt_cpu.to(args.device, non_blocking=True)]
-                del rh
-
-                c_stu_v = torch.cat([aligned_items[i]["cand_stu"] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
-                v_cand_v = torch.cat([aligned_items[i]["valid_cand"] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
-                p_tgt_v = torch.cat([target_probs_list[i] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
-                lp_ref_v = torch.cat([aligned_items[i]["lp_ref_s"] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
-
-                uniq_ids, inv_idx = torch.unique(c_stu_v, return_inverse=True)
-                v_stu_lm = int(lm_head.weight.shape[0])
-                has_bias_s = getattr(lm_head, "bias", None) is not None
-                if int(uniq_ids.numel()) <= int(0.25 * v_stu_lm):
-                    sub_w = lm_head.weight.index_select(0, uniq_ids)
-                    if sub_w.dtype != sel_h.dtype:
-                        sub_w = sub_w.to(sel_h.dtype)
-                    sub_b = lm_head.bias.index_select(0, uniq_ids) if has_bias_s else None
-                    if sub_b is not None and sub_b.dtype != sel_h.dtype:
-                        sub_b = sub_b.to(sel_h.dtype)
-                    lg_s = F.linear(sel_h, sub_w, sub_b).float().gather(-1, inv_idx).masked_fill(~v_cand_v, -1e9)
-                else:
-                    w_full = lm_head.weight if lm_head.weight.dtype == sel_h.dtype else lm_head.weight.to(sel_h.dtype)
-                    b_full = (
-                        (lm_head.bias if lm_head.bias.dtype == sel_h.dtype else lm_head.bias.to(sel_h.dtype))
-                        if has_bias_s
-                        else None
+            raw_pool = load_math_train_pool(seed=cur_seed)
+            if args.prompt_mode == "math_4shot":
+                train_prompts = [
+                    format_math_prompt(
+                        p.split("Problem: ", 1)[1].rsplit("\n\nSolution:", 1)[0], prompt_mode="math_4shot"
                     )
-                    lg_s = F.linear(sel_h, w_full, b_full).float().gather(-1, c_stu_v).masked_fill(~v_cand_v, -1e9)
-                lp_s = F.log_softmax(lg_s, dim=-1)
+                    for p, _ in raw_pool
+                ]
+            else:
+                train_prompts = [p for p, _ in raw_pool]
 
-                kl_tgt = (p_tgt_v * (torch.log(p_tgt_v.clamp(min=1e-8)) - lp_s)).masked_fill(~v_cand_v, 0.0).sum(dim=-1)
-                if args.kl_coef > 0.0:
-                    p_ref_v = lp_ref_v.exp().masked_fill(~v_cand_v, 0.0)
-                    kl_ref = (p_ref_v * (lp_ref_v - lp_s)).masked_fill(~v_cand_v, 0.0).sum(dim=-1)
-                    tok_loss = kl_tgt + args.kl_coef * kl_ref
-                else:
-                    tok_loss = kl_tgt
+            tracker = ComputeTracker(
+                run_id=f"online_ct_opd_{args.scale.lower()}_s{cur_seed}",
+                method="online_ct_opd",
+                scale=args.scale,
+                n_gpus=1,
+            )
+            step_logs: list[dict[str, Any]] = []
+            pool_idx = 0
+            t_train_start = time.time()
 
-                mb_loss = tok_loss.sum() / denom
-                mb_loss.backward()
-                step_loss += float(mb_loss.item())
-                del sel_h, lg_s, lp_s, kl_tgt, tok_loss, mb_loss
+            with tracker.stage("online_train"):
+                for step in range(1, args.steps + 1):
+                    ts = time.time()
+                    batch_p = [train_prompts[(pool_idx + i) % len(train_prompts)] for i in range(args.prompts_per_step)]
+                    pool_idx += args.prompts_per_step
+                    flat_p = [p for p in batch_p for _ in range(args.group_size)]
 
-            if total_valid_toks > 0:
-                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                opt.step()
-            opt.zero_grad(set_to_none=True)
+                    # 1. On-policy student rollouts (colocated vLLM on 80GB or early-stop HF generate)
+                    if vllm_rollout_engine is not None:
+                        seqs = vllm_rollout_engine.generate_rollouts(
+                            batch_p,
+                            adapters,
+                            group_size=args.group_size,
+                            max_new_tokens=args.max_new_tokens,
+                            temperature=0.8,
+                            top_p=0.95,
+                            stop_strings=BASE_MATH_STOPS,
+                            step_seed=cur_seed + step * 1009,
+                        )
+                    else:
+                        student.eval()
+                        if hasattr(student, "gradient_checkpointing_disable"):
+                            student.gradient_checkpointing_disable()
+                        _set_use_cache_all(student, True)
+                        tok_stu.padding_side = "left"
+                        seqs = []
+                        with TemporarilyMergedLoRA(adapters, cached_base_cpu=hf_merge_cache), torch.inference_mode():
+                            for gst in range(0, len(flat_p), gen_chunk):
+                                enc = tok_stu(
+                                    flat_p[gst : gst + gen_chunk],
+                                    return_tensors="pt",
+                                    padding=True,
+                                    truncation=True,
+                                    max_length=max_prompt_len,
+                                ).to(args.device)
+                                in_len = int(enc["input_ids"].shape[1])
+                                gen_kw: dict[str, Any] = {
+                                    "max_new_tokens": args.max_new_tokens,
+                                    "do_sample": True,
+                                    "temperature": 0.8,
+                                    "top_p": 0.95,
+                                    "use_cache": True,
+                                    "pad_token_id": pad_stu,
+                                    "eos_token_id": eos_stu,
+                                    "logits_to_keep": 1,
+                                    "stopping_criteria": StoppingCriteriaList(
+                                        [
+                                            BatchStopStringsCriteria(
+                                                tok_stu, BASE_MATH_STOPS, prompt_len=in_len, eos_token_id=eos_stu, check_every=16
+                                            )
+                                        ]
+                                    ),
+                                }
+                                try:
+                                    out = student.generate(**enc, **gen_kw)
+                                except TypeError:
+                                    gen_kw.pop("logits_to_keep", None)
+                                    out = student.generate(**enc, **gen_kw)
+                                for ri in range(out.shape[0]):
+                                    p_ids = enc["input_ids"][ri][enc["attention_mask"][ri].bool()].tolist()
+                                    raw_g = out[ri, in_len:].tolist()
+                                    if eos_stu in raw_g:
+                                        raw_g = raw_g[: raw_g.index(eos_stu) + 1]
+                                    while len(raw_g) > 1 and raw_g[-1] == pad_stu and pad_stu != eos_stu:
+                                        raw_g.pop()
+                                    raw_t = torch.tensor(raw_g if raw_g else [eos_stu], dtype=torch.long)
+                                    g_len, _ = _truncate_at_stop_strings(tok_stu, raw_t, BASE_MATH_STOPS)
+                                    g_ids = raw_t[:g_len].tolist() or [eos_stu]
+                                    seqs.append(
+                                        {
+                                            "ids": torch.tensor(p_ids + g_ids, dtype=torch.long),
+                                            "p_len": len(p_ids),
+                                            "g_len": len(g_ids),
+                                        }
+                                    )
+                                del enc, out
+                        tok_stu.padding_side = "right"
+                        _set_use_cache_all(student, False)
 
-            step_rec = {
-                "step": step,
-                "loss": round(step_loss, 5),
-                "valid_aligned_toks": total_valid_toks,
-                "step_sec": round(time.time() - ts, 2),
-                "elapsed_sec": round(time.time() - t_train_start, 2),
-            }
-            step_logs.append(step_rec)
-            print(f"[Online CT-OPD {step}/{args.steps}] {step_rec}", flush=True)
+                    # 2. Extract student top-K candidate IDs + frozen ref log-probs on S_t (scale=0.0)
+                    student.eval()
+                    backbone, lm_head = resolve_text_backbone_and_lm_head(student)
+                    for ad in adapters.values():
+                        ad.scale = 0.0
+                    aligned_slots: list[dict[str, Any] | None] = [None] * len(seqs)
+                    stu_order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]))
+                    with torch.inference_mode():
+                        stu_score_bs = 16 if gpu_prof.is_80gb_class else 8
+                        for st in range(0, len(stu_order), stu_score_bs):
+                            b_ix = stu_order[st : st + stu_score_bs]
+                            b_s = [seqs[i] for i in b_ix]
+                            ml = max(int(s["ids"].shape[0]) for s in b_s)
+                            inp_cpu = torch.full((len(b_s), ml), pad_stu, dtype=torch.long)
+                            msk_cpu = torch.zeros((len(b_s), ml), dtype=torch.long)
+                            rmsk_cpu = torch.zeros((len(b_s), ml - 1), dtype=torch.bool)
+                            for bi, s in enumerate(b_s):
+                                l = int(s["ids"].shape[0])
+                                inp_cpu[bi, :l] = s["ids"]
+                                msk_cpu[bi, :l] = 1
+                                rmsk_cpu[bi, s["p_len"] - 1 : s["p_len"] - 1 + s["g_len"]] = True
+                            h = backbone(
+                                input_ids=inp_cpu.to(args.device, non_blocking=True),
+                                attention_mask=msk_cpu.to(args.device, non_blocking=True),
+                                use_cache=False,
+                            ).last_hidden_state
+                            rh = h[:, :-1, :][rmsk_cpu.to(args.device, non_blocking=True)]
+                            del h
 
-    ad_pt = ad_dir / f"online_ct_opd_{args.scale.lower()}_s{args.seed}.pt"
-    save_rank_adapters(adapters, ad_pt)
+                            cids_list, clgs_list = [], []
+                            for cs in range(0, int(rh.shape[0]), tea_chunk):
+                                lg = lm_head(rh[cs : cs + tea_chunk]).float()
+                                vals, tids = torch.topk(lg, k=min(args.top_k, int(lg.shape[-1])), dim=-1)
+                                cids_list.append(tids.cpu())
+                                clgs_list.append(vals.cpu())
+                                del lg
+                            del rh
+                            flat_cids = torch.cat(cids_list, dim=0)
+                            flat_clgs = torch.cat(clgs_list, dim=0)
+
+                            off = 0
+                            for s_i, s in zip(b_ix, b_s):
+                                gl = int(s["g_len"])
+                                c_stu = flat_cids[off : off + gl]
+                                c_lgs = flat_clgs[off : off + gl]
+                                off += gl
+                                al = align_sequence_byte_boundaries(
+                                    tok_stu,
+                                    tok_tea,
+                                    s["ids"].tolist(),
+                                    int(s["p_len"]),
+                                    gl,
+                                    student_pieces=stu_pieces,
+                                    teacher_pieces=tea_pieces,
+                                )
+                                c_tea, v_cand = _dedup_topk_teacher_ids(c_stu, stu_to_tea)
+                                v_tok = (al["teacher_pos"] >= 0) & (v_cand.sum(dim=-1) >= 2)
+                                lp_ref_s = F.log_softmax(c_lgs.masked_fill(~v_cand, -1e9), dim=-1).masked_fill(~v_cand, 0.0)
+                                aligned_slots[s_i] = {
+                                    "teacher_ids": al["teacher_ids"],
+                                    "teacher_pos": al["teacher_pos"],
+                                    "cand_stu": c_stu,
+                                    "cand_tea": c_tea,
+                                    "valid_cand": v_cand,
+                                    "valid_tok": v_tok,
+                                    "lp_ref_s": lp_ref_s,
+                                }
+                    aligned_items: list[dict[str, Any]] = [it for it in aligned_slots if it is not None]
+                    if len(aligned_items) != len(seqs):
+                        raise RuntimeError("CT-OPD student scoring left a rollout unscored")
+
+                    # 3. Teacher scoring (GPU-resident, Pinned RAM offload ~1s, or disk fallback)
+                    if need_student_offload:
+                        _move_optimizer_state(opt, "cpu")
+                        student.to("cpu")
+                        _cleanup_gpu()
+                    if teacher_mode == "gpu":
+                        lp_m1_base = _score_loaded_teacher_shared_support(
+                            m1_base_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
+                        )
+                        lp_m1_rl = _score_loaded_teacher_shared_support(
+                            m1_rl_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
+                        )
+                    elif teacher_mode == "ram_offload":
+                        with m1_base_offload:
+                            lp_m1_base = _score_loaded_teacher_shared_support(
+                                m1_base_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
+                            )
+                        with m1_rl_offload:
+                            lp_m1_rl = _score_loaded_teacher_shared_support(
+                                m1_rl_mdl, aligned_items, pad_token_id=pad_tea, batch_size=tea_bs, logit_chunk_tokens=tea_chunk, device=args.device
+                            )
+                    else:
+                        lp_m1_base = _score_teacher_shared_support_batch(
+                            args.m1_base,
+                            aligned_items,
+                            revision=args.m1_revision,
+                            pad_token_id=pad_tea,
+                            batch_size=tea_bs,
+                            logit_chunk_tokens=tea_chunk,
+                            device=args.device,
+                        )
+                        lp_m1_rl = _score_teacher_shared_support_batch(
+                            args.m1_rl,
+                            aligned_items,
+                            revision=None,
+                            pad_token_id=pad_tea,
+                            batch_size=tea_bs,
+                            logit_chunk_tokens=tea_chunk,
+                            device=args.device,
+                        )
+
+                    # Build exact Proposition-2 target distributions on S_t
+                    target_probs_list: list[torch.Tensor] = []
+                    total_valid_toks = 0
+                    for it, lpb, lpr in zip(aligned_items, lp_m1_base, lp_m1_rl):
+                        vc = it["valid_cand"]
+                        d_rl = torch.clamp(lpr - lpb, -args.clip_val, args.clip_val).masked_fill(~vc, 0.0)
+                        tgt_logits = (it["lp_ref_s"] + d_rl).masked_fill(~vc, -1e9)
+                        p_tgt = F.softmax(tgt_logits, dim=-1).masked_fill(~vc, 0.0)
+                        target_probs_list.append(p_tgt)
+                        total_valid_toks += int(it["valid_tok"].sum().item())
+
+                    # 4. Bring student & AdamW back to GPU (if offloaded) and run length-sorted micro-batched CT-OPD update
+                    if need_student_offload:
+                        student.to(args.device)
+                        _move_optimizer_state(opt, args.device)
+                    for ad in adapters.values():
+                        ad.scale = 1.0
+                    _set_use_cache_all(student, False)
+                    student.gradient_checkpointing_enable()
+                    student.train()
+                    backbone, lm_head = resolve_text_backbone_and_lm_head(student)
+                    opt.zero_grad(set_to_none=True)
+
+                    order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]), reverse=True)
+                    step_loss = 0.0
+                    denom = float(max(1, total_valid_toks))
+
+                    for mst in range(0, len(order), micro_bs):
+                        mb_i = order[mst : mst + micro_bs]
+                        vt_cpu = torch.cat([aligned_items[i]["valid_tok"] for i in mb_i], dim=0)
+                        if not vt_cpu.any():
+                            continue
+                        mb_s = [seqs[i] for i in mb_i]
+                        ml = max(int(s["ids"].shape[0]) for s in mb_s)
+                        inp_cpu = torch.full((len(mb_s), ml), pad_stu, dtype=torch.long)
+                        msk_cpu = torch.zeros((len(mb_s), ml), dtype=torch.long)
+                        rmsk_cpu = torch.zeros((len(mb_s), ml - 1), dtype=torch.bool)
+                        for bi, s in enumerate(mb_s):
+                            l = int(s["ids"].shape[0])
+                            inp_cpu[bi, :l] = s["ids"]
+                            msk_cpu[bi, :l] = 1
+                            rmsk_cpu[bi, s["p_len"] - 1 : s["p_len"] - 1 + s["g_len"]] = True
+
+                        h = backbone(
+                            input_ids=inp_cpu.to(args.device, non_blocking=True),
+                            attention_mask=msk_cpu.to(args.device, non_blocking=True),
+                            use_cache=False,
+                        ).last_hidden_state
+                        rh = h[:, :-1, :][rmsk_cpu.to(args.device, non_blocking=True)]
+                        del h
+
+                        sel_h = rh[vt_cpu.to(args.device, non_blocking=True)]
+                        del rh
+
+                        c_stu_v = torch.cat([aligned_items[i]["cand_stu"] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
+                        v_cand_v = torch.cat([aligned_items[i]["valid_cand"] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
+                        p_tgt_v = torch.cat([target_probs_list[i] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
+                        lp_ref_v = torch.cat([aligned_items[i]["lp_ref_s"] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
+
+                        uniq_ids, inv_idx = torch.unique(c_stu_v, return_inverse=True)
+                        v_stu_lm = int(lm_head.weight.shape[0])
+                        has_bias_s = getattr(lm_head, "bias", None) is not None
+                        if int(uniq_ids.numel()) <= int(0.25 * v_stu_lm):
+                            sub_w = lm_head.weight.index_select(0, uniq_ids)
+                            if sub_w.dtype != sel_h.dtype:
+                                sub_w = sub_w.to(sel_h.dtype)
+                            sub_b = lm_head.bias.index_select(0, uniq_ids) if has_bias_s else None
+                            if sub_b is not None and sub_b.dtype != sel_h.dtype:
+                                sub_b = sub_b.to(sel_h.dtype)
+                            lg_s = F.linear(sel_h, sub_w, sub_b).float().gather(-1, inv_idx).masked_fill(~v_cand_v, -1e9)
+                        else:
+                            w_full = lm_head.weight if lm_head.weight.dtype == sel_h.dtype else lm_head.weight.to(sel_h.dtype)
+                            b_full = (
+                                (lm_head.bias if lm_head.bias.dtype == sel_h.dtype else lm_head.bias.to(sel_h.dtype))
+                                if has_bias_s
+                                else None
+                            )
+                            lg_s = F.linear(sel_h, w_full, b_full).float().gather(-1, c_stu_v).masked_fill(~v_cand_v, -1e9)
+                        lp_s = F.log_softmax(lg_s, dim=-1)
+
+                        kl_tgt = (p_tgt_v * (torch.log(p_tgt_v.clamp(min=1e-8)) - lp_s)).masked_fill(~v_cand_v, 0.0).sum(dim=-1)
+                        if args.kl_coef > 0.0:
+                            p_ref_v = lp_ref_v.exp().masked_fill(~v_cand_v, 0.0)
+                            kl_ref = (p_ref_v * (lp_ref_v - lp_s)).masked_fill(~v_cand_v, 0.0).sum(dim=-1)
+                            tok_loss = kl_tgt + args.kl_coef * kl_ref
+                        else:
+                            tok_loss = kl_tgt
+
+                        mb_loss = tok_loss.sum() / denom
+                        mb_loss.backward()
+                        step_loss += float(mb_loss.item())
+                        del sel_h, lg_s, lp_s, kl_tgt, tok_loss, mb_loss
+
+                    if total_valid_toks > 0:
+                        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                        opt.step()
+                    opt.zero_grad(set_to_none=True)
+
+                    step_rec = {
+                        "step": step,
+                        "loss": round(step_loss, 5),
+                        "valid_aligned_toks": total_valid_toks,
+                        "step_sec": round(time.time() - ts, 2),
+                        "elapsed_sec": round(time.time() - t_train_start, 2),
+                    }
+                    step_logs.append(step_rec)
+                    print(f"[Online CT-OPD s{cur_seed} {step}/{args.steps}] {step_rec}", flush=True)
+
+            ad_pt = ad_dir / f"online_ct_opd_{args.scale.lower()}_s{cur_seed}.pt"
+            save_rank_adapters(adapters, ad_pt, dtype=torch.bfloat16)
+            ad_pts_by_seed[cur_seed] = ad_pt
+            step_logs_by_seed[cur_seed] = step_logs
+            compute_by_seed[cur_seed] = tracker.summary()
+            tracker.append_ledger(args.ledger)
+            del opt
+
     hf_merge_cache.clear()
-    del student, adapters, opt, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
+    del student, adapters, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
     _cleanup_gpu()
 
-    # Finalize compute accounting BEFORE vLLM eval so gpu_hours/total_wall_sec exclude eval (matching run_online_baselines.py).
-    compute_summary = tracker.summary()
-    tracker.append_ledger(args.ledger)
-
-    # 5. Evaluate final Online CT-OPD adapter via vLLM (math_4shot & AIME-safe max_model_len)
+    # 5. Evaluate ALL pending seeds' Online CT-OPD adapters in ONE pipelined vLLM session!
     base_rec_len = recommend_max_model_len(args.suites, model_id=args.m2_base)
     eval_max_len = max(3072, base_rec_len) if args.prompt_mode == "math_4shot" else base_rec_len
+    eval_variants = [(f"s{s}__online_ct_opd", [AdapterSpec(path=str(ad_pts_by_seed[s]), scale=1.0)], s) for s in pending_seeds]
     eval_res = evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
-        variants=[("online_ct_opd", [AdapterSpec(path=str(ad_pt), scale=1.0)])],
+        variants=eval_variants,
         suites=args.suites,
         prompt_mode=args.prompt_mode,
-        seed=args.seed,
+        seed=pending_seeds[0],
         max_model_len=eval_max_len,
         max_lora_rank=max(64, args.lora_rank),
-        max_loras=1,
+        max_loras=max(1, len(eval_variants)),
         release_gpu_when_generated=True,
     )
 
-    payload = {
-        "method": "online_ct_opd",
-        "scale": args.scale,
-        "seed": args.seed,
-        "m1_base": args.m1_base,
-        "m1_rl": args.m1_rl,
-        "m2_base": args.m2_base,
-        "prompt_mode": args.prompt_mode,
-        "steps": args.steps,
-        "lora_rank": args.lora_rank,
-        "adapter_path": str(ad_pt),
-        "step_logs": step_logs,
-        "compute": compute_summary,
-        "variants": eval_res,
-    }
-    atomic_write_json(out_path, payload)
-    print(f"[Online CT-OPD] Saved results -> {out_path}", flush=True)
+    for s in pending_seeds:
+        payload = {
+            "method": "online_ct_opd",
+            "scale": args.scale,
+            "seed": s,
+            "m1_base": args.m1_base,
+            "m1_rl": args.m1_rl,
+            "m2_base": args.m2_base,
+            "prompt_mode": args.prompt_mode,
+            "steps": args.steps,
+            "lora_rank": args.lora_rank,
+            "adapter_path": str(ad_pts_by_seed[s]),
+            "step_logs": step_logs_by_seed[s],
+            "compute": compute_by_seed[s],
+            "variants": {"online_ct_opd": eval_res[f"s{s}__online_ct_opd"]},
+        }
+        op = _out_path_for(s)
+        atomic_write_json(op, payload)
+        print(f"[Online CT-OPD s{s}] Saved results -> {op}", flush=True)
 
 
 if __name__ == "__main__":

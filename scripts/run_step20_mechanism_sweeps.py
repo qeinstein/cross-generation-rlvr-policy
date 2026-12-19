@@ -168,6 +168,7 @@ def main() -> None:
     parser.add_argument("--cache-batch-size", type=int, default=16)
     parser.add_argument("--grad-checkpointing", action="store_true")
     parser.add_argument("--work-dir", default="results/adapters/step20_sweeps")
+    parser.add_argument("--reuse-base-eval-json", default=None, help="Optional existing eval JSON (e.g. step5_default_4b_s42.json) whose base_eval suites are reused")
     parser.add_argument("--output", required=True)
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
@@ -341,7 +342,26 @@ def main() -> None:
         del student
         _cleanup_gpu()
 
-    variants_to_eval: list[tuple[str, list[AdapterSpec]]] = [("base", [])]
+    # Reuse already-evaluated Base suites (e.g. math500, amc23 from Step 5/14) to avoid duplicate full Base evals!
+    reused_base: dict[str, Any] = {}
+    if args.reuse_base_eval_json and Path(args.reuse_base_eval_json).exists():
+        try:
+            ref_doc = json.loads(Path(args.reuse_base_eval_json).read_text(encoding="utf-8"))
+            ref_meta = ref_doc.get("meta", {})
+            if ref_meta.get("m2_base") == args.m2_base and ref_meta.get("prompt_mode", "base") == "base":
+                cand = ref_doc.get("base_eval", {})
+                for b in args.suites:
+                    if b in cand:
+                        reused_base[b] = cand[b]
+                if reused_base:
+                    print(f"[Step 20] Reusing base_eval for {sorted(reused_base)} from {args.reuse_base_eval_json}", flush=True)
+        except Exception as e:
+            print(f"[Step 20] Ignoring --reuse-base-eval-json ({e})", flush=True)
+
+    missing_base_suites = [b for b in args.suites if b not in reused_base]
+    variants_to_eval: list[tuple[str, list[AdapterSpec]]] = []
+    if not reused_base:
+        variants_to_eval.append(("base", []))
     if args.run_rank_sweep:
         for r in args.ranks:
             variants_to_eval.append((f"rank_r{r}", [AdapterSpec(path=str(work_dir / f"rank_r{r}.pt"), scale=1.0)]))
@@ -351,7 +371,7 @@ def main() -> None:
                 continue  # Identical to rank_r1; copied in report below to avoid duplicate eval!
             variants_to_eval.append((f"prefix_n{n_pref}", [AdapterSpec(path=str(work_dir / f"prefix_n{n_pref}.pt"), scale=1.0)]))
 
-    expected_vnames = [v for v, _ in variants_to_eval]
+    expected_vnames = ["base"] + [v for v, _ in variants_to_eval if v != "base"]
     if args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets:
         expected_vnames.append(f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}")
     existing_vars = report.get("variants", {})
@@ -370,9 +390,22 @@ def main() -> None:
         prompt_mode="base",
         seed=args.seed,
         max_lora_rank=max_r,
-        max_loras=min(16, max(1, len(variants_to_eval) - 1)),
-        release_gpu_when_generated=True,
+        max_loras=min(16, max(1, len(variants_to_eval))),
+        release_gpu_when_generated=(not (reused_base and missing_base_suites)),
     )
+    if reused_base:
+        base_res = dict(reused_base)
+        if missing_base_suites:
+            extra_base = evaluate_variants_single_vllm_session(
+                base_model=args.m2_base,
+                variants=[("base", [])],
+                suites=missing_base_suites,
+                prompt_mode="base",
+                seed=args.seed,
+                release_gpu_when_generated=True,
+            )["base"]
+            base_res.update(extra_base)
+        eval_res["base"] = base_res
     if args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets:
         eval_res[f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}"] = eval_res["rank_r1"]
     report["sweep_rounds"] = 1

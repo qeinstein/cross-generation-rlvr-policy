@@ -221,7 +221,15 @@ class ColocatedVLLMRolloutEngine:
             kwargs["tokenizer_revision"] = revision
 
         try:
-            self.llm = LLM(**kwargs)
+            try:
+                self.llm = LLM(**kwargs)
+            except Exception as e:
+                if kwargs.get("kv_cache_dtype", "auto") != "auto":
+                    print(f"[vLLM Rollout] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e}); falling back to 'auto'", flush=True)
+                    kwargs["kv_cache_dtype"] = "auto"
+                    self.llm = LLM(**kwargs)
+                else:
+                    raise
             if self.enable_sleep_mode and (not hasattr(self.llm, "sleep") or not hasattr(self.llm, "wake_up")):
                 raise RuntimeError("vLLM LLM instance does not support sleep()/wake_up() for sleep mode")
             self.tokenizer = self.llm.get_tokenizer()

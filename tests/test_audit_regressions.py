@@ -155,11 +155,20 @@ def test_locked_reviewer_hardening_jobs_in_gpu_pipeline():
         assert "--reuse-base-eval-json" in argv
         assert len(jobs[name].requires) == 1
     assert "13_diag_llama31_8b_base" not in jobs
-    # Step 15 offline jobs fused into 5 multi-seed jobs
+    # Step 15 offline (5 fused) & OPD (5 fused) & Step 18/19 CT-OPD (3 fused) + Step 17/20 base-eval reuse
     for scale in ("0.6B", "1.7B", "1.7B_code_base_v2", "4B", "8B"):
         assert f"15_offline_{scale}" in jobs
         assert f"15_offline_{scale}_s42" not in jobs
         assert "--seeds" in jobs[f"15_offline_{scale}"].argv
+        assert f"15_opd_{scale}" in jobs
+        assert f"15_direct_opd_{scale}_s42" not in jobs
+        assert "--methods" in jobs[f"15_opd_{scale}"].argv and "--seeds" in jobs[f"15_opd_{scale}"].argv
+    for ct_job in ("18_ct_opd_llama31_8b", "18_ct_opd_olmo_to_qwen3_8b", "19_ct_opd_qwen35_9b"):
+        assert ct_job in jobs and "--seeds" in jobs[ct_job].argv
+        assert f"{ct_job}_s42" not in jobs
+    assert "--reuse-base-eval-json" in jobs["17_qwen3_8b"].argv
+    assert "--reuse-base-eval-json" in jobs["20_sweeps_4B"].argv
+    assert "--reuse-base-eval-json" in jobs["20_sweeps_8B"].argv
     argv_21 = jobs["21_forgetting_8B"].argv
     assert "--alltok-adapters" in argv_21
     assert any("alltok_raw_8b_s42.pt" in x for x in argv_21)
@@ -327,8 +336,15 @@ def test_gpu_profile_and_default_recipe_and_pipeline_hardening():
     p80 = gprof.GPUProfile(
         has_cuda=True, gpu_total_gb=80.0, host_ram_gb=128.0, sm_major=8, sm_minor=0, has_flash_attn=False
     )
+    p_h100 = gprof.GPUProfile(
+        has_cuda=True, gpu_total_gb=80.0, host_ram_gb=128.0, sm_major=9, sm_minor=0, has_flash_attn=True
+    )
     assert gprof.recommend_vllm_limits("Qwen/Qwen3.5-9B-Base", 2048, profile=p80) == (512, 32768)
-    assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, profile=p80) == (512, 32768)
+    assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=True, profile=p80) == (512, 32768)
+    assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=False, profile=p80) == (768, 49152)
+    assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p80) == "auto"
+    assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p_h100) == "fp8"
+    assert gprof.best_kv_cache_dtype("Qwen/Qwen3.5-9B-Base", profile=p_h100) == "auto"
     ok_14b, util_14b, sleep_14b = gprof.can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-14B-Base", 64, profile=p80)
     assert ok_14b and sleep_14b and util_14b >= 0.45
 
