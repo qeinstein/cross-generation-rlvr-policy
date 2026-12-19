@@ -167,17 +167,26 @@ def _score_loaded_teacher_shared_support(
             vc = all_vcand[cs:ce] & (ct >= 0) & (ct < v_sz)
             safe_ct = ct.clamp(0, v_sz - 1)
             uniq_t, inv_t = torch.unique(safe_ct, return_inverse=True)
-            sub_w = lm_head.weight[uniq_t].to(h_chunk.dtype)
-            sub_b = (
-                lm_head.bias[uniq_t].to(h_chunk.dtype)
-                if getattr(lm_head, "bias", None) is not None
-                else None
-            )
-            lg_u = F.linear(h_chunk, sub_w, sub_b).float()
-            sub = lg_u.gather(-1, inv_t).masked_fill(~vc, -1e9)
+            has_bias = getattr(lm_head, "bias", None) is not None
+            if int(uniq_t.numel()) <= int(0.25 * v_sz):
+                sub_w = lm_head.weight.index_select(0, uniq_t)
+                if sub_w.dtype != h_chunk.dtype:
+                    sub_w = sub_w.to(h_chunk.dtype)
+                sub_b = lm_head.bias.index_select(0, uniq_t) if has_bias else None
+                if sub_b is not None and sub_b.dtype != h_chunk.dtype:
+                    sub_b = sub_b.to(h_chunk.dtype)
+                sub = F.linear(h_chunk, sub_w, sub_b).float().gather(-1, inv_t).masked_fill(~vc, -1e9)
+            else:
+                w_full = lm_head.weight if lm_head.weight.dtype == h_chunk.dtype else lm_head.weight.to(h_chunk.dtype)
+                b_full = (
+                    (lm_head.bias if lm_head.bias.dtype == h_chunk.dtype else lm_head.bias.to(h_chunk.dtype))
+                    if has_bias
+                    else None
+                )
+                sub = F.linear(h_chunk, w_full, b_full).float().gather(-1, safe_ct).masked_fill(~vc, -1e9)
             lp_s = F.log_softmax(sub, dim=-1).masked_fill(~vc, 0.0)
             lp_chunks.append(lp_s.cpu())
-            del lg_u, sub, lp_s
+            del sub, lp_s
 
         flat_lp = torch.cat(lp_chunks, dim=0)
         del sel_h, all_ctea, all_vcand
@@ -649,14 +658,24 @@ def main() -> None:
                 lp_ref_v = torch.cat([aligned_items[i]["lp_ref_s"] for i in mb_i], dim=0)[vt_cpu].to(args.device, non_blocking=True)
 
                 uniq_ids, inv_idx = torch.unique(c_stu_v, return_inverse=True)
-                sub_w = lm_head.weight[uniq_ids].to(sel_h.dtype)
-                sub_b = (
-                    lm_head.bias[uniq_ids].to(sel_h.dtype)
-                    if getattr(lm_head, "bias", None) is not None
-                    else None
-                )
-                lg_u = F.linear(sel_h, sub_w, sub_b).float()
-                lg_s = lg_u.gather(-1, inv_idx).masked_fill(~v_cand_v, -1e9)
+                v_stu_lm = int(lm_head.weight.shape[0])
+                has_bias_s = getattr(lm_head, "bias", None) is not None
+                if int(uniq_ids.numel()) <= int(0.25 * v_stu_lm):
+                    sub_w = lm_head.weight.index_select(0, uniq_ids)
+                    if sub_w.dtype != sel_h.dtype:
+                        sub_w = sub_w.to(sel_h.dtype)
+                    sub_b = lm_head.bias.index_select(0, uniq_ids) if has_bias_s else None
+                    if sub_b is not None and sub_b.dtype != sel_h.dtype:
+                        sub_b = sub_b.to(sel_h.dtype)
+                    lg_s = F.linear(sel_h, sub_w, sub_b).float().gather(-1, inv_idx).masked_fill(~v_cand_v, -1e9)
+                else:
+                    w_full = lm_head.weight if lm_head.weight.dtype == sel_h.dtype else lm_head.weight.to(sel_h.dtype)
+                    b_full = (
+                        (lm_head.bias if lm_head.bias.dtype == sel_h.dtype else lm_head.bias.to(sel_h.dtype))
+                        if has_bias_s
+                        else None
+                    )
+                    lg_s = F.linear(sel_h, w_full, b_full).float().gather(-1, c_stu_v).masked_fill(~v_cand_v, -1e9)
                 lp_s = F.log_softmax(lg_s, dim=-1)
 
                 kl_tgt = (p_tgt_v * (torch.log(p_tgt_v.clamp(min=1e-8)) - lp_s)).masked_fill(~v_cand_v, 0.0).sum(dim=-1)
@@ -670,7 +689,7 @@ def main() -> None:
                 mb_loss = tok_loss.sum() / denom
                 mb_loss.backward()
                 step_loss += float(mb_loss.item())
-                del sel_h, lg_u, lg_s, lp_s, kl_tgt, tok_loss, mb_loss
+                del sel_h, lg_s, lp_s, kl_tgt, tok_loss, mb_loss
 
             if total_valid_toks > 0:
                 torch.nn.utils.clip_grad_norm_(trainable, 1.0)

@@ -291,8 +291,8 @@ class ColocatedVLLMRolloutEngine:
                 if not g_ids:
                     g_ids = [fallback_eos]
                 text = cand.text
-                if stops:
-                    # Drop the stop-string tokens vLLM keeps in token_ids (same rule as the HF path; no-op otherwise)
+                if stops and (getattr(cand, "finish_reason", None) == "stop" or any(st in text for st in stops)):
+                    # Drop the stop-string tokens vLLM keeps in token_ids (same rule as the HF path; skips decode on length-truncated rollouts)
                     g_len, text = truncate_at_stop_strings(self.tokenizer, torch.tensor(g_ids, dtype=torch.long), stops)
                     g_ids = g_ids[:g_len]
                 full_ids = torch.tensor(p_ids + g_ids, dtype=torch.long)

@@ -52,6 +52,7 @@ from src.compiler.rank_adapter import (
 from src.eval_harness.accounting import ComputeTracker
 from src.eval_harness.benchmarks import format_math_prompt, format_mbpp_prompt
 from src.eval_harness.gpu_profile import (
+    can_colocate_vllm_rollouts,
     can_colocate_vllm_rollouts_with_sleep,
     get_gpu_profile,
     is_14b_plus_model,
@@ -649,7 +650,13 @@ def main() -> None:
 
     eff_offload_teachers = bool(args.offload_teachers)
     if gpu_prof.is_80gb_class and eff_offload_teachers and args.method in ("direct_opd", "s2d_opd"):
-        est_vram = _est_model_gb(args.m2_base) + 2.0 * _est_model_gb(args.m1_base) + (20.0 if not is_mid_m2 and not is_14b_m2 else 0.0)
+        # Reserve VRAM for colocated vLLM rollouts too so we NEVER disable 10x-faster vLLM rollouts just to
+        # pin teachers in VRAM (e.g. on 8B OPD, colocated vLLM + pinned RAM teachers is ~4x faster than HF generate!).
+        can_vllm_off, vllm_util_off = can_colocate_vllm_rollouts(
+            args.m2_base, args.lora_rank, has_teachers_in_vram=False, profile=gpu_prof
+        )
+        vllm_reserve_gb = gpu_total_gb * vllm_util_off if can_vllm_off else 0.0
+        est_vram = _est_model_gb(args.m2_base) + 2.0 * _est_model_gb(args.m1_base) + vllm_reserve_gb
         if est_vram + 14.0 < gpu_total_gb:
             eff_offload_teachers = False
             print(f"[{args.method}] Auto-keeping teachers in 80GB VRAM (est={est_vram:.1f}GB < {gpu_total_gb - 14.0:.0f}GB)", flush=True)

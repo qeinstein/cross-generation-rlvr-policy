@@ -857,7 +857,7 @@ def _multiseed_r1_stage(
             flat_r1,
             key="lp_m1_base",
             shared_vocab=shared_vocab,
-            eos_token_id=tok_m2.eos_token_id,
+            eos_token_id=eos_m2_scalar,
             pad_token_id=tok_m2.pad_token_id,
             revision=m1_revision,
             batch_size=eff_cache_bs_m1,
@@ -869,7 +869,7 @@ def _multiseed_r1_stage(
             flat_r1,
             key="lp_m1_rl",
             shared_vocab=shared_vocab,
-            eos_token_id=tok_m2.eos_token_id,
+            eos_token_id=eos_m2_scalar,
             pad_token_id=tok_m2.pad_token_id,
             revision=m1_revision if m1_rl_adapter_path is not None else None,
             adapter_path=m1_rl_adapter_path,
@@ -885,16 +885,22 @@ def _multiseed_r1_stage(
                 cf = Path(cpath)
                 cf.parent.mkdir(parents=True, exist_ok=True)
                 s_now = trackers[s].summary()
-                torch.save(
-                    {
-                        "seqs": seqs_r1_by_seed[s],
-                        "timing": {
-                            "prefix_gen_sec": s_now["prefix_gen_sec"],
-                            "logit_cache_sec": s_now["logit_cache_sec"],
+                tmp_cf = cf.with_name(f".{cf.name}.{os.getpid()}.tmp")
+                try:
+                    torch.save(
+                        {
+                            "seqs": seqs_r1_by_seed[s],
+                            "timing": {
+                                "prefix_gen_sec": s_now["prefix_gen_sec"],
+                                "logit_cache_sec": s_now["logit_cache_sec"],
+                            },
                         },
-                    },
-                    cf,
-                )
+                        tmp_cf,
+                    )
+                    os.replace(tmp_cf, cf)
+                except BaseException:
+                    tmp_cf.unlink(missing_ok=True)
+                    raise
 
     return {
         "tok_m2": tok_m2, "shared_vocab": shared_vocab, "seeds": seeds, "spec_by_seed": spec_by_seed,
@@ -1162,12 +1168,14 @@ def compile_fork_default_multiseed(
                     gc.collect()
                     torch.cuda.empty_cache()
 
+                raw_eos_m2 = tok_m2.eos_token_id
+                eos_m2_scalar = int(raw_eos_m2[0]) if isinstance(raw_eos_m2, (list, tuple)) else (int(raw_eos_m2) if raw_eos_m2 is not None else 0)
                 cache_teacher_at_topidx_batched(
                     m1_base,
                     flat_r2,
                     key="lp_m1_base",
                     shared_vocab=shared_vocab,
-                    eos_token_id=tok_m2.eos_token_id,
+                    eos_token_id=eos_m2_scalar,
                     pad_token_id=tok_m2.pad_token_id,
                     revision=m1_revision,
                     batch_size=eff_cache_bs_m1,
@@ -1179,7 +1187,7 @@ def compile_fork_default_multiseed(
                     flat_r2,
                     key="lp_m1_rl",
                     shared_vocab=shared_vocab,
-                    eos_token_id=tok_m2.eos_token_id,
+                    eos_token_id=eos_m2_scalar,
                     pad_token_id=tok_m2.pad_token_id,
                     revision=m1_revision if m1_rl_adapter_path is not None else None,
                     adapter_path=m1_rl_adapter_path,
