@@ -742,6 +742,7 @@ class Pipeline:
         self.gpu_ids = list(gpu_ids) if gpu_ids else []
         self.active: dict | None = None
         self.active_by_gpu: dict[str, dict] = {}
+        self.pending_multi_idxs: list[int] | None = None
         self.finisher: dict | None = None
         self.poll_sec = 15.0
         self.stall_sec = stall_minutes * 60.0
@@ -767,22 +768,32 @@ class Pipeline:
         tmp.replace(STATE_FILE)
 
     def _future_models(self, start: int) -> list[list[str]]:
+        if self.pending_multi_idxs is not None:
+            return [[m for m, _ in self.jobs[i].models] for i in list(self.pending_multi_idxs)]
         return [[m for m, _ in j.models] for j in self.jobs[start:]]
 
-    def _ensure_models(self, idx: int, *, required_for_launch: bool = False) -> bool:
-        job = self.jobs[idx]
-        protect = {m for m, _ in job.models}
-        if idx + 1 < len(self.jobs):
-            protect |= {m for m, _ in self.jobs[idx + 1].models}
-        # Always protect both the current job and the immediately next job (self.cur + 1)!
-        for c_idx in range(self.cur, min(len(self.jobs), self.cur + 2)):
-            protect |= {m for m, _ in self.jobs[c_idx].models}
-        for h in self.active_by_gpu.values():
+    def _live_protect(self, idx: int, extra_repo: str) -> set[str]:
+        """Compute live protected repos right before eviction (never stale across slow downloads!)."""
+        protect = {m for m, _ in self.jobs[idx].models} | {extra_repo} | set(self.in_flight)
+        if self.pending_multi_idxs is not None:
+            for p_idx in list(self.pending_multi_idxs)[:2]:
+                protect |= {m for m, _ in self.jobs[p_idx].models}
+        else:
+            if idx + 1 < len(self.jobs):
+                protect |= {m for m, _ in self.jobs[idx + 1].models}
+            for c_idx in range(self.cur, min(len(self.jobs), self.cur + 2)):
+                protect |= {m for m, _ in self.jobs[c_idx].models}
+        for h in list(self.active_by_gpu.values()):
             protect |= {m for m, _ in h["job"].models}
         if self.finisher is not None:
             protect |= {m for m, _ in self.finisher["job"].models}
+        return protect
 
+    def _ensure_models(self, idx: int, *, required_for_launch: bool = False) -> bool:
+        job = self.jobs[idx]
         all_local_ok = True
+        total_disk_gb = shutil.disk_usage(REPO).total / 1024**3
+        evict_target_gb = min(MIN_FREE_GB + 35.0, 90.0) if total_disk_gb < 300.0 else (MIN_FREE_GB + 35.0)
         for repo, rev in job.models:
             with self.evict_lock:
                 already_fetched = (repo, rev) in self.fetched
@@ -797,8 +808,8 @@ class Pipeline:
                 if already_fetched and local_ok:
                     continue
                 with self.evict_lock:
-                    eff_protect = protect | self.in_flight | {repo}
-                    evicted = evict_for(self._future_models(self.cur), eff_protect, MIN_FREE_GB + 35.0)
+                    eff_protect = self._live_protect(idx, repo)
+                    evicted = evict_for(self._future_models(self.cur), eff_protect, evict_target_gb)
                     if evicted:
                         self.fetched = {(r, rv) for (r, rv) in self.fetched if r not in evicted}
                     self.in_flight.add(repo)
@@ -827,7 +838,11 @@ class Pipeline:
 
     def _prefetch_loop(self, stop: threading.Event) -> None:
         while not stop.is_set():
-            for k in range(self.cur + 1, min(len(self.jobs), self.cur + 3)):
+            if self.pending_multi_idxs is not None:
+                cand_idxs = list(self.pending_multi_idxs)[:2]
+            else:
+                cand_idxs = list(range(self.cur + 1, min(len(self.jobs), self.cur + 3)))
+            for k in cand_idxs:
                 if stop.is_set():
                     return
                 j = self.jobs[k]
@@ -1031,6 +1046,7 @@ class Pipeline:
             return (-score, job_idx)
 
         pending_idxs.sort(key=_multi_gpu_priority)
+        self.pending_multi_idxs = pending_idxs
         print(f"[pipeline] Multi-GPU mode ACTIVE on GPUs {self.gpu_ids} ({len(pending_idxs)} pending jobs, LJF)", flush=True)
         try:
             while pending_idxs or self.active_by_gpu:
