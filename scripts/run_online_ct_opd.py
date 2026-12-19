@@ -324,11 +324,30 @@ def main() -> None:
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.set_float32_matmul_precision("high")
 
-    student = load_text_causal_lm(args.m2_base, device=args.device, dtype=torch.bfloat16)
-    for p in student.parameters():
-        p.requires_grad = False
-    adapters = attach_rank_adapters(student, rank=args.lora_rank)
-    trainable = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
+    ad_pts_by_seed: dict[int, Path] = {}
+    step_logs_by_seed: dict[int, list[dict[str, Any]]] = {}
+    compute_by_seed: dict[int, dict[str, Any]] = {}
+    seeds_needing_train: list[int] = []
+    for cur_seed in pending_seeds:
+        cand_pt = ad_dir / f"online_ct_opd_{args.scale.lower()}_s{cur_seed}.pt"
+        if cand_pt.exists():
+            print(f"[Online CT-OPD s{cur_seed}] Reusing saved adapter {cand_pt} (0 training steps needed)", flush=True)
+            ad_pts_by_seed[cur_seed] = cand_pt
+            step_logs_by_seed[cur_seed] = []
+            compute_by_seed[cur_seed] = {"reused_adapter": str(cand_pt)}
+        else:
+            seeds_needing_train.append(cur_seed)
+
+    if seeds_needing_train:
+        student = load_text_causal_lm(args.m2_base, device=args.device, dtype=torch.bfloat16)
+        for p in student.parameters():
+            p.requires_grad = False
+        adapters = attach_rank_adapters(student, rank=args.lora_rank)
+        trainable = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
+    else:
+        student = None
+        adapters = {}
+        trainable = []
     gpu_prof = get_gpu_profile()
     is_14b_tea = any(x in args.m1_base.lower() for x in ("14b", "32b", "70b"))
     tea_bs = (12 if is_14b_tea else 16) if gpu_prof.is_80gb_class else (4 if is_14b_tea else 8)
@@ -345,7 +364,9 @@ def main() -> None:
     teacher_mode = "disk"
     m1_base_mdl, m1_rl_mdl = None, None
     m1_base_offload, m1_rl_offload = None, None
-    if gpu_prof.is_80gb_class and not is_14b_tea and not (can_vllm_if_offloaded and gpu_prof.host_ram_gb >= 55.0):
+    if not seeds_needing_train:
+        teacher_mode = "skipped_resume"
+    elif gpu_prof.is_80gb_class and not is_14b_tea and not (can_vllm_if_offloaded and gpu_prof.host_ram_gb >= 55.0):
         teacher_mode = "gpu"
         m1_base_mdl = load_text_causal_lm(args.m1_base, revision=args.m1_revision, device=args.device, dtype=torch.bfloat16)
         m1_rl_mdl = load_text_causal_lm(args.m1_rl, revision=None, device=args.device, dtype=torch.bfloat16)
@@ -366,7 +387,7 @@ def main() -> None:
     auto_vllm_ok, auto_vllm_util = can_colocate_vllm_rollouts(
         args.m2_base, args.lora_rank, has_teachers_in_vram=(teacher_mode == "gpu"), profile=gpu_prof
     )
-    if auto_vllm_ok:
+    if seeds_needing_train and auto_vllm_ok:
         try:
             vllm_rollout_engine = ColocatedVLLMRolloutEngine(
                 args.m2_base,
@@ -374,7 +395,7 @@ def main() -> None:
                 max_prompt_len=max_prompt_len,
                 max_new_tokens=args.max_new_tokens,
                 gpu_memory_utilization=auto_vllm_util,
-                seed=pending_seeds[0],
+                seed=seeds_needing_train[0],
             )
             print(f"[Online CT-OPD] Colocated vLLM LoRA rollout engine ACTIVE (util={auto_vllm_util:.2f})", flush=True)
         except Exception as e:
@@ -392,25 +413,23 @@ def main() -> None:
         )
     )
     student_frozen_offload: PinnedReadOnlyOffload | None = None
-    if need_student_offload and gpu_prof.host_ram_gb >= 110.0:
+    if student is not None and need_student_offload and gpu_prof.host_ram_gb >= 110.0:
         student_frozen_offload = PinnedReadOnlyOffload(student, device=args.device, frozen_only=True)
         student_frozen_offload.load_to_gpu()
-    if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
+    if student is not None and not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
         student.enable_input_require_grads()
         student._rlvr_irg = True
     hf_merge_cache: dict[str, torch.Tensor] = {}
 
     import contextlib
 
-    ad_pts_by_seed: dict[int, Path] = {}
-    step_logs_by_seed: dict[int, list[dict[str, Any]]] = {}
-    compute_by_seed: dict[int, dict[str, Any]] = {}
-
+    backbone = None
+    lm_head = None
     with contextlib.ExitStack() as rollout_stack:
         if vllm_rollout_engine is not None:
             rollout_stack.enter_context(vllm_rollout_engine)
 
-        for cur_seed in pending_seeds:
+        for cur_seed in seeds_needing_train:
             torch.manual_seed(cur_seed)
             np.random.seed(cur_seed)
             for ad in adapters.values():
@@ -765,7 +784,7 @@ def main() -> None:
             del opt
 
     hf_merge_cache.clear()
-    del student, adapters, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, student_frozen_offload
+    del student, backbone, lm_head, adapters, trainable, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, student_frozen_offload
     _cleanup_gpu()
 
     # 5. Evaluate ALL pending seeds' Online CT-OPD adapters in ONE pipelined vLLM session!
