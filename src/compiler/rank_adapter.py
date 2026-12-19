@@ -73,12 +73,17 @@ def attach_rank_adapters(
     return adapters
 
 
-def save_rank_adapters(adapters: dict[str, RankKLinear], path: str | Path) -> int:
+def save_rank_adapters(
+    adapters: dict[str, RankKLinear], path: str | Path, *, dtype: torch.dtype | None = None
+) -> int:
     """Save adapter factors in the canonical .pt format expected by MergedModelContext."""
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     state = {
-        k: {"lora_A": v.lora_A.detach().cpu(), "lora_B": v.lora_B.detach().cpu()}
+        k: {
+            "lora_A": v.lora_A.detach().to(device="cpu", dtype=dtype) if dtype is not None else v.lora_A.detach().cpu(),
+            "lora_B": v.lora_B.detach().to(device="cpu", dtype=dtype) if dtype is not None else v.lora_B.detach().cpu(),
+        }
         for k, v in adapters.items()
     }
     torch.save(state, out_path)
@@ -117,15 +122,34 @@ def merge_and_unwrap_rank_adapters(model: nn.Module) -> int:
     return n_unwrapped
 
 
+def unwrap_rank_adapters_no_merge(model: nn.Module) -> int:
+    """Unwrap all attached RankKLinear wrappers WITHOUT merging, recovering exact frozen base weights W_0."""
+    n_unwrapped = 0
+    for _, module in list(model.named_modules()):
+        for child_name, child in list(module.named_children()):
+            if isinstance(child, RankKLinear):
+                setattr(module, child_name, child.base)
+                n_unwrapped += 1
+    return n_unwrapped
+
+
 class TemporarilyMergedLoRA:
     """Context manager that temporarily merges RankKLinear adapters into base weights for fast decoding.
 
     Eliminates ~200x per-token LoRA kernel launches & dtype casts during autoregressive `model.generate()`,
     while backing up clean base weights on CPU so restoration on exit has ZERO bf16 ULP drift.
+    Pass a shared `cached_base_cpu` dict across training steps to copy frozen base weights to CPU ONCE
+    at step 0 instead of every step (saving ~1.5 TB PCIe traffic on 80-step 9B/14B runs).
     """
 
-    def __init__(self, adapters: dict[str, RankKLinear] | None):
+    def __init__(
+        self,
+        adapters: dict[str, RankKLinear] | None,
+        *,
+        cached_base_cpu: dict[str, torch.Tensor] | None = None,
+    ):
         self.adapters = adapters
+        self._cached_base_cpu = cached_base_cpu
         self._backups: dict[str, tuple[torch.Tensor, float]] = {}
 
     def __enter__(self):
@@ -136,7 +160,17 @@ class TemporarilyMergedLoRA:
                 orig_scale = float(ad.scale)
                 if orig_scale == 0.0:
                     continue
-                clean_w = ad.base.weight.detach().to("cpu", copy=True)
+                if self._cached_base_cpu is not None:
+                    clean_w = self._cached_base_cpu.get(name)
+                    if clean_w is None:
+                        clean_w = ad.base.weight.detach().to("cpu", copy=True)
+                        try:
+                            clean_w = clean_w.pin_memory()
+                        except Exception:
+                            pass
+                        self._cached_base_cpu[name] = clean_w
+                else:
+                    clean_w = ad.base.weight.detach().to("cpu", copy=True)
                 self._backups[name] = (clean_w, orig_scale)
                 delta = (ad.lora_B.float() @ ad.lora_A.float()) * orig_scale
                 ad.base.weight.data.add_(delta.to(device=ad.base.weight.device, dtype=ad.base.weight.dtype))
@@ -151,5 +185,7 @@ class TemporarilyMergedLoRA:
                 ad = self.adapters[name]
                 ad.base.weight.data.copy_(clean_w.to(device=ad.base.weight.device, non_blocking=True))
                 ad.scale = orig_scale
+            if torch.cuda.is_available() and torch.cuda.is_initialized():
+                torch.cuda.synchronize()
         self._backups.clear()
         return False

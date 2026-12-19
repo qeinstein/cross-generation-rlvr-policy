@@ -48,7 +48,7 @@ SEEDS = [42, 123, 456]
 # Published RELEX observes EVERY step of the prefix (steps 1..T_cut); T_cut = 20 of 80 (25%) keeps the
 # Step 10 observation budget while matching the algorithm of Wei et al. (2026).
 RELEX_OBS_STEPS = [str(t) for t in range(1, 21)]
-MIN_FREE_GB = 90.0  # headroom for merged checkpoints, vLLM merge dirs, logit caches
+MIN_FREE_GB = 110.0  # headroom for merged checkpoints, vLLM merge dirs, logit caches
 
 # Repos that ship duplicate shard sets: served from an index-only local snapshot (same weights).
 LOCAL_SNAPSHOT_REPOS = {
@@ -323,7 +323,6 @@ def build_jobs() -> list[Job]:
         ("olmo_s1_base", f"{OLMO}@stage1-step1413814", olmo_settings),
         ("olmo_s1_teacher", f"{OLMO}@stage1-step1413814+{OLMO_TEACHER}:1.0", olmo_settings),
         ("olmo_s2_base", f"{OLMO}@{OLMO_S2}", olmo_settings),
-        ("llama31_8b_base", LLAMA_8, ["base:768", "math_4shot:768"]),
     ):
         repo, _, rest = spec.partition("@")
         rev = rest.split("+")[0] if rest else None
@@ -395,17 +394,28 @@ def build_jobs() -> list[Job]:
     ]
     curve_scales = {"1.7B", "8B"}
     for scale, m1b, m1rl, m2, dom, pm, suites, cprefix, big, mml in p1:
+        # Fused 3-seed offline baselines (1 M1_RL vLLM boot + 1 M2 vLLM boot + 1 M2 HF load + 1 multi-LoRA eval!)
+        off_prefix = f"{EVALS}/step15_offline_{scale.lower()}"
+        off_outs = [f"{off_prefix}_s{s}.json" for s in SEEDS]
+        off_argv = _py("run_offline_baselines.py", "--m1-rl", model_arg(m1rl), "--m2-base", model_arg(m2),
+                       "--scale", scale, "--seeds", *map(str, SEEDS), "--domain", dom, "--prompt-mode", pm,
+                       "--suites", *suites, "--out-prefix", off_prefix)
+        if big:
+            off_argv += ["--grad-checkpointing"]
+        if mml:
+            off_argv += ["--max-model-len", str(mml)]
+        jobs.append(Job(
+            f"15_offline_{scale}", 15, off_argv,
+            lambda outs=off_outs: all(done_has_key(p, "variants")() for p in outs),
+            [(m1rl, None), (m2, None)], outputs=off_outs,
+        ))
+        # Group OPD jobs (need m1b + m1rl + m2) before GRPO/RELEX (only need m2) for optimal model-cache locality
         for s in SEEDS:
-            off_out = f"{EVALS}/step15_offline_{scale.lower()}_s{s}.json"
-            off_argv = _py("run_offline_baselines.py", "--m1-rl", model_arg(m1rl), "--m2-base", model_arg(m2),
-                           "--scale", scale, "--seed", str(s), "--domain", dom, "--prompt-mode", pm,
-                           "--suites", *suites, "--output", off_out)
-            if big:
-                off_argv += ["--grad-checkpointing"]
-            if mml:
-                off_argv += ["--max-model-len", str(mml)]
-            jobs.append(Job(f"15_offline_{scale}_s{s}", 15, off_argv, done_has_key(off_out, "variants"),
-                            [(m1rl, None), (m2, None)], outputs=[off_out]))
+            common = dict(m2=m2, scale=scale, seed=s, suites=suites, domain=dom, prompt_mode=pm, big=big,
+                          max_model_len=mml)
+            for meth in ("direct_opd", "s2d_opd"):
+                jobs.append(online_job(f"15_{meth}_{scale}_s{s}", 15, meth, m1b=m1b, m1rl=m1rl, **common))
+        for s in SEEDS:
             c_steps = [10, 20, 40] if (scale in curve_scales and s == 42) else None
             common = dict(m2=m2, scale=scale, seed=s, suites=suites, domain=dom, prompt_mode=pm, big=big,
                           max_model_len=mml)
@@ -414,8 +424,6 @@ def build_jobs() -> list[Job]:
             jobs.append(online_job(f"15_compile_relex_{scale}_s{s}", 15, "compile_relex",
                                    init_adapter=adapter_path(scale, s), compile_json=cj,
                                    curve_steps=c_steps, **common))
-            for meth in ("direct_opd", "s2d_opd"):
-                jobs.append(online_job(f"15_{meth}_{scale}_s{s}", 15, meth, m1b=m1b, m1rl=m1rl, **common))
     # 14B Standalone RELEX (3 seeds, pre-registered pair) + s42 Compile->RELEX curve (forward-upgrade warm-start)
     for s in SEEDS:
         c_steps_14 = [10, 20, 40] if s == 42 else None
@@ -441,21 +449,25 @@ def build_jobs() -> list[Job]:
 
     # Step 17: same-format multi-domain composition (+ MMLU-500 / ARC-C retention for Step 21)
     # Both OLMo-3 and Qwen3-8B now use strictly Base->Base RLVR teachers (zero Instruct->Base mismatch).
+    # Fused 3-seed jobs: 1 Base eval + 18 LoRAs in a single vLLM session (saves 4 redundant full Base evals!).
     comp_suites = ["math500", "humaneval_plus", "mbpp_plus", "mmlu_500", "arc_challenge"]
     for scale, m2, mmb, mmr, mcb, mcr in (
         ("olmo3_7b", OLMO, OLMO, OLMO_RLZ_MATH, OLMO, OLMO_RLZ_CODE),
         ("qwen3_8b", Q3_8, Q25_7, Q25_7_RL, CODER_7_BASE, ACECODER_BASE),
     ):
-        for s in SEEDS:
-            out = f"{EVALS}/step17_composition_{scale}_s{s}.json"
-            argv = _py("run_step17_composition.py", "--m2-base", model_arg(m2), "--m1-math-base", model_arg(mmb),
-                       "--m1-math-rl", model_arg(mmr), "--m1-code-base", model_arg(mcb), "--m1-code-rl",
-                       model_arg(mcr), "--scale", scale, "--seed", str(s), "--grad-checkpointing",
-                       "--suites", *comp_suites, "--output", out)
-            if scale == "olmo3_7b":
-                argv += ["--eval-math-max-new-tokens", "4096"]
-            jobs.append(Job(f"17_{scale}_s{s}", 17, argv, done_has_key(out, "variants"),
-                            [(m2, None), (mmb, None), (mmr, None), (mcb, None), (mcr, None)], outputs=[out]))
+        comp_prefix = f"{EVALS}/step17_composition_{scale}"
+        comp_outs = [f"{comp_prefix}_s{s}.json" for s in SEEDS]
+        argv = _py("run_step17_composition.py", "--m2-base", model_arg(m2), "--m1-math-base", model_arg(mmb),
+                   "--m1-math-rl", model_arg(mmr), "--m1-code-base", model_arg(mcb), "--m1-code-rl",
+                   model_arg(mcr), "--scale", scale, "--seeds", *map(str, SEEDS), "--grad-checkpointing",
+                   "--suites", *comp_suites, "--out-prefix", comp_prefix)
+        if scale == "olmo3_7b":
+            argv += ["--eval-math-max-new-tokens", "4096"]
+        jobs.append(Job(
+            f"17_{scale}", 17, argv,
+            lambda outs=comp_outs: all(done_has_key(p, "variants")() for p in outs),
+            [(m2, None), (mmb, None), (mmr, None), (mcb, None), (mcr, None)], outputs=comp_outs,
+        ))
 
     # Steps 18 / 19: cross-tokenizer (+ cross-architecture) offline compile, RELEX, online CT-OPD
     ct_pairs = [
@@ -474,10 +486,25 @@ def build_jobs() -> list[Job]:
                         done_eval_keys([f"{EVALS}/{prefix}_s{s}.json" for s in SEEDS], CT_SUITES),
                         [(m1b, m1rev), (m1rl, None), (m2, None)],
                         outputs=[f"{EVALS}/{prefix}_s{s}.json" for s in SEEDS]))
+        # 1-seed AllTok cross-tokenizer ablation (fork_frac=1.0, 1R) on Llama-3.1-8B & Qwen3.5-9B.
+        # Placed right after ct_compile so it reuses s42 R1 prefixes, lp_m2, 20% teacher logits & base_eval!
+        if scale in ("llama31_8b", "qwen35_9b"):
+            at_prefix = f"step{step}_ct_alltok_{scale}"
+            s42_ct_json = f"{EVALS}/{prefix}_s42.json"
+            s42_r1_cache = f"results/adapters/pillar34/ct_r1_{scale}_shared_support_s42.pt"
+            at_argv = _py("run_pillar34_cross_tokenizer_multiseed.py", "--m1-base", m1b, "--m1-rl", m1rl,
+                          "--m2-base", m2, "--scale", scale, "--prompt-mode", pm, "--seeds", "42",
+                          "--fork-frac", "1.0", "--no-round2",
+                          "--reuse-r1-cache", s42_r1_cache, "--reuse-base-eval-json", s42_ct_json,
+                          "--suites", *CT_SUITES, "--out-prefix", at_prefix, "--grad-checkpointing")
+            if m1rev:
+                at_argv += ["--m1-revision", m1rev]
+            at_outs = [f"{EVALS}/{at_prefix}_s42.json"]
+            jobs.append(Job(f"{step}_ct_alltok_{scale}_s42", step, at_argv,
+                            done_eval_keys(at_outs, CT_SUITES),
+                            [(m1b, m1rev), (m1rl, None), (m2, None)],
+                            requires=[s42_ct_json], outputs=at_outs))
         for s in SEEDS:
-            if m2 != Q3_8:  # Qwen3-8B-Base Standalone RELEX is the Step 15 8B GRPO run (same protocol)
-                jobs.append(online_job(f"{step}_grpo_{scale}_s{s}", step, "grpo", m2=m2, scale=scale, seed=s,
-                                       suites=CT_SUITES, prompt_mode=pm, big=True))
             out = f"{EVALS}/step{step}_ct_opd_{scale}_s{s}.json"
             c_argv = _py("run_online_ct_opd.py", "--m1-base", m1b, "--m1-rl", m1rl, "--m2-base", m2,
                          "--scale", scale, "--prompt-mode", pm, "--seed", str(s), "--suites", *CT_SUITES,
@@ -486,19 +513,10 @@ def build_jobs() -> list[Job]:
                 c_argv += ["--m1-revision", m1rev]
             jobs.append(Job(f"{step}_ct_opd_{scale}_s{s}", step, c_argv, done_has_key(out, "variants"),
                             [(m1b, m1rev), (m1rl, None), (m2, None)], outputs=[out]))
-        # 1-seed AllTok cross-tokenizer ablation (fork_frac=1.0, 1R) on Llama-3.1-8B & Qwen3.5-9B
-        if scale in ("llama31_8b", "qwen35_9b"):
-            at_prefix = f"step{step}_ct_alltok_{scale}"
-            at_argv = _py("run_pillar34_cross_tokenizer_multiseed.py", "--m1-base", m1b, "--m1-rl", m1rl,
-                          "--m2-base", m2, "--scale", scale, "--prompt-mode", pm, "--seeds", "42",
-                          "--fork-frac", "1.0", "--no-round2",
-                          "--suites", *CT_SUITES, "--out-prefix", at_prefix, "--grad-checkpointing")
-            if m1rev:
-                at_argv += ["--m1-revision", m1rev]
-            at_outs = [f"{EVALS}/{at_prefix}_s42.json"]
-            jobs.append(Job(f"{step}_ct_alltok_{scale}_s42", step, at_argv,
-                            done_eval_keys(at_outs, CT_SUITES),
-                            [(m1b, m1rev), (m1rl, None), (m2, None)], outputs=at_outs))
+        for s in SEEDS:
+            if m2 != Q3_8:  # Qwen3-8B-Base Standalone RELEX is the Step 15 8B GRPO run (same protocol)
+                jobs.append(online_job(f"{step}_grpo_{scale}_s{s}", step, "grpo", m2=m2, scale=scale, seed=s,
+                                       suites=CT_SUITES, prompt_mode=pm, big=True))
 
     # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B)
     for scale, m1b, m1rl, m2 in (("4B", Q25_14, Q25_14_RL, Q3_4), ("8B", Q25_7, Q25_7_RL, Q3_8)):
@@ -560,27 +578,54 @@ def fetch_model(repo: str, revision: str | None) -> None:
 
 
 def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float) -> set[str]:
-    """Free HF-cache space: drop models no future job needs, then those needed furthest away.
+    """Free HF-cache and models_local/ space: drop models no future job needs, then those needed furthest away.
     Returns the set of evicted repo_ids so callers can invalidate in-memory fetch caches."""
     evicted: set[str] = set()
     if free_gb() >= need_gb:
         return evicted
-    from huggingface_hub import scan_cache_dir
-
-    info = scan_cache_dir()
     next_use: dict[str, int] = {}
     for i, ms in enumerate(future_models):
         for m in ms:
             next_use.setdefault(m, i)
-    cands = [r for r in info.repos if r.repo_type == "model" and r.repo_id not in protect]
-    cands.sort(key=lambda r: -next_use.get(r.repo_id, 10**9))  # never-needed first, then furthest
-    for r in cands:
+
+    # Collect eviction candidates from both HF cache and LOCAL_MODELS (duplicate-shard snapshots).
+    evict_items: list[tuple[int, str, Callable[[], None], str]] = []
+    if LOCAL_MODELS.exists():
+        for repo in sorted(LOCAL_SNAPSHOT_REPOS):
+            if repo in protect:
+                continue
+            ldir = LOCAL_MODELS / repo.replace("/", "--")
+            if ldir.exists():
+                sz_gb = sum(f.stat().st_size for f in ldir.rglob("*") if f.is_file()) / 1e9
+                evict_items.append((
+                    -next_use.get(repo, 10**9),
+                    repo,
+                    lambda p=ldir: shutil.rmtree(p, ignore_errors=True),
+                    f"{sz_gb:.1f} GB local snapshot",
+                ))
+    try:
+        from huggingface_hub import scan_cache_dir
+
+        info = scan_cache_dir()
+        for r in info.repos:
+            if r.repo_type == "model" and r.repo_id not in protect:
+                revs = [rev.commit_hash for rev in r.revisions]
+                evict_items.append((
+                    -next_use.get(r.repo_id, 10**9),
+                    r.repo_id,
+                    lambda inf=info, rvs=revs: inf.delete_revisions(*rvs).execute(),
+                    f"{r.size_on_disk / 1e9:.1f} GB HF cache",
+                ))
+    except Exception as e:
+        print(f"[pipeline] scan_cache_dir skipped during eviction: {e}", flush=True)
+
+    evict_items.sort(key=lambda x: x[0])  # never-needed first, then furthest
+    for _, repo_id, fn, desc in evict_items:
         if free_gb() >= need_gb:
             break
-        print(f"[pipeline] evicting {r.repo_id} ({r.size_on_disk / 1e9:.1f} GB, next use: "
-              f"{next_use.get(r.repo_id, 'never')})", flush=True)
-        info.delete_revisions(*[rev.commit_hash for rev in r.revisions]).execute()
-        evicted.add(r.repo_id)
+        print(f"[pipeline] evicting {repo_id} ({desc}, next use: {next_use.get(repo_id, 'never')})", flush=True)
+        fn()
+        evicted.add(repo_id)
     return evicted
 
 
@@ -621,11 +666,13 @@ class Pipeline:
             protect |= {m for m, _ in self.jobs[idx + 1].models}
         protect |= {m for m, _ in self.jobs[self.cur].models}
         for repo, rev in job.models:
-            if (repo, rev) in self.fetched:
+            local_ok = (repo not in LOCAL_SNAPSHOT_REPOS) or (LOCAL_MODELS / repo.replace("/", "--")).exists()
+            if (repo, rev) in self.fetched and local_ok:
                 continue
             # Per-model lock: the main thread only ever waits for a model its own job needs
             with self._model_lock((repo, rev)):
-                if (repo, rev) in self.fetched:
+                local_ok = (repo not in LOCAL_SNAPSHOT_REPOS) or (LOCAL_MODELS / repo.replace("/", "--")).exists()
+                if (repo, rev) in self.fetched and local_ok:
                     continue
                 with self.evict_lock:
                     evicted = evict_for(self._future_models(self.cur), protect, MIN_FREE_GB + 35.0)
@@ -662,7 +709,8 @@ class Pipeline:
                     repo_id=ARTIFACT_REPO, folder_path=str(REPO / "results"), path_in_repo="pod_results",
                     allow_patterns=["evals/*.json", "compute_ledger.jsonl", "pipeline_state.json", "adapters/**/*.pt",
                                     "adapters/*.pt"],
-                    ignore_patterns=["**/cache_*"], commit_message="pod pipeline backup",
+                    ignore_patterns=["**/cache_*", "**/ct_r1_*", "**/ct_r2_*", "**/pool_*"],
+                    commit_message="pod pipeline backup",
                 )
             except Exception as e:
                 print(f"[pipeline] backup failed (will retry after next job): {e}", flush=True)
@@ -721,9 +769,10 @@ class Pipeline:
         self.state["jobs"][job.name] = {"status": "done" if ok else "failed", "rc": rc, "wall_sec": wall}
         self._save()
         print(f"[pipeline] {'DONE' if ok else 'FAILED'} {job.name} rc={rc} wall={wall / 60:.1f}min", flush=True)
+        # Always reclaim bulky temporary checkpoint dirs even on failure so a crashed run cannot exhaust disk!
+        for d in job.cleanup_dirs:
+            shutil.rmtree(REPO / d, ignore_errors=True)
         if ok:
-            for d in job.cleanup_dirs:
-                shutil.rmtree(REPO / d, ignore_errors=True)
             self._backup_async()
 
     def _poll_finisher(self) -> None:
@@ -823,14 +872,61 @@ def _enable_fast_downloads() -> None:
     os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
 
 
+def partition_jobs_by_shard(jobs: list[Job], shard_idx: int, num_shards: int) -> list[Job]:
+    """Dependency-safe sharding (1-indexed shard_idx in 1..num_shards): keeps connected
+    requires/outputs components on the same shard so no shard deadlocks on another shard's outputs."""
+    if num_shards <= 1:
+        return jobs
+    if shard_idx < 1 or shard_idx > num_shards:
+        raise ValueError(f"Invalid shard {shard_idx}/{num_shards}: expected 1 <= K <= N")
+    n = len(jobs)
+    parent = list(range(n))
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a: int, b: int) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    producer: dict[str, int] = {}
+    for i, j in enumerate(jobs):
+        for o in j.outputs:
+            producer[o] = i
+    for i, j in enumerate(jobs):
+        for r in j.requires:
+            if r in producer:
+                _union(i, producer[r])
+
+    comps: dict[int, list[int]] = {}
+    for i in range(n):
+        comps.setdefault(_find(i), []).append(i)
+
+    # Greedy load-balanced assignment of dependency components preserving original order
+    ordered_comps = [comps[k] for k in sorted(comps.keys(), key=lambda c: comps[c][0])]
+    bucket_load = [0] * num_shards
+    selected: set[int] = set()
+    for comp in ordered_comps:
+        b = min(range(num_shards), key=lambda k: (bucket_load[k], k))
+        bucket_load[b] += len(comp)
+        if b == shard_idx - 1:
+            selected.update(comp)
+    return [j for i, j in enumerate(jobs) if i in selected]
+
+
 def main() -> None:
     _enable_fast_downloads()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--steps", type=int, nargs="*", default=None)
     ap.add_argument("--only", nargs="*", default=None, help="Run only jobs whose name starts with one of these")
+    ap.add_argument("--shard", default=None, help="Dependency-safe multi-pod shard K/N (1-indexed, e.g. 1/2)")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--retry-failed", action="store_true")
-    ap.add_argument("--stall-minutes", type=float, default=60.0)
+    ap.add_argument("--stall-minutes", type=float, default=120.0)
     ap.add_argument("--no-backup", action="store_true")
     args = ap.parse_args()
 
@@ -839,6 +935,11 @@ def main() -> None:
         jobs = [j for j in jobs if j.step in set(args.steps)]
     if args.only:
         jobs = [j for j in jobs if any(j.name.startswith(p) for p in args.only)]
+    if args.shard:
+        k_str, sep, n_str = args.shard.partition("/")
+        if not sep:
+            raise ValueError(f"--shard must be K/N (got {args.shard!r})")
+        jobs = partition_jobs_by_shard(jobs, int(k_str), int(n_str))
     if args.list:
         for j in jobs:
             print(f"{'done   ' if j.done() else 'pending'} step {j.step:>2}  {j.name}")

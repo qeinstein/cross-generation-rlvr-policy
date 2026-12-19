@@ -75,13 +75,15 @@ def _export_live_lora_to_peft_dir(
     target_modules: set[str] = set()
     rank = 1
     for name, ad in lora_adapters.items():
-        a_t = ad.lora_A.detach().to(device="cpu", dtype=torch.bfloat16).contiguous()
-        b_t = (ad.lora_B.detach().float() * float(ad.scale)).to(device="cpu", dtype=torch.bfloat16).contiguous()
+        a_t = ad.lora_A.detach().to(dtype=torch.bfloat16).contiguous().to(device="cpu", non_blocking=True)
+        b_t = (ad.lora_B.detach().float() * float(ad.scale)).to(dtype=torch.bfloat16).contiguous().to(device="cpu", non_blocking=True)
         rank = int(a_t.shape[0])
         peft_prefix = f"base_model.model.{name}"
         tensors[f"{peft_prefix}.lora_A.weight"] = a_t
         tensors[f"{peft_prefix}.lora_B.weight"] = b_t
         target_modules.add(name.split(".")[-1])
+    if torch.cuda.is_available() and torch.cuda.is_initialized():
+        torch.cuda.synchronize()
 
     cfg = {
         "peft_type": "LORA",
@@ -146,15 +148,24 @@ class BatchStopStringsCriteria(StoppingCriteria):
 
         pending_idxs = [i for i, d in enumerate(self._done) if not d]
         if pending_idxs:
-            gen_cpu = input_ids[pending_idxs, self.prompt_len :].detach().cpu()
+            # Slice only the sliding tail (check_every + 32 tokens) to avoid O(L^2) CPU decoding on long traces
+            tail_w = self.check_every + 32
+            start_col = max(self.prompt_len, int(input_ids.shape[1]) - tail_w)
+            tail_cpu = input_ids[pending_idxs, start_col:].detach().cpu()
+            decode_rows: list[int] = []
+            decode_seqs: list[list[int]] = []
             for local_i, row_idx in enumerate(pending_idxs):
-                toks = gen_cpu[local_i]
+                toks = tail_cpu[local_i]
                 if self.eos_ids and any(bool((toks == eid).any()) for eid in self.eos_ids):
                     self._done[row_idx] = True
                     continue
-                txt = self.tokenizer.decode(toks.tolist(), skip_special_tokens=True)
-                if any(st in txt for st in self.stop_strings):
-                    self._done[row_idx] = True
+                decode_rows.append(row_idx)
+                decode_seqs.append(toks.tolist())
+            if decode_seqs:
+                txts = self.tokenizer.batch_decode(decode_seqs, skip_special_tokens=True)
+                for row_idx, txt in zip(decode_rows, txts):
+                    if any(st in txt for st in self.stop_strings):
+                        self._done[row_idx] = True
 
         return torch.tensor(self._done, dtype=torch.bool, device=input_ids.device)
 
@@ -172,6 +183,7 @@ class ColocatedVLLMRolloutEngine:
         max_new_tokens: int = 768,
         gpu_memory_utilization: float = 0.30,
         seed: int = 42,
+        enable_sleep_mode: bool = False,
     ):
         from vllm import LLM
 
@@ -180,6 +192,7 @@ class ColocatedVLLMRolloutEngine:
         self._step_counter = 0
         self._prev_step_dir: Path | None = None
         self.max_prompt_len = int(max_prompt_len)
+        self.enable_sleep_mode = bool(enable_sleep_mode)
         self.llm = None
 
         kv_dtype = best_kv_cache_dtype(base_model, "auto")
@@ -199,6 +212,8 @@ class ColocatedVLLMRolloutEngine:
             "trust_remote_code": True,
             "seed": int(seed),
         }
+        if self.enable_sleep_mode:
+            kwargs["enable_sleep_mode"] = True
         if revision is not None:
             kwargs["revision"] = revision
             kwargs["tokenizer_revision"] = revision
@@ -208,7 +223,18 @@ class ColocatedVLLMRolloutEngine:
             self.tokenizer = self.llm.get_tokenizer()
         except Exception:
             shutil.rmtree(self._tmp_root, ignore_errors=True)
+            gc.collect()
+            if torch.cuda.is_available() and torch.cuda.is_initialized():
+                torch.cuda.empty_cache()
             raise
+
+    def sleep(self, level: int = 1) -> None:
+        if self.enable_sleep_mode and self.llm is not None and hasattr(self.llm, "sleep"):
+            self.llm.sleep(level=level)
+
+    def wake_up(self) -> None:
+        if self.enable_sleep_mode and self.llm is not None and hasattr(self.llm, "wake_up"):
+            self.llm.wake_up()
 
     def generate_rollouts(
         self,

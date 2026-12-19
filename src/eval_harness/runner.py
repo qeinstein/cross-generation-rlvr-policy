@@ -51,7 +51,9 @@ def score_math_generations(
     counts: list[int] = []
     think_violations = 0
     match_cache: dict[tuple[str | None, Any], bool] = {}
-    for item, resps in zip(spec.items, generations):
+    n_total = len(spec.items)
+    t_last = time.perf_counter()
+    for p_idx, (item, resps) in enumerate(zip(spec.items, generations), 1):
         gold = item["gold"]
         gold_key = tuple(gold) if isinstance(gold, list) else gold
         c = 0
@@ -67,6 +69,9 @@ def score_math_generations(
             if ok:
                 c += 1
         counts.append(c)
+        if p_idx % 250 == 0 and (time.perf_counter() - t_last) >= 30.0:
+            print(f"[verify math {spec.name}] {p_idx}/{n_total} problems scored", flush=True)
+            t_last = time.perf_counter()
 
     if assert_no_think and think_violations > 0:
         raise AssertionError(
@@ -272,7 +277,8 @@ class VLLMEvaluator:
             if getattr(hf_cfg, "vision_config", None) is not None:
                 kwargs["language_model_only"] = True
             if "qwen3_5" in mtype or "mamba" in mtype or "hybrid" in mtype:
-                kwargs["max_num_seqs"] = min(int(kwargs["max_num_seqs"]), 256)
+                hyb_cap = 512 if get_gpu_profile().is_80gb_class else 256
+                kwargs["max_num_seqs"] = min(int(kwargs["max_num_seqs"]), hyb_cap)
         except Exception:
             pass
         try:
@@ -294,15 +300,22 @@ class VLLMEvaluator:
         self._next_lora_id = 1
 
     def close(self) -> None:
-        """Explicitly release vLLM GPU memory when finished."""
+        """Explicitly shut down vLLM EngineCore child and release GPU memory immediately."""
         import gc
         import torch
 
         if hasattr(self, "llm") and self.llm is not None:
+            try:
+                eng = getattr(self.llm, "llm_engine", None)
+                ec = getattr(eng, "engine_core", None)
+                if ec is not None and hasattr(ec, "shutdown"):
+                    ec.shutdown()
+            except Exception:
+                pass
             del self.llm
             self.llm = None
         gc.collect()
-        if torch.cuda.is_available():
+        if torch.cuda.is_available() and torch.cuda.is_initialized():
             torch.cuda.empty_cache()
 
     def _make_lora_request(self, peft_dir: str | None, name: str = "adapter"):
@@ -446,7 +459,7 @@ class VLLMEvaluator:
         from vllm import SamplingParams
 
         eff_seed = self.seed if seed is None else int(seed)
-        gen_specs = sorted([sp for sp in specs if sp.kind != "mc"], key=lambda s: int(s.max_new_tokens), reverse=True)
+        gen_specs = sorted([sp for sp in specs if sp.kind != "mc"], key=_ljf_suite_sort_key, reverse=True)
         all_prompts: list[str] = []
         all_sps: list[Any] = []
         slices: list[tuple[str, int, int]] = []
@@ -486,15 +499,15 @@ class VLLMEvaluator:
         specs: Sequence[BenchmarkSpec],
         chunk_entries: Sequence[tuple[str, Any, int]],
     ) -> tuple[dict[str, dict[str, tuple[list[list[str]], list[int]]]], float]:
-        """Simultaneously generate ALL benchmarks across up to `max_loras` adapters with LJF + prompt interleaving.
+        """Simultaneously generate ALL benchmarks across up to `max_loras` adapters with LJF + adapter grouping.
 
-        Schedules longest-max-token suites (AIME/OlympiadBench) FIRST so shorter suites (MATH-500/GSM8K/AMC23)
-        backfill KV slots during straggler tails, and interleaves variants per prompt so vLLM maximizes
-        prefix-cache hit rate across all active adapters (~1.4-2x faster multi-seed eval!).
+        Schedules longest-max-token suites (AIME/OlympiadBench) FIRST so shorter suites backfill KV slots
+        during straggler tails, and groups by (suite, adapter, item) so decode batches stay concentrated
+        on one active LoRA at a time (eliminating the 20-33% Punica multi-LoRA fragmentation tax).
         """
         from vllm import SamplingParams
 
-        gen_specs = sorted([sp for sp in specs if sp.kind != "mc"], key=lambda s: int(s.max_new_tokens), reverse=True)
+        gen_specs = sorted([sp for sp in specs if sp.kind != "mc"], key=_ljf_suite_sort_key, reverse=True)
         all_prompts: list[str] = []
         all_sps: list[Any] = []
         all_loras: list[Any] = []
@@ -514,11 +527,11 @@ class VLLMEvaluator:
                         stop=spec.stop or None,
                         seed=int(v_seed),
                     )
-            for item_idx, item in enumerate(spec.items):
-                p_text = item["prompt"]
-                for vname, lora_req, v_seed in chunk_entries:
-                    all_prompts.append(p_text)
-                    all_sps.append(sp_cache[(spec.name, int(v_seed))])
+            for vname, lora_req, v_seed in chunk_entries:
+                sp_v = sp_cache[(spec.name, int(v_seed))]
+                for item_idx, item in enumerate(spec.items):
+                    all_prompts.append(item["prompt"])
+                    all_sps.append(sp_v)
                     all_loras.append(lora_req)
                     index_map.append((vname, spec.name, item_idx))
 
@@ -563,7 +576,7 @@ def save_generations(spec: BenchmarkSpec, gens: Sequence[Sequence[str]], tag: st
                "temperature": spec.temperature, "problem_ids": [it["id"] for it in spec.items],
                "generations": [list(g) for g in gens]}
     tmp = path.with_suffix(".tmp")
-    with gzip.open(tmp, "wt", encoding="utf-8") as f:
+    with gzip.open(tmp, "wt", compresslevel=1, encoding="utf-8") as f:
         json.dump(payload, f)
     os.replace(tmp, path)
     return path
@@ -625,26 +638,69 @@ def _resolve_suite_max_new_tokens(
     return int(override)
 
 
+_SUITE_DEFAULT_MAX_NEW_TOKENS: dict[str, int] = {
+    "aime_24_26": 4096,
+    "olympiadbench": 4096,
+    "livecodebench": 1024,
+    "math500": 768,
+    "math500_hard_p32": 768,
+    "amc23": 768,
+    "gsm8k": 512,
+    "humaneval_plus": 512,
+    "mbpp_plus": 512,
+    "mmlu_nonmath": 1,
+    "mmlu_500": 1,
+    "arc_challenge": 1,
+}
+
+_SUITE_LJF_PRIORITY: dict[str, int] = {
+    "olympiadbench": 90,
+    "aime_24_26": 80,
+    "amc23": 70,
+    "math500_hard_p32": 65,
+    "math500": 60,
+    "livecodebench": 50,
+    "gsm8k": 40,
+    "mbpp_plus": 30,
+    "humaneval_plus": 20,
+}
+
+_VLLM_LORA_RANK_BUCKETS: tuple[int, ...] = (8, 16, 32, 64, 128, 256, 320, 512)
+
+
+def _snap_vllm_lora_rank(rank: int) -> int:
+    for b in _VLLM_LORA_RANK_BUCKETS:
+        if b >= rank:
+            return b
+    return rank
+
+
+def _ljf_suite_sort_key(spec: BenchmarkSpec) -> tuple[int, int, int]:
+    return (int(spec.max_new_tokens), _SUITE_LJF_PRIORITY.get(spec.name, 10), int(spec.n_samples))
+
+
 def recommend_max_model_len(
     suites: Sequence[str],
     max_new_tokens_override: int | dict[str, int] | None = None,
     *,
     model_id: str = "",
 ) -> int:
-    """Choose a tight yet prompt-safe max_model_len (6144 on 80GB/<=9B; 5632 on 40GB 14B)."""
+    """Choose a tight yet prompt-safe max_model_len across ALL suites (honoring per-suite overrides)."""
     heavy = {"aime_24_26", "olympiadbench"}
-    if max_new_tokens_override is not None:
-        if isinstance(max_new_tokens_override, dict):
-            vals = [int(v) for k, v in max_new_tokens_override.items() if k in suites and v is not None]
-            if vals:
-                return max(vals) + 1536
-        else:
-            return int(max_new_tokens_override) + 1536
-    if any(s in heavy for s in suites):
+    eff_max_new = 0
+    for s in suites:
+        ov = _resolve_suite_max_new_tokens(max_new_tokens_override, s)
+        eff_max_new = max(eff_max_new, ov if ov is not None else _SUITE_DEFAULT_MAX_NEW_TOKENS.get(s, 768))
+
+    if eff_max_new >= 4096 or any(s in heavy for s in suites):
         prof = get_gpu_profile()
         if model_id and prof.is_40gb_or_less and is_14b_plus_model(model_id):
-            return 5632
-        return 6144
+            return max(5632, eff_max_new + 1536)
+        return max(6144, eff_max_new + 1536)
+    if "livecodebench" in suites:
+        return max(3072, eff_max_new + 2048)
+    if max_new_tokens_override is not None and eff_max_new > 768:
+        return eff_max_new + 1536
     return 2048
 
 
@@ -702,22 +758,28 @@ def evaluate_variants_single_vllm_session(
 
         # For a single high-rank (r>=32) adapter (e.g. Online CT-OPD / GRPO eval), merging once into
         # pure bf16 eliminates Punica LoRA decode tax (~20% faster) at negligible 3s merge cost!
-        use_merged = should_prefer_merged_vllm(base_model) or (len(variants) == 1 and max_lora_rank >= 32)
+        use_merged = should_prefer_merged_vllm(base_model, revision=revision) or (
+            len(variants) == 1 and max_lora_rank >= 32
+        )
 
     tmp_root: Path | None = None
     exported_peft: dict[str, Path] = {}
-    eff_max_lora_rank = max_lora_rank
+    eff_max_lora_rank = _snap_vllm_lora_rank(max_lora_rank)
 
     if has_adapters and not use_merged:
-        # Pre-export tiny PEFT dirs so summed multi-adapter ranks raise max_lora_rank before vLLM init
+        # Pre-export tiny PEFT dirs so summed multi-adapter ranks snap max_lora_rank to a valid vLLM bucket
         tmp_root = Path(tempfile.mkdtemp(prefix="vllm_peft_"))
-        for item in variants:
-            vname, ad_specs = item[0], item[1]
-            if ad_specs:
-                peft_dir, eff_rank = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
-                exported_peft[vname] = peft_dir
-                if eff_rank > eff_max_lora_rank:
-                    eff_max_lora_rank = eff_rank
+        try:
+            for item in variants:
+                vname, ad_specs = item[0], item[1]
+                if ad_specs:
+                    peft_dir, eff_rank = export_adapters_as_peft_dir(ad_specs, tmp_root / vname)
+                    exported_peft[vname] = peft_dir
+                    if eff_rank > eff_max_lora_rank:
+                        eff_max_lora_rank = _snap_vllm_lora_rank(eff_rank)
+        except BaseException:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+            raise
 
     if use_merged:
         lora_mode = False
@@ -863,7 +925,7 @@ def evaluate_variants_single_vllm_session(
         return results
 
     # Fallback path: merge each variant cleanly if architecture does not support vLLM LoRA
-    for item in variants:
+    for vi, item in enumerate(variants):
         vname = item[0]
         ad_specs = item[1]
         v_seed = item[2] if len(item) >= 3 else seed
@@ -895,24 +957,43 @@ def evaluate_variants_single_vllm_session(
                 raw_by_suite, gen_sec = ev.generate_suites_megabatch(
                     [sp for sp in specs if sp.kind != "mc"], seed=v_seed
                 )
-                v_bench = _score_raw_suites_cpu(
-                    specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think,
-                    tag=f"{Path(str(base_model)).name}__{prompt_mode}__{vname}",
-                )
-                for sname, sres in v_bench.items():
-                    print(
-                        f"[{vname} | {sname}] avg@k={sres['avg_at_k']:.4f} "
-                        f"Pass@k={sres['pass_at_k']:.4f} (gen={gen_sec}s)",
-                        flush=True,
-                    )
             finally:
                 ev.close()
+        # GPU is already closed and tmp merge dir cleaned before CPU verification runs!
+        if release_gpu_when_generated and vi == len(variants) - 1:
+            signal_gpu_released()
+        v_bench = _score_raw_suites_cpu(
+            specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think,
+            tag=f"{Path(str(base_model)).name}__{prompt_mode}__{vname}",
+        )
+        for sname, sres in v_bench.items():
+            print(
+                f"[{vname} | {sname}] avg@k={sres['avg_at_k']:.4f} "
+                f"Pass@k={sres['pass_at_k']:.4f} (gen={gen_sec}s)",
+                flush=True,
+            )
         results[vname] = v_bench
         if on_variant_done is not None:
             on_variant_done(vname, v_bench)
-    if release_gpu_when_generated:
-        signal_gpu_released()
     return results
+
+
+def _query_gpu_free_frac_no_cuda_init() -> float | None:
+    """Query free/total GPU memory via nvidia-smi without initializing a ~400 MB CUDA context."""
+    import subprocess
+
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+            text=True,
+            timeout=5.0,
+        ).strip()
+        if not out:
+            return None
+        free_mb, total_mb = [float(x.strip()) for x in out.splitlines()[0].split(",")[:2]]
+        return (free_mb / total_mb) if total_mb > 0 else None
+    except Exception:
+        return None
 
 
 def signal_gpu_released(*, min_free_frac: float = 0.90, wait_sec: float = 180.0) -> bool:
@@ -929,17 +1010,24 @@ def signal_gpu_released(*, min_free_frac: float = 0.90, wait_sec: float = 180.0)
     import torch
 
     gc.collect()
-    if torch.cuda.is_available():
+    cuda_inited = torch.cuda.is_available() and torch.cuda.is_initialized()
+    if cuda_inited:
         torch.cuda.empty_cache()
-        t0 = time.time()
-        while True:
+    t0 = time.time()
+    while True:
+        if cuda_inited:
             free, total = torch.cuda.mem_get_info()
-            if free / total >= min_free_frac:
+            frac = free / total if total > 0 else 1.0
+        else:
+            frac = _query_gpu_free_frac_no_cuda_init()
+            if frac is None:
                 break
-            if time.time() - t0 > wait_sec:
-                print(f"[gpu-release] not signalling: only {free / total:.0%} of GPU memory free", flush=True)
-                return False
-            time.sleep(2.0)
+        if frac >= min_free_frac:
+            break
+        if time.time() - t0 > wait_sec:
+            print(f"[gpu-release] not signalling: only {frac:.0%} of GPU memory free", flush=True)
+            return False
+        time.sleep(2.0)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(time.strftime("%Y-%m-%d %H:%M:%S\n"))
     print("[gpu-release] GPU released; CPU verification continues", flush=True)
@@ -962,8 +1050,9 @@ def run_evaluation_job(
     resume: bool = True,
     ledger_path: str | None = "results/compute_ledger.jsonl",
     hourly_rate_usd: float = 2.50,
+    release_gpu_when_generated: bool = False,
 ) -> dict[str, Any]:
-    """End-to-end evaluation entry point with tight KV-cache sizing and crash-safe resume."""
+    """End-to-end evaluation entry point with LJF megabatching, tight KV-cache sizing, and crash-safe resume."""
     out_file = Path(output_path)
     tracker = ComputeTracker(
         run_id=out_file.stem,
@@ -996,44 +1085,57 @@ def run_evaluation_job(
 
     eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override, model_id=model)
     eff_max_seqs, eff_max_batched = recommend_vllm_limits(model, eff_max_len)
+    assert_no_think = prompt_mode == "instruct"
     ctx = MergedModelContext(model, adapters)
-    with ctx as resolved_path:
-        if ctx.merge_sec > 0:
-            tracker.record_stage("merge", ctx.merge_sec)
-        report["meta"]["merge_sec"] = ctx.merge_sec
-        evaluator = VLLMEvaluator(
-            resolved_path,
-            seed=seed,
-            tensor_parallel_size=tensor_parallel_size,
-            gpu_memory_utilization=gpu_memory_utilization,
-            max_model_len=eff_max_len,
-            max_num_seqs=eff_max_seqs,
-            max_num_batched_tokens=eff_max_batched,
+    with tracker.stage("eval"):
+        with ctx as resolved_path:
+            if ctx.merge_sec > 0:
+                tracker.record_stage("merge", ctx.merge_sec)
+            report["meta"]["merge_sec"] = ctx.merge_sec
+            evaluator = VLLMEvaluator(
+                resolved_path,
+                seed=seed,
+                tensor_parallel_size=tensor_parallel_size,
+                gpu_memory_utilization=gpu_memory_utilization,
+                max_model_len=eff_max_len,
+                max_num_seqs=eff_max_seqs,
+                max_num_batched_tokens=eff_max_batched,
+            )
+            try:
+                specs = [
+                    load_benchmark(
+                        s,
+                        prompt_mode=prompt_mode,
+                        tokenizer=evaluator.tokenizer,
+                        n_samples_override=n_samples_override,
+                        max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, s),
+                    )
+                    for s in pending
+                ]
+                mc_res = {sp.name: evaluator.evaluate_suite(sp) for sp in specs if sp.kind == "mc"}
+                raw_by_suite, gen_sec = evaluator.generate_suites_megabatch(
+                    [sp for sp in specs if sp.kind != "mc"], seed=seed
+                )
+            finally:
+                evaluator.close()
+        if release_gpu_when_generated:
+            signal_gpu_released()
+        scored = _score_raw_suites_cpu(
+            specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think,
+            tag=f"{Path(str(model)).name}__{prompt_mode}__{out_file.stem}",
         )
-        try:
-            assert_no_think = prompt_mode == "instruct"
-            for suite_name in pending:
-                spec = load_benchmark(
-                    suite_name,
-                    prompt_mode=prompt_mode,
-                    tokenizer=evaluator.tokenizer,
-                    n_samples_override=n_samples_override,
-                    max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, suite_name),
-                )
-                with tracker.stage("eval"):
-                    res = evaluator.evaluate_suite(spec, assert_no_think=assert_no_think)
-                report["benchmarks"][suite_name] = res
-                report["compute"] = tracker.summary()
-                report["meta"]["total_wall_sec"] = report["compute"]["total_wall_sec"]
-                atomic_write_json(out_file, report)
-                print(
-                    f"[{suite_name}] n={res['n_problems']} k={res['n_samples']} | "
-                    f"avg@k={res['avg_at_k']:.4f} Pass@k={res['pass_at_k']:.4f} | "
-                    f"{res['eval_sec']}s",
-                    flush=True,
-                )
-        finally:
-            evaluator.close()
+    for suite_name, sp in zip(pending, specs):
+        res = scored[sp.name]
+        report["benchmarks"][suite_name] = res
+        print(
+            f"[{suite_name}] n={res['n_problems']} k={res['n_samples']} | "
+            f"avg@k={res['avg_at_k']:.4f} Pass@k={res['pass_at_k']:.4f} | "
+            f"gen={gen_sec}s",
+            flush=True,
+        )
+    report["compute"] = tracker.summary()
+    report["meta"]["total_wall_sec"] = report["compute"]["total_wall_sec"]
+    atomic_write_json(out_file, report)
 
     if ledger_path:
         tracker.append_ledger(ledger_path)

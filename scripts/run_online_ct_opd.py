@@ -310,17 +310,20 @@ def main() -> None:
     gpu_prof = get_gpu_profile()
     is_14b_tea = any(x in args.m1_base.lower() for x in ("14b", "32b", "70b"))
     tea_bs = (12 if is_14b_tea else 16) if gpu_prof.is_80gb_class else (4 if is_14b_tea else 8)
-    tea_chunk = 512 if gpu_prof.is_80gb_class else 256
-    gen_chunk = 16 if gpu_prof.is_80gb_class else 8
-    micro_bs = 4 if gpu_prof.is_80gb_class else 2
+    tea_chunk = 1024 if (gpu_prof.is_80gb_class and len(tok_tea) <= 160000) else (512 if gpu_prof.is_80gb_class else 256)
+    gen_chunk = 32 if gpu_prof.is_80gb_class else 8
+    micro_bs = 8 if gpu_prof.is_80gb_class else 2
     max_prompt_len = 1280 if args.prompt_mode == "math_4shot" else 768
 
-    # Eliminate 106-min repeated 14B disk reloads: keep teachers in GPU VRAM (80GB + <=8B tea)
-    # or pinned host RAM (~1s PCIe transfer vs 160s disk load = 150x faster!).
+    # On 80GB GPUs with <=8B teachers + >=55GB RAM, prefer ram_offload + colocated vLLM rollouts (~4x faster
+    # than keeping teachers in VRAM and running slow HF generate(), e.g. 18_ct_opd_olmo_to_qwen3_8b!).
+    can_vllm_if_offloaded, _ = can_colocate_vllm_rollouts(
+        args.m2_base, args.lora_rank, has_teachers_in_vram=False, profile=gpu_prof
+    )
     teacher_mode = "disk"
     m1_base_mdl, m1_rl_mdl = None, None
     m1_base_offload, m1_rl_offload = None, None
-    if gpu_prof.is_80gb_class and not is_14b_tea:
+    if gpu_prof.is_80gb_class and not is_14b_tea and not (can_vllm_if_offloaded and gpu_prof.host_ram_gb >= 55.0):
         teacher_mode = "gpu"
         m1_base_mdl = load_text_causal_lm(args.m1_base, revision=args.m1_revision, device=args.device, dtype=torch.bfloat16)
         m1_rl_mdl = load_text_causal_lm(args.m1_rl, revision=None, device=args.device, dtype=torch.bfloat16)
@@ -356,7 +359,16 @@ def main() -> None:
             print(f"[Online CT-OPD] Colocated vLLM fallback to HF generate ({e})", flush=True)
             vllm_rollout_engine = None
 
-    need_student_offload = not (gpu_prof.is_80gb_class and (teacher_mode == "gpu" or (not is_14b_tea and vllm_rollout_engine is None)))
+    # On 80GB: student (18GB) + opt (2GB) + one teacher (15-29GB) + activations (5GB) <= 55GB when vLLM is not
+    # colocated, AND <= 66GB when vLLM (28GB) is colocated with <=8B teachers — so skip student offload!
+    need_student_offload = not (
+        gpu_prof.is_80gb_class
+        and (
+            teacher_mode == "gpu"
+            or vllm_rollout_engine is None
+            or not is_14b_tea
+        )
+    )
     if not need_student_offload and args.device.startswith("cuda") and torch.cuda.is_available():
         try:
             opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
@@ -364,6 +376,11 @@ def main() -> None:
             opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
     else:
         opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+
+    if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
+        student.enable_input_require_grads()
+        student._rlvr_irg = True
+    hf_merge_cache: dict[str, torch.Tensor] = {}
 
     step_logs: list[dict[str, Any]] = []
     pool_idx = 0
@@ -400,7 +417,7 @@ def main() -> None:
                 _set_use_cache_all(student, True)
                 tok_stu.padding_side = "left"
                 seqs = []
-                with TemporarilyMergedLoRA(adapters), torch.inference_mode():
+                with TemporarilyMergedLoRA(adapters, cached_base_cpu=hf_merge_cache), torch.inference_mode():
                     for gst in range(0, len(flat_p), gen_chunk):
                         enc = tok_stu(
                             flat_p[gst : gst + gen_chunk],
@@ -586,7 +603,6 @@ def main() -> None:
             for ad in adapters.values():
                 ad.scale = 1.0
             _set_use_cache_all(student, False)
-            student.enable_input_require_grads()
             student.gradient_checkpointing_enable()
             student.train()
             backbone, lm_head = resolve_text_backbone_and_lm_head(student)
@@ -652,8 +668,9 @@ def main() -> None:
                 step_loss += float(mb_loss.item())
                 del sel_h, lg_u, lg_s, lp_s, kl_tgt, tok_loss, mb_loss
 
-            torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-            opt.step()
+            if total_valid_toks > 0:
+                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                opt.step()
             opt.zero_grad(set_to_none=True)
 
             step_rec = {

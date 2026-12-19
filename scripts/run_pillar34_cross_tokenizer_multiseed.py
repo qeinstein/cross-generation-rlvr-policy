@@ -102,6 +102,16 @@ def main() -> None:
         action="store_true",
         help="Disable automatic Round-2 moving anchor (used by the 1R AllTok cross-tokenizer ablation)",
     )
+    parser.add_argument(
+        "--reuse-r1-cache",
+        default=None,
+        help="Optional existing R1 cache .pt (e.g. from shared_support s42) to reuse prefixes, lp_m2, and already-scored forks",
+    )
+    parser.add_argument(
+        "--reuse-base-eval-json",
+        default=None,
+        help="Optional existing result JSON whose base_eval is reused instead of re-evaluating Base",
+    )
     parser.add_argument("--adapter-dir", default="results/adapters/pillar34")
     parser.add_argument("--out-dir", default="results/evals")
     parser.add_argument("--out-prefix", required=True)
@@ -194,6 +204,7 @@ def main() -> None:
         # 1. Batched Round-1 prefix gen & teacher caching (1 vLLM boot, 1 M2, 1 M1_base, 1 M1_rl!)
         seqs_r1: dict[int, list[dict[str, Any]]] = {}
         uncached_r1: list[int] = []
+        partial_r1_seeds: list[int] = []
         for s in pending_compile_seeds:
             cf = adapter_dir / f"ct_r1_{args.scale}_{variant_tag}_s{s}.pt"
             if cf.exists():
@@ -204,10 +215,39 @@ def main() -> None:
                     trackers[s].record_stage("prefix_gen", float(pt["prefix_gen_sec"]))
                 if pt.get("logit_cache_sec", 0.0) > 0:
                     trackers[s].record_stage("logit_cache", float(pt["logit_cache_sec"]))
+            elif args.reuse_r1_cache and len(pending_compile_seeds) == 1 and Path(args.reuse_r1_cache).exists():
+                obj = torch.load(args.reuse_r1_cache, map_location="cpu", weights_only=False)
+                seqs_r1[s] = obj["seqs"]
+                pt = obj.get("timing", {})
+                if pt.get("prefix_gen_sec", 0.0) > 0:
+                    trackers[s].record_stage("prefix_gen", float(pt["prefix_gen_sec"]))
+                if pt.get("logit_cache_sec", 0.0) > 0:
+                    trackers[s].record_stage("logit_cache", float(pt["logit_cache_sec"]))
+                partial_r1_seeds.append(s)
+                print(f"[Pillar34 {args.scale} s{s}] Reusing R1 prefixes & lp_m2 from {args.reuse_r1_cache}", flush=True)
             else:
                 uncached_r1.append(s)
 
         m2_held = None
+        if partial_r1_seeds:
+            t1_p = time.perf_counter()
+            p_lens = [len(seqs_r1[s]) for s in partial_r1_seeds]
+            flat_p = [seq for s in partial_r1_seeds for seq in seqs_r1[s]]
+            cache_cross_tokenizer_teacher_on_forks(
+                args.m1_base, flat_p, tok_stu, tok_tea, key="lp_m1_base",
+                revision=args.m1_revision, fork_frac=args.fork_frac, group_lengths=p_lens,
+                only_missing=True, use_bpm=args.use_bpm, batch_size=eff_cache_m1, softmax_chunk=eff_softmax_chunk,
+            )
+            cache_cross_tokenizer_teacher_on_forks(
+                args.m1_rl, flat_p, tok_stu, tok_tea, key="lp_m1_rl",
+                fork_frac=args.fork_frac, group_lengths=p_lens,
+                only_missing=True, use_bpm=args.use_bpm, batch_size=eff_cache_m1, softmax_chunk=eff_softmax_chunk,
+            )
+            c1_p = (time.perf_counter() - t1_p) / len(partial_r1_seeds)
+            for s in partial_r1_seeds:
+                trackers[s].record_stage("logit_cache", c1_p)
+                cf = adapter_dir / f"ct_r1_{args.scale}_{variant_tag}_s{s}.pt"
+                torch.save({"seqs": seqs_r1[s], "timing": {"prefix_gen_sec": float(trackers[s].stage_seconds.get("prefix_gen", 0.0)), "logit_cache_sec": float(trackers[s].stage_seconds.get("logit_cache", 0.0))}}, cf)
         if uncached_r1:
             t0 = time.perf_counter()
             grouped_r1 = generate_unlabeled_prefixes_vllm_grouped(
@@ -549,6 +589,12 @@ def main() -> None:
         ),
         None,
     )
+    if any_base is None and args.reuse_base_eval_json and Path(args.reuse_base_eval_json).exists():
+        ref_doc = json.loads(Path(args.reuse_base_eval_json).read_text(encoding="utf-8"))
+        cand_base = ref_doc.get("base_eval", {})
+        if all(b in cand_base for b in args.suites):
+            any_base = {b: cand_base[b] for b in args.suites}
+            print(f"[Pillar34 {args.scale}] Reusing base_eval from {args.reuse_base_eval_json}", flush=True)
     if any_base is None:
         pending_variants.append(("__base__", [], args.seeds[0]))
     else:

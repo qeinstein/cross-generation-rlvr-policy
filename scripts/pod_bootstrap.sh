@@ -5,6 +5,7 @@
 # Writes progress to /workspace/bootstrap.log; the pipeline itself logs to /workspace/pipeline.log.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+: "${HF_TOKEN:?HF_TOKEN must be exported before running pod_bootstrap.sh}"
 export HF_HOME="${HF_HOME:-/workspace/hf}"
 mkdir -p "$HF_HOME"
 
@@ -17,6 +18,8 @@ export PATH="$VENV/bin:$PATH"
 # vLLM pins its own compatible torch + transformers; install it first, then the rest without overriding them.
 "$SYSPY" -m uv pip install --python "$VENV/bin/python" -q vllm
 "$SYSPY" -m uv pip install --python "$VENV/bin/python" -q datasets sympy accelerate psutil hf_transfer safetensors huggingface_hub pytest
+# Best-effort fused kernels for Qwen3.5 GatedDeltaNet (speeds up Step 19 HF forward/backward 2-3x if wheel exists)
+"$SYSPY" -m uv pip install --python "$VENV/bin/python" -q --no-build-isolation flash-linear-attention causal-conv1d 2>/dev/null || true
 
 "$VENV/bin/python" - <<'EOF'
 import torch, vllm, transformers
@@ -29,14 +32,23 @@ EOF
 # CPU unit tests must pass in this exact environment before any GPU job starts.
 PYTHONPATH=. "$VENV/bin/python" -m pytest -q tests/ -x
 
-# Restore compiled adapters + OLMo-3 Stage-1 RL teacher from the private artifacts repo.
+# Restore compiled adapters, OLMo-3 teacher, and backed-up pod evals/state from the private artifacts repo.
 "$VENV/bin/python" - <<'EOF'
 from pathlib import Path
 from huggingface_hub import HfApi, hf_hub_download
 repo = "Fluxx08/cross-generation-rlvr-artifacts"
+skip_prefixes = ("cache_", "ct_r1_", "ct_r2_", "pool_")
 for f in HfApi().list_repo_files(repo):
+    rel = None
     if f.startswith("adapters/") and f.endswith(".pt"):
-        dst = Path("results") / f
+        rel = f
+    elif f.startswith("pod_results/"):
+        sub = f[len("pod_results/"):]
+        if sub.startswith(("evals/", "adapters/")) or sub in ("compute_ledger.jsonl", "pipeline_state.json"):
+            if not Path(sub).name.startswith(skip_prefixes):
+                rel = sub
+    if rel is not None:
+        dst = Path("results") / rel
         if not dst.exists():
             dst.parent.mkdir(parents=True, exist_ok=True)
             src = hf_hub_download(repo, f)
@@ -44,5 +56,5 @@ for f in HfApi().list_repo_files(repo):
             print("restored", dst)
 EOF
 
-nohup "$VENV/bin/python" -u scripts/gpu_pipeline.py > /workspace/pipeline.log 2>&1 &
+nohup "$VENV/bin/python" -u scripts/gpu_pipeline.py < /dev/null > /workspace/pipeline.log 2>&1 &
 echo "PIPELINE LAUNCHED pid=$!"

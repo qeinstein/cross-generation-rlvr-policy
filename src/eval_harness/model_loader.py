@@ -127,24 +127,47 @@ def export_adapters_as_peft_dir(
     return str(out_path), eff_rank
 
 
-def should_prefer_merged_vllm(model_path: str) -> bool:
+def should_prefer_merged_vllm(model_path: str, *, revision: str | None = None) -> bool:
     """Return True for multimodal or hybrid architectures (e.g. Qwen3.5 Gated DeltaNet) where exact weight merge is safer than vLLM LoRA."""
     try:
         from transformers import AutoConfig
 
-        hf_cfg = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
+        kw: dict = {"trust_remote_code": True}
+        if revision is not None:
+            kw["revision"] = revision
+        hf_cfg = AutoConfig.from_pretrained(model_path, **kw)
         mtype = str(getattr(hf_cfg, "model_type", "")).lower()
         return getattr(hf_cfg, "vision_config", None) is not None or "qwen3_5" in mtype
     except Exception:
         return False
 
 
-def _choose_fast_merge_dir(estimated_bytes: int = 35 * 1024**3) -> str:
+def _estimate_model_merge_bytes(model_path: str) -> int:
+    """Estimate merged bf16 checkpoint bytes + 4 GB headroom from local shards or model name."""
+    p = Path(model_path)
+    if p.is_dir():
+        st_bytes = sum(f.stat().st_size for f in p.glob("*.safetensors"))
+        if st_bytes > 0:
+            return st_bytes + 4 * 1024**3
+    low = model_path.lower()
+    if any(t in low for t in ("32b", "70b", "72b")):
+        return 68 * 1024**3
+    if "14b" in low:
+        return 33 * 1024**3
+    if any(t in low for t in ("7b", "8b", "9b", "olmo")):
+        return 21 * 1024**3
+    if any(t in low for t in ("4b", "3b")):
+        return 12 * 1024**3
+    return 8 * 1024**3
+
+
+def _choose_fast_merge_dir(estimated_bytes: int = 35 * 1024**3, *, model_path: str | None = None) -> str:
     """Prefer RAM-backed /dev/shm when it has ample free space; otherwise fall back to disk."""
+    need = _estimate_model_merge_bytes(model_path) if model_path is not None else estimated_bytes
     shm = Path("/dev/shm")
     if shm.exists() and os.access(shm, os.W_OK):
         free = shutil.disk_usage(shm).free
-        if free > estimated_bytes:
+        if free > need:
             return tempfile.mkdtemp(prefix="vllm_merged_", dir=str(shm))
     return tempfile.mkdtemp(prefix="vllm_merged_")
 
@@ -184,38 +207,44 @@ class MergedModelContext:
             out_dir = self.keep_merged_dir
             os.makedirs(out_dir, exist_ok=True)
         else:
-            out_dir = _choose_fast_merge_dir()
+            out_dir = _choose_fast_merge_dir(model_path=self.base_model)
             self._tmp_dir = out_dir
 
-        load_kwargs = dict(
-            torch_dtype=torch.bfloat16,
-            device_map="cpu",
-            low_cpu_mem_usage=True,
-            trust_remote_code=True,
-        )
-        if self.revision is not None:
-            load_kwargs["revision"] = self.revision
         try:
-            model = AutoModelForCausalLM.from_pretrained(self.base_model, **load_kwargs)
-        except (ValueError, KeyError):
+            load_kwargs = dict(
+                torch_dtype=torch.bfloat16,
+                device_map="cpu",
+                low_cpu_mem_usage=True,
+                trust_remote_code=True,
+            )
+            if self.revision is not None:
+                load_kwargs["revision"] = self.revision
             try:
-                from transformers import AutoModelForImageTextToText
+                model = AutoModelForCausalLM.from_pretrained(self.base_model, **load_kwargs)
+            except (ValueError, KeyError):
+                try:
+                    from transformers import AutoModelForImageTextToText
 
-                model = AutoModelForImageTextToText.from_pretrained(self.base_model, **load_kwargs)
-            except Exception:
-                from transformers import AutoModel
+                    model = AutoModelForImageTextToText.from_pretrained(self.base_model, **load_kwargs)
+                except Exception:
+                    from transformers import AutoModel
 
-                model = AutoModel.from_pretrained(self.base_model, **load_kwargs)
-        merge_rank_adapters_into_model(model, self.adapters)
-        model.save_pretrained(out_dir, safe_serialization=True, max_shard_size="8GB")
-        del model
-        gc.collect()
+                    model = AutoModel.from_pretrained(self.base_model, **load_kwargs)
+            merge_rank_adapters_into_model(model, self.adapters)
+            model.save_pretrained(out_dir, safe_serialization=True, max_shard_size="8GB")
+            del model
+            gc.collect()
 
-        tok_kw = {"trust_remote_code": True}
-        if self.revision is not None:
-            tok_kw["revision"] = self.revision
-        tok = AutoTokenizer.from_pretrained(self.base_model, **tok_kw)
-        tok.save_pretrained(out_dir)
+            tok_kw = {"trust_remote_code": True}
+            if self.revision is not None:
+                tok_kw["revision"] = self.revision
+            tok = AutoTokenizer.from_pretrained(self.base_model, **tok_kw)
+            tok.save_pretrained(out_dir)
+        except BaseException:
+            if self._tmp_dir and os.path.exists(self._tmp_dir):
+                shutil.rmtree(self._tmp_dir, ignore_errors=True)
+                self._tmp_dir = None
+            raise
 
         self.merge_sec = round(time.perf_counter() - t0, 2)
         return out_dir

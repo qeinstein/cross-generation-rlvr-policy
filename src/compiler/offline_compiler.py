@@ -140,28 +140,41 @@ def load_unlabeled_code_calibration_prompts(
             if not inst or len(inst) > 600:
                 continue
             norm = re.sub(r"\s+", " ", inst.lower())
-            if norm in test_texts or any(f"def {ep}(" in norm for ep in test_entry_points):
+            out_code = str(row.get("output", "") or "")
+            m_def = re.search(r"^(def\s+([a-zA-Z_]\w*)\s*\([^)]*\)\s*(?:->\s*[^:\n]+)?\s*:)", out_code, flags=re.M)
+            if (
+                norm in test_texts
+                or any(f"def {ep}(" in norm for ep in test_entry_points)
+                or (m_def is not None and m_def.group(2).lower() in test_entry_points)
+            ):
                 continue
             inp_txt = str(row.get("input", "")).strip()
             full_task = f"{inst}\nInput: {inp_txt}" if inp_txt else inst
-            alpaca_mbpp_prompts.append(
-                format_mbpp_prompt(
-                    full_task,
-                    "write a clean, self-contained Python function",
-                    prompt_mode=prompt_mode,
-                    tokenizer=tokenizer,
+            # In base mode, assign rows with clean def signatures to the HumanEval-docstring pool so the same
+            # Alpaca task is never duplicated across both MBPP and HumanEval formats.
+            if (
+                prompt_mode == "base"
+                and m_def is not None
+                and "```" not in inst
+                and len(alpaca_docstring_prompts) < target_cap
+            ):
+                doc = full_task.replace('"""', "'''").strip()
+                if doc.endswith('"'):
+                    doc += " "
+                sig = m_def.group(1).strip()
+                he_stub = f'{sig}\n    """{doc}"""\n'
+                alpaca_docstring_prompts.append(
+                    format_humaneval_prompt(he_stub, prompt_mode="base", tokenizer=tokenizer)
                 )
-            )
-            if prompt_mode == "base" and len(alpaca_docstring_prompts) < target_cap:
-                out_code = str(row.get("output", "") or "")
-                m_def = re.search(r"^(def\s+([a-zA-Z_]\w*)\s*\([^)]*\)\s*(?:->\s*[^:\n]+)?\s*:)", out_code, flags=re.M)
-                if m_def and m_def.group(2).lower() not in test_entry_points:
-                    doc = inst.replace('"""', "'''").strip()
-                    sig = m_def.group(1).strip()
-                    he_stub = f'{sig}\n    """{doc}"""\n'
-                    alpaca_docstring_prompts.append(
-                        format_humaneval_prompt(he_stub, prompt_mode="base", tokenizer=tokenizer)
+            elif len(alpaca_mbpp_prompts) < target_cap:
+                alpaca_mbpp_prompts.append(
+                    format_mbpp_prompt(
+                        full_task,
+                        "write a clean, self-contained Python function",
+                        prompt_mode=prompt_mode,
+                        tokenizer=tokenizer,
                     )
+                )
             if len(alpaca_mbpp_prompts) >= target_cap and (
                 prompt_mode != "base" or len(alpaca_docstring_prompts) >= target_cap
             ):
@@ -178,15 +191,19 @@ def load_unlabeled_code_calibration_prompts(
         # Prioritize harder Alpaca coding instructions; supplement with MBPP if needed
         prompts = (alpaca_mbpp_prompts + mbpp_prompts)[:n_prompts]
     elif prompt_mode == "base" and alpaca_docstring_prompts:
-        # Balanced 50/50 mix of MBPP-style and HumanEval-docstring completion formats
+        # Deterministic 50/50 interleaving BEFORE truncation so load(512)[:256] == load(256)
+        # (guarantees exact matched-data parity between ForkCompile-Default and SFT/DPO baselines).
         mbpp_pool = mbpp_prompts + alpaca_mbpp_prompts
-        n_doc = min(len(alpaca_docstring_prompts), n_prompts // 2)
-        n_mbpp = min(len(mbpp_pool), n_prompts - n_doc)
-        prompts = mbpp_pool[:n_mbpp] + alpaca_docstring_prompts[:n_doc]
-        if len(prompts) < n_prompts:
-            rem = mbpp_pool[n_mbpp:] + alpaca_docstring_prompts[n_doc:]
-            prompts.extend(rem[: n_prompts - len(prompts)])
-        rng.shuffle(prompts)
+        interleaved: list[str] = []
+        max_k = max(len(mbpp_pool), len(alpaca_docstring_prompts))
+        for idx_i in range(max_k):
+            if idx_i < len(mbpp_pool):
+                interleaved.append(mbpp_pool[idx_i])
+            if idx_i < len(alpaca_docstring_prompts):
+                interleaved.append(alpaca_docstring_prompts[idx_i])
+            if len(interleaved) >= n_prompts:
+                break
+        prompts = interleaved[:n_prompts]
     else:
         prompts = (mbpp_prompts + alpaca_mbpp_prompts)[:n_prompts]
 
@@ -583,6 +600,13 @@ def load_text_causal_lm(
     return mdl
 
 
+def _call_backbone_no_cache(backbone: nn.Module, inp: torch.Tensor, msk: torch.Tensor):
+    try:
+        return backbone(input_ids=inp, attention_mask=msk, use_cache=False).last_hidden_state
+    except TypeError:
+        return backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+
+
 def _forward_selected_logits(
     model: nn.Module,
     inp: torch.Tensor,
@@ -598,11 +622,14 @@ def _forward_selected_logits(
     """
     backbone, lm_head = resolve_text_backbone_and_lm_head(model)
     if backbone is not None and lm_head is not None:
-        h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+        h = _call_backbone_no_cache(backbone, inp, msk)
         h_sel = h[b_idx, p_idx]  # (N_sel, d_model)
         logits = lm_head(h_sel)
     else:
-        out = model(input_ids=inp, attention_mask=msk)
+        try:
+            out = model(input_ids=inp, attention_mask=msk, use_cache=False)
+        except TypeError:
+            out = model(input_ids=inp, attention_mask=msk)
         logits_all = out.logits if hasattr(out, "logits") else out
         logits = logits_all[b_idx, p_idx]
     if shared_vocab is not None:
@@ -628,7 +655,7 @@ def _forward_selected_topk_logits(
     """
     backbone, lm_head = resolve_text_backbone_and_lm_head(model)
     if backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear):
-        h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+        h = _call_backbone_no_cache(backbone, inp, msk)
         h_sel = h[b_idx, p_idx]  # (N_resp, d_model)
         uniq_ids, inv_idx = torch.unique(flat_tidx, return_inverse=True)
         w_sub = lm_head.weight.index_select(0, uniq_ids)  # (U, d_model)
@@ -710,7 +737,7 @@ def forward_selected_chosen_logprobs(
         and not lm_head.weight.requires_grad
         and (lm_head.bias is None or not lm_head.bias.requires_grad)
     ):
-        h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+        h = _call_backbone_no_cache(backbone, inp, msk)
         h_sel = h[b_idx, p_idx]
         w = lm_head.weight[:shared_vocab] if shared_vocab is not None else lm_head.weight
         b = (
@@ -1082,8 +1109,9 @@ def fit_rank_adapter_kl(
         student.config.use_cache = False
     if grad_checkpointing and hasattr(student, "gradient_checkpointing_enable"):
         student.gradient_checkpointing_enable()
-        if hasattr(student, "enable_input_require_grads"):
+        if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
             student.enable_input_require_grads()
+            student._rlvr_irg = True
 
     # Pre-pack every length bucket ONCE on device: zero CPU->GPU copies, zero padding/cat,
     # and zero repeated torch.unique() sorts inside the epoch loop!
@@ -1170,14 +1198,14 @@ def fit_rank_adapter_kl(
         bucket_order = list(range(len(packed_buckets)))
         for ep_i in range(epochs):
             rng.shuffle(bucket_order)
-            epoch_tok_kl_sum = 0.0
+            epoch_tok_kl_gpu = torch.zeros((), dtype=torch.float32, device=device)
             epoch_tok_count = 0
             for bi_grp in bucket_order:
                 opt.zero_grad(set_to_none=True)
-                bloss = 0.0
+                bloss_gpu = torch.zeros((), dtype=torch.float32, device=device)
                 for mb in packed_buckets[bi_grp]:
                     if use_unique_lm_head:
-                        h = backbone(input_ids=mb["inp"], attention_mask=mb["msk"]).last_hidden_state
+                        h = _call_backbone_no_cache(backbone, mb["inp"], mb["msk"])
                         h_sel = h[mb["b_idx"], mb["p_idx"]]
                         w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
                         b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None
@@ -1190,22 +1218,24 @@ def fit_rank_adapter_kl(
 
                     lp_stu_k = F.log_softmax(lg_k, dim=-1)
                     kl = (mb["flat_plogp"] - mb["flat_ptgt"] * lp_stu_k).sum(dim=-1)
-                    epoch_tok_kl_sum += float(kl.detach().sum().item())
+                    epoch_tok_kl_gpu += kl.detach().sum()
                     epoch_tok_count += int(kl.numel())
                     mb_loss = kl.mean() * mb["weight"]
                     mb_loss.backward()
-                    bloss += float(mb_loss.item())
+                    bloss_gpu += mb_loss.detach()
 
                 torch.nn.utils.clip_grad_norm_(trainable, grad_clip)
                 opt.step()
                 sched.step()
                 step_idx += 1
                 if first_loss is None:
-                    first_loss = bloss
-                last_loss = bloss
+                    first_loss = float(bloss_gpu.item())
+                if bi_grp == bucket_order[-1]:
+                    last_loss = float(bloss_gpu.item())
 
+            ep_kl = float(epoch_tok_kl_gpu.item()) / max(1, epoch_tok_count)
+            print(f"[fit {stage_name}] ep {ep_i + 1}/{epochs} kl={ep_kl:.5f}", flush=True)
             if restore_best_epoch:
-                ep_kl = epoch_tok_kl_sum / max(1, epoch_tok_count)
                 if best_epoch_kl is None or ep_kl < best_epoch_kl:
                     best_epoch_kl = ep_kl
                     best_snap = _snapshot_adapters()

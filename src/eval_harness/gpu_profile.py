@@ -76,7 +76,7 @@ def get_gpu_profile() -> GPUProfile:
 
 def is_hybrid_or_vlm_model(model_id: str) -> bool:
     low = model_id.lower()
-    return any(tok in low for tok in ("qwen3.5", "qwen3_5", "mamba", "hybrid", "deltanet"))
+    return any(tok in low for tok in ("qwen3.5", "qwen3_5", "qwen35", "mamba", "hybrid", "deltanet"))
 
 
 def is_14b_plus_model(model_id: str) -> bool:
@@ -117,9 +117,11 @@ def recommend_vllm_limits(
 
     if prof.is_80gb_class:
         if is_hybrid:
-            return 256, 16384
+            return 512, 32768
         if is_14b:
-            return (256 if max_model_len >= 4096 else 512), 32768
+            return 512, 32768
+        if not is_mid_7b_9b_model(model_id) and max_model_len <= 3072:
+            return 2048, 65536
         return 1024, 32768
 
     # 40GB A100 / 24GB L4 safe caps
@@ -146,13 +148,14 @@ def recommend_compile_limits(
     is_14b_m1 = is_14b_plus_model(m1_id)
 
     if prof.is_80gb_class:
+        is_hyb_m2 = is_hybrid_or_vlm_model(m2_id)
         return {
-            "vllm_max_num_seqs": 256 if is_14b_m2 else 512,
-            "cache_bs_m2": min(requested_cache_bs, 20) if is_14b_m2 else requested_cache_bs,
-            "cache_bs_m1": min(requested_cache_bs, 20) if is_14b_m1 else requested_cache_bs,
-            "softmax_chunk": 1024 if (is_14b_m2 or is_14b_m1) else 2048,
-            "grad_ckpt": bool(requested_grad_ckpt or is_14b_m2),
-            "micro_bs": min(requested_micro_bs, 8 if is_14b_m2 else (8 if is_mid_m2 else requested_micro_bs)),
+            "vllm_max_num_seqs": 512 if is_14b_m2 else 1024,
+            "cache_bs_m2": max(requested_cache_bs, 20) if is_14b_m2 else max(requested_cache_bs, 24),
+            "cache_bs_m1": max(requested_cache_bs, 20) if is_14b_m1 else max(requested_cache_bs, 24),
+            "softmax_chunk": 2048 if (is_14b_m2 or is_14b_m1 or is_hyb_m2) else 4096,
+            "grad_ckpt": bool(is_14b_m2 or is_hyb_m2),
+            "micro_bs": min(max(requested_micro_bs, 8), 8 if is_14b_m2 else (12 if is_mid_m2 else 16)),
         }
 
     return {
@@ -203,3 +206,35 @@ def can_colocate_vllm_rollouts(
         return True, 0.35
     # <=4B models (~8 GB weights) fit comfortably with 0.25 of 80 GB (~20 GB), leaving ~60 GB for trainer+teachers
     return True, 0.25
+
+
+def can_colocate_vllm_rollouts_with_sleep(
+    model_id: str,
+    lora_rank: int,
+    *,
+    has_teachers_in_vram: bool = False,
+    profile: GPUProfile | None = None,
+) -> tuple[bool, float, bool]:
+    """Extended colocation check returning (enabled, vllm_gpu_memory_utilization, use_sleep_mode).
+
+    For standard <=9B models, returns the normal colocated setting with use_sleep_mode=False.
+    For 14B+ standard CausalLMs on >=70GB GPUs with >=90GB host RAM (and no teachers in VRAM),
+    enables vLLM sleep mode (level=1) so the 14B trainer streams frozen base weights via pinned
+    CPU offload while vLLM generates 32 rollouts in ~3-4s instead of ~50s HF generate().
+    """
+    prof = profile or get_gpu_profile()
+    ok, util = can_colocate_vllm_rollouts(
+        model_id, lora_rank, has_teachers_in_vram=has_teachers_in_vram, profile=prof
+    )
+    if ok:
+        return True, util, False
+    if (
+        prof.is_80gb_class
+        and lora_rank > 0
+        and is_14b_plus_model(model_id)
+        and not is_hybrid_or_vlm_model(model_id)
+        and not has_teachers_in_vram
+        and prof.host_ram_gb >= 90.0
+    ):
+        return True, 0.52, True
+    return False, 0.0, False

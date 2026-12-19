@@ -87,6 +87,7 @@ def main() -> None:
         n_samples_override=args.n_samples,
         max_new_tokens_override=args.max_new_tokens,
         resume=not args.no_resume,
+        release_gpu_when_generated=True,
     )
 
 

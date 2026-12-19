@@ -89,6 +89,8 @@ def main() -> None:
         suites=args.suites,
         prompt_mode=args.prompt_mode,
         seed=seed_paths[0][0],
+        max_lora_rank=8,
+        max_loras=max(8, len(variants) - 1),
         gpu_memory_utilization=args.gpu_mem_util,
         on_variant_done=_on_done,
         release_gpu_when_generated=True,

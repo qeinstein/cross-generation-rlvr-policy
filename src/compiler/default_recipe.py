@@ -941,7 +941,7 @@ def compile_fork_default_multiseed(
         domain=domain, m1_revision=m1_revision, m2_revision=m2_revision, m1_rl_adapter_path=m1_rl_adapter_path,
         prompt_mode=prompt_mode, micro_batch_size=micro_batch_size, cache_batch_size=cache_batch_size,
         grad_checkpointing=grad_checkpointing, device=device,
-        method=ALLTOK_RAW_ARM, run_id_prefix=ALLTOK_RAW_ARM,
+        method="fork_compile_default", run_id_prefix="fork_default",
     )
     (tok_m2, shared_vocab, seeds, spec_by_seed, trackers, prompts_r2_by_seed, seqs_r1_by_seed, m2_cpu,
      gen_stop, vllm_max_num_seqs, eff_cache_bs_m2, eff_cache_bs_m1, eff_softmax_chunk, eff_grad_ckpt,

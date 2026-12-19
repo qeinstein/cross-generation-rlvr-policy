@@ -33,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.compiler.default_recipe import DEFAULT_CONFIG, compile_fork_default
+from src.compiler.default_recipe import DEFAULT_CONFIG, compile_fork_default_multiseed
 from src.compiler.offline_compiler import (
     fit_rank_adapter_kl,
     load_text_causal_lm,
@@ -324,6 +324,13 @@ def main() -> None:
     parser.add_argument("--m1-code-rl", required=True)
     parser.add_argument("--scale", required=True, help="e.g. olmo3_7b or qwen3_8b")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--seeds",
+        type=int,
+        nargs="+",
+        default=None,
+        help="Optional multi-seed fused mode (1 base eval + batched Math/Code compiles across all seeds)",
+    )
     parser.add_argument("--micro-batch-size", type=int, default=4)
     parser.add_argument("--cache-batch-size", type=int, default=8)
     parser.add_argument("--grad-checkpointing", action="store_true")
@@ -335,23 +342,50 @@ def main() -> None:
         help="Optional max_new_tokens override applied only to math suites (e.g. 4096 for OLMo-3)",
     )
     parser.add_argument("--adapter-dir", default="results/adapters/step17_comp")
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", default=None)
+    parser.add_argument("--out-prefix", default=None, help="Output prefix for --seeds mode: <out-prefix>_s{seed}.json")
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
 
-    os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
-    ad_dir = Path(args.adapter_dir) / f"{args.scale.lower()}_s{args.seed}"
-    ad_dir.mkdir(parents=True, exist_ok=True)
-    out_path = Path(args.output)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    seeds = [int(s) for s in args.seeds] if args.seeds else [int(args.seed)]
+    if args.seeds and not args.out_prefix:
+        raise ValueError("--out-prefix is required when --seeds is specified")
+    if not args.seeds and not args.output:
+        raise ValueError("--output is required in single-seed mode")
 
-    use_grad_ckpt = bool(args.grad_checkpointing or _is_mid_or_large(args.m2_base))
-    eff_mbs = min(args.micro_batch_size, 2 if _is_14b_or_larger(args.m2_base) else 4) if _is_mid_or_large(args.m2_base) else args.micro_batch_size
+    def _out_path_for(s: int) -> Path:
+        return Path(f"{args.out_prefix}_s{s}.json") if args.out_prefix else Path(args.output)
+
+    import json
+
+    os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
+    pending_seeds: list[int] = []
+    for s in seeds:
+        op = _out_path_for(s)
+        if op.exists():
+            try:
+                if "variants" in json.loads(op.read_text(encoding="utf-8")):
+                    continue
+            except Exception:
+                pass
+        pending_seeds.append(s)
+    if not pending_seeds:
+        print(f"[Step 17 {args.scale}] All seeds already complete!", flush=True)
+        return
+
+    from src.eval_harness.gpu_profile import get_gpu_profile
+
+    prof = get_gpu_profile()
+    use_grad_ckpt = bool((args.grad_checkpointing and not prof.is_80gb_class) or _is_14b_or_larger(args.m2_base) or (not prof.is_80gb_class and _is_mid_or_large(args.m2_base)))
+    if prof.is_80gb_class:
+        eff_mbs = 4 if _is_14b_or_larger(args.m2_base) else 8
+    else:
+        eff_mbs = min(args.micro_batch_size, 2 if _is_14b_or_larger(args.m2_base) else 4) if _is_mid_or_large(args.m2_base) else args.micro_batch_size
 
     tok_m2 = AutoTokenizer.from_pretrained(args.m2_base, revision=args.m2_revision, trust_remote_code=True)
     if tok_m2.pad_token_id is None:
-        tok_m2.pad_token_id = tok_m2.eos_token_id
+        tok_m2.pad_token_id = tok_m2.eos_token_id[0] if isinstance(tok_m2.eos_token_id, (list, tuple)) else tok_m2.eos_token_id
     pad_id = int(tok_m2.pad_token_id)
 
     tok_math = AutoTokenizer.from_pretrained(args.m1_math_base, trust_remote_code=True)
@@ -359,151 +393,183 @@ def main() -> None:
     sv_math = min(len(tok_math), len(tok_m2))
     sv_code = min(len(tok_code), len(tok_m2))
 
-    fork_math_pt = ad_dir / "fork_math.pt"
-    fork_code_pt = ad_dir / "fork_code.pt"
-    alltok_math_pt = ad_dir / "alltok_math.pt"
-    alltok_code_pt = ad_dir / "alltok_code.pt"
-    cache_math_r1 = ad_dir / "cache_math_r1.pt"
-    cache_code_r1 = ad_dir / "cache_code_r1.pt"
+    paths: dict[int, dict[str, Path]] = {}
+    for s in pending_seeds:
+        ad_dir = Path(args.adapter_dir) / f"{args.scale.lower()}_s{s}"
+        ad_dir.mkdir(parents=True, exist_ok=True)
+        paths[s] = {
+            "fork_math": ad_dir / "fork_math.pt",
+            "fork_code": ad_dir / "fork_code.pt",
+            "alltok_math": ad_dir / "alltok_math.pt",
+            "alltok_code": ad_dir / "alltok_code.pt",
+            "cache_math_r1": ad_dir / "cache_math_r1.pt",
+            "cache_math_r2": ad_dir / "cache_math_r2.pt",
+            "cache_code_r1": ad_dir / "cache_code_r1.pt",
+            "cache_code_r2": ad_dir / "cache_code_r2.pt",
+        }
 
-    # 1. Compile ForkCompile-Default Math & Code adapters (resume-safe if .pt & R1 cache exist)
-    if fork_math_pt.exists() and cache_math_r1.exists():
-        comp_math = {"reused": str(fork_math_pt), "shared_vocab": sv_math}
-    else:
-        comp_math = compile_fork_default(
-            m1_base=args.m1_math_base,
-            m1_rl=args.m1_math_rl,
-            m2_base=args.m2_base,
-            m2_revision=args.m2_revision,
-            save_path=fork_math_pt,
-            scale=f"{args.scale}_comp_math",
-            seed=args.seed,
-            domain="math",
-            cache_r1_path=cache_math_r1,
-            cache_r2_path=ad_dir / "cache_math_r2.pt",
-            micro_batch_size=eff_mbs,
-            cache_batch_size=args.cache_batch_size,
-            grad_checkpointing=use_grad_ckpt,
-            device=args.device,
-            ledger_path=args.ledger,
+    # 1. Batched multi-seed ForkCompile-Default Math & Code compiles (1 M1/M2 load per domain!)
+    comp_math_by_seed: dict[int, dict[str, Any]] = {}
+    math_specs = []
+    for s in pending_seeds:
+        if paths[s]["fork_math"].exists() and paths[s]["cache_math_r1"].exists():
+            comp_math_by_seed[s] = {"reused": str(paths[s]["fork_math"]), "shared_vocab": sv_math}
+        else:
+            math_specs.append({
+                "seed": s,
+                "save_path": paths[s]["fork_math"],
+                "cache_r1_path": paths[s]["cache_math_r1"],
+                "cache_r2_path": paths[s]["cache_math_r2"],
+            })
+    if math_specs:
+        comp_math_by_seed.update(
+            compile_fork_default_multiseed(
+                m1_base=args.m1_math_base, m1_rl=args.m1_math_rl, m2_base=args.m2_base, m2_revision=args.m2_revision,
+                seed_specs=math_specs, scale=f"{args.scale}_comp_math", domain="math",
+                micro_batch_size=eff_mbs, cache_batch_size=args.cache_batch_size,
+                grad_checkpointing=use_grad_ckpt, device=args.device, ledger_path=args.ledger,
+            )
         )
 
-    if fork_code_pt.exists() and cache_code_r1.exists():
-        comp_code = {"reused": str(fork_code_pt), "shared_vocab": sv_code}
-    else:
-        comp_code = compile_fork_default(
-            m1_base=args.m1_code_base,
-            m1_rl=args.m1_code_rl,
-            m2_base=args.m2_base,
-            m2_revision=args.m2_revision,
-            save_path=fork_code_pt,
-            scale=f"{args.scale}_comp_code",
-            seed=args.seed,
-            domain="code",
-            cache_r1_path=cache_code_r1,
-            cache_r2_path=ad_dir / "cache_code_r2.pt",
-            micro_batch_size=eff_mbs,
-            cache_batch_size=args.cache_batch_size,
-            grad_checkpointing=use_grad_ckpt,
-            device=args.device,
-            ledger_path=args.ledger,
+    comp_code_by_seed: dict[int, dict[str, Any]] = {}
+    code_specs = []
+    for s in pending_seeds:
+        if paths[s]["fork_code"].exists() and paths[s]["cache_code_r1"].exists():
+            comp_code_by_seed[s] = {"reused": str(paths[s]["fork_code"]), "shared_vocab": sv_code}
+        else:
+            code_specs.append({
+                "seed": s,
+                "save_path": paths[s]["fork_code"],
+                "cache_r1_path": paths[s]["cache_code_r1"],
+                "cache_r2_path": paths[s]["cache_code_r2"],
+            })
+    if code_specs:
+        comp_code_by_seed.update(
+            compile_fork_default_multiseed(
+                m1_base=args.m1_code_base, m1_rl=args.m1_code_rl, m2_base=args.m2_base, m2_revision=args.m2_revision,
+                seed_specs=code_specs, scale=f"{args.scale}_comp_code", domain="code",
+                micro_batch_size=eff_mbs, cache_batch_size=args.cache_batch_size,
+                grad_checkpointing=use_grad_ckpt, device=args.device, ledger_path=args.ledger,
+            )
         )
 
-    # 2. Fit AllTok + raw Delta_RL Math & Code adapters on exact same R1 caches
-    alltok_math_fit = _compile_alltok_from_r1_cache(
-        m2_base=args.m2_base,
-        m2_revision=args.m2_revision,
-        cache_r1_path=cache_math_r1,
-        save_path=alltok_math_pt,
-        shared_vocab=int(comp_math["shared_vocab"]),
-        pad_token_id=pad_id,
-        micro_batch_size=eff_mbs,
-        grad_checkpointing=use_grad_ckpt,
-        seed=args.seed,
-        device=args.device,
-    )
-    alltok_code_fit = _compile_alltok_from_r1_cache(
-        m2_base=args.m2_base,
-        m2_revision=args.m2_revision,
-        cache_r1_path=cache_code_r1,
-        save_path=alltok_code_pt,
-        shared_vocab=int(comp_code["shared_vocab"]),
-        pad_token_id=pad_id,
-        micro_batch_size=eff_mbs,
-        grad_checkpointing=use_grad_ckpt,
-        seed=args.seed,
-        device=args.device,
-    )
+    # 2. Fit ALL AllTok + raw Delta_RL Math & Code adapters in ONE student load!
+    alltok_math_fits: dict[int, dict[str, Any]] = {}
+    alltok_code_fits: dict[int, dict[str, Any]] = {}
+    need_alltok = any(not (paths[s]["alltok_math"].exists() and paths[s]["alltok_code"].exists()) for s in pending_seeds)
+    if need_alltok:
+        student = load_text_causal_lm(args.m2_base, revision=args.m2_revision, device=args.device, dtype=torch.bfloat16)
+        for p in student.parameters():
+            p.requires_grad = False
+        adapters = attach_rank_adapters(student, rank=DEFAULT_CONFIG.rank)
+        for s in pending_seeds:
+            for dom, pt_key, ck_key, sv_val, fits_map in (
+                ("math", "alltok_math", "cache_math_r1", int(comp_math_by_seed[s].get("shared_vocab", sv_math)), alltok_math_fits),
+                ("code", "alltok_code", "cache_code_r1", int(comp_code_by_seed[s].get("shared_vocab", sv_code)), alltok_code_fits),
+            ):
+                if paths[s][pt_key].exists():
+                    fits_map[s] = {"reused": str(paths[s][pt_key])}
+                    continue
+                seqs = torch.load(paths[s][ck_key], map_location="cpu", weights_only=False)["seqs"]
+                targets, mstats = build_target_probs(
+                    seqs, shift_mode="raw_rl", mask_mode="alltok", fork_frac=DEFAULT_CONFIG.fork_frac,
+                    clip_val=DEFAULT_CONFIG.clip_val, seed=s,
+                )
+                fit = fit_rank_adapter_kl(
+                    student, adapters, seqs, targets, shared_vocab=sv_val, pad_token_id=pad_id,
+                    epochs=DEFAULT_CONFIG.epochs_r1, batch_size=DEFAULT_CONFIG.batch_size,
+                    micro_batch_size=eff_mbs, lr=DEFAULT_CONFIG.base_lr, eta_min=DEFAULT_CONFIG.eta_min,
+                    grad_clip=DEFAULT_CONFIG.grad_clip, grad_checkpointing=use_grad_ckpt, seed=s,
+                    device=args.device, save_path=paths[s][pt_key], warm_start=False, auto_lr=True,
+                    ref_key="lp_m2", warmup_frac=DEFAULT_CONFIG.warmup_frac, restore_best_epoch=True,
+                )
+                fits_map[s] = {"mask_stats": mstats, "fit": fit}
+                print(f"[Step 17 {args.scale} s{s}] alltok_{dom} fit done", flush=True)
+        del student, adapters
+        _cleanup_gpu()
+    else:
+        for s in pending_seeds:
+            alltok_math_fits[s] = {"reused": str(paths[s]["alltok_math"])}
+            alltok_code_fits[s] = {"reused": str(paths[s]["alltok_code"])}
 
-    # 3. Single-load Proposition 3 functional interference audit
-    math_seqs = torch.load(cache_math_r1, map_location="cpu", weights_only=False)["seqs"]
-    code_seqs = torch.load(cache_code_r1, map_location="cpu", weights_only=False)["seqs"]
-    prop3_audit = measure_all_prop3_interferences_single_load(
-        m2_base=args.m2_base,
-        m2_revision=args.m2_revision,
-        math_seqs=math_seqs,
-        code_seqs=code_seqs,
-        pad_token_id=pad_id,
-        fork_math_pt=fork_math_pt,
-        fork_code_pt=fork_code_pt,
-        alltok_math_pt=alltok_math_pt,
-        alltok_code_pt=alltok_code_pt,
-        device=args.device,
-    )
+    # 3. Proposition 3 functional interference audit per seed
+    prop3_by_seed: dict[int, dict[str, Any]] = {}
+    for s in pending_seeds:
+        math_seqs = torch.load(paths[s]["cache_math_r1"], map_location="cpu", weights_only=False)["seqs"]
+        code_seqs = torch.load(paths[s]["cache_code_r1"], map_location="cpu", weights_only=False)["seqs"]
+        prop3_by_seed[s] = measure_all_prop3_interferences_single_load(
+            m2_base=args.m2_base, m2_revision=args.m2_revision, math_seqs=math_seqs, code_seqs=code_seqs,
+            pad_token_id=pad_id, fork_math_pt=paths[s]["fork_math"], fork_code_pt=paths[s]["fork_code"],
+            alltok_math_pt=paths[s]["alltok_math"], alltok_code_pt=paths[s]["alltok_code"], device=args.device,
+        )
+        print(f"[Step 17 {args.scale} s{s}] Prop 3 audit done", flush=True)
 
-    # 4. Evaluate all 7 variants in ONE single persistent multi-LoRA vLLM session
-    variants = [
-        ("base", []),
-        ("fork_math", [AdapterSpec(path=str(fork_math_pt), scale=1.0)]),
-        ("fork_code", [AdapterSpec(path=str(fork_code_pt), scale=1.0)]),
-        ("fork_composed", [AdapterSpec(path=str(fork_math_pt), scale=1.0), AdapterSpec(path=str(fork_code_pt), scale=1.0)]),
-        ("alltok_math", [AdapterSpec(path=str(alltok_math_pt), scale=1.0)]),
-        ("alltok_code", [AdapterSpec(path=str(alltok_code_pt), scale=1.0)]),
-        ("alltok_composed", [AdapterSpec(path=str(alltok_math_pt), scale=1.0), AdapterSpec(path=str(alltok_code_pt), scale=1.0)]),
-    ]
+    # 4. Evaluate Base ONCE + ALL seeds' 6 LoRA variants (18 LoRAs for 3 seeds!) in ONE vLLM session!
+    variants: list[tuple[str, list[AdapterSpec], int]] = [("base", [], pending_seeds[0])]
+    for s in pending_seeds:
+        p = paths[s]
+        variants.extend([
+            (f"s{s}__fork_math", [AdapterSpec(path=str(p["fork_math"]), scale=1.0)], s),
+            (f"s{s}__fork_code", [AdapterSpec(path=str(p["fork_code"]), scale=1.0)], s),
+            (f"s{s}__fork_composed", [AdapterSpec(path=str(p["fork_math"]), scale=1.0), AdapterSpec(path=str(p["fork_code"]), scale=1.0)], s),
+            (f"s{s}__alltok_math", [AdapterSpec(path=str(p["alltok_math"]), scale=1.0)], s),
+            (f"s{s}__alltok_code", [AdapterSpec(path=str(p["alltok_code"]), scale=1.0)], s),
+            (f"s{s}__alltok_composed", [AdapterSpec(path=str(p["alltok_math"]), scale=1.0), AdapterSpec(path=str(p["alltok_code"]), scale=1.0)], s),
+        ])
     math_suite_names = {"math500", "math500_hard_p32", "gsm8k", "amc23", "aime_24_26", "olympiadbench"}
     eval_override: dict[str, int] | None = None
     eval_max_len: int | None = None
     if args.eval_math_max_new_tokens is not None:
-        eval_override = {s: int(args.eval_math_max_new_tokens) for s in args.suites if s in math_suite_names}
+        eval_override = {s_nm: int(args.eval_math_max_new_tokens) for s_nm in args.suites if s_nm in math_suite_names}
         if eval_override:
-            eval_max_len = int(args.eval_math_max_new_tokens) + 1024
+            eval_max_len = int(args.eval_math_max_new_tokens) + 1536
     eval_res = evaluate_variants_single_vllm_session(
         base_model=args.m2_base,
         revision=args.m2_revision,
         variants=variants,
         suites=args.suites,
         prompt_mode="base",
-        seed=args.seed,
+        seed=pending_seeds[0],
         max_model_len=eval_max_len,
         max_new_tokens_override=eval_override,
         max_lora_rank=8,
-        max_loras=6,
+        max_loras=max(6, min(24, len(variants) - 1)),
         release_gpu_when_generated=True,
     )
 
-    payload = {
-        "scale": args.scale,
-        "seed": args.seed,
-        "models": {
-            "m2_base": args.m2_base,
-            "m2_revision": args.m2_revision,
-            "m1_math_base": args.m1_math_base,
-            "m1_math_rl": args.m1_math_rl,
-            "m1_code_base": args.m1_code_base,
-            "m1_code_rl": args.m1_code_rl,
-        },
-        "compile": {
-            "fork_math": comp_math,
-            "fork_code": comp_code,
-            "alltok_math": alltok_math_fit,
-            "alltok_code": alltok_code_fit,
-        },
-        "proposition3_functional_interference": prop3_audit,
-        "variants": eval_res,
-    }
-    atomic_write_json(out_path, payload)
-    print(f"[Step 17] Saved multi-domain composition + Prop 3 audit -> {out_path}", flush=True)
+    for s in pending_seeds:
+        out_p = _out_path_for(s)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "scale": args.scale,
+            "seed": s,
+            "models": {
+                "m2_base": args.m2_base,
+                "m2_revision": args.m2_revision,
+                "m1_math_base": args.m1_math_base,
+                "m1_math_rl": args.m1_math_rl,
+                "m1_code_base": args.m1_code_base,
+                "m1_code_rl": args.m1_code_rl,
+            },
+            "compile": {
+                "fork_math": comp_math_by_seed[s],
+                "fork_code": comp_code_by_seed[s],
+                "alltok_math": alltok_math_fits[s],
+                "alltok_code": alltok_code_fits[s],
+            },
+            "proposition3_functional_interference": prop3_by_seed[s],
+            "variants": {
+                "base": eval_res["base"],
+                "fork_math": eval_res[f"s{s}__fork_math"],
+                "fork_code": eval_res[f"s{s}__fork_code"],
+                "fork_composed": eval_res[f"s{s}__fork_composed"],
+                "alltok_math": eval_res[f"s{s}__alltok_math"],
+                "alltok_code": eval_res[f"s{s}__alltok_code"],
+                "alltok_composed": eval_res[f"s{s}__alltok_composed"],
+            },
+        }
+        atomic_write_json(out_p, payload)
+        print(f"[Step 17 {args.scale} s{s}] Saved multi-domain composition + Prop 3 audit -> {out_p}", flush=True)
 
 
 if __name__ == "__main__":

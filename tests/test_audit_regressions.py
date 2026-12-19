@@ -95,12 +95,14 @@ def test_gpu_pipeline_eviction_invalidates_fetched_and_olmo_eval_budgets():
     assert "--eval-max-new-tokens" in argv_16g
     assert argv_16g[argv_16g.index("--eval-max-new-tokens") + 1] == "4096"
 
-    argv_17o = jobs["17_olmo3_7b_s42"].argv
+    argv_17o = jobs["17_olmo3_7b"].argv
     assert "--eval-math-max-new-tokens" in argv_17o
     assert argv_17o[argv_17o.index("--eval-math-max-new-tokens") + 1] == "4096"
+    assert "--seeds" in argv_17o and "--out-prefix" in argv_17o
 
-    argv_17q = jobs["17_qwen3_8b_s42"].argv
+    argv_17q = jobs["17_qwen3_8b"].argv
     assert "--eval-math-max-new-tokens" not in argv_17q
+    assert "--seeds" in argv_17q and "--out-prefix" in argv_17q
 
     # Verify Pipeline._ensure_models removes evicted repos from self.fetched
     j1 = gp.Job("j1", 1, ["echo"], lambda: False, [("org/model_a", None)])
@@ -125,7 +127,7 @@ def test_locked_reviewer_hardening_jobs_in_gpu_pipeline():
     assert any("AceCoder-Qwen2.5-Coder-7B-Base-Rule" in x for x in argv_13d2)
     assert "13e_code_inst_v2" in jobs
     assert "13f_code_step0_base_v2" in jobs
-    argv_17q = jobs["17_qwen3_8b_s42"].argv
+    argv_17q = jobs["17_qwen3_8b"].argv
     assert gp.CODER_7_BASE in argv_17q
     assert any("AceCoder-Qwen2.5-Coder-7B-Base-Rule" in x for x in argv_17q)
 
@@ -149,6 +151,15 @@ def test_locked_reviewer_hardening_jobs_in_gpu_pipeline():
         argv = jobs[name].argv
         assert "--fork-frac" in argv and argv[argv.index("--fork-frac") + 1] == "1.0"
         assert "--no-round2" in argv
+        assert "--reuse-r1-cache" in argv
+        assert "--reuse-base-eval-json" in argv
+        assert len(jobs[name].requires) == 1
+    assert "13_diag_llama31_8b_base" not in jobs
+    # Step 15 offline jobs fused into 5 multi-seed jobs
+    for scale in ("0.6B", "1.7B", "1.7B_code_base_v2", "4B", "8B"):
+        assert f"15_offline_{scale}" in jobs
+        assert f"15_offline_{scale}_s42" not in jobs
+        assert "--seeds" in jobs[f"15_offline_{scale}"].argv
     argv_21 = jobs["21_forgetting_8B"].argv
     assert "--alltok-adapters" in argv_21
     assert any("alltok_raw_8b_s42.pt" in x for x in argv_21)
@@ -232,6 +243,141 @@ def test_oov_tokens_masked_not_replaced_with_eos():
     assert captured["input_ids"][0, 2].item() != 99
 
 
+def test_verifier_audit_fixes_helpers_bigint_halfbrace_and_syntax():
+    # Helper functions defined before entry_point (HumanEval/32, 38, 50) must be preserved when model re-emits entry_point
+    he_prompt = "import math\n\ndef poly(xs, x):\n    return sum(c * x**i for i, c in enumerate(xs))\n\ndef find_zero(xs):\n    \"\"\"Return root.\"\"\"\n"
+    he_completion = "```python\ndef find_zero(xs):\n    return poly(xs, 0.0)\n```"
+    out = extract_python_code(he_completion, prompt_prefix=he_prompt, entry_point="find_zero")
+    assert "def poly(xs, x):" in out and "def find_zero(xs):" in out
+
+    # Unclosed bare fence after prose must extract code, not prose
+    prose_fence = "Here is the code:\n```\ndef foo(x):\n    return x * 2"
+    assert extract_python_code(prose_fence) == "def foo(x):\n    return x * 2"
+
+    # Arbitrary-precision big integers must not collide via float64 precision loss
+    assert not math_answers_match(str(10**20), str(10**20 + 1), use_sympy=False)
+    assert math_answers_match(str(10**20), str(10**20), use_sympy=False)
+
+    # Half-braced \frac1{2} and \frac{1}2 normalization (works both with and without SymPy)
+    assert math_answers_match(r"\frac1{2}", "0.5", use_sympy=False)
+    assert math_answers_match(r"\frac{1}2", "0.5", use_sympy=False)
+    assert math_answers_match(r"\frac1{20}", "0.05", use_sympy=False)
+    if HAS_SYMPY:
+        assert math_answers_match(r"\frac1{2}", r"\frac{1}{2}", use_sympy=True)
+        assert math_answers_match(r"\frac{1}2", r"\frac{1}{2}", use_sympy=True)
+
+    # Fast syntax pre-filter + SandboxSlots in-process semaphore
+    assert _verifiers._syntax_valid("def f(x):\n    return x + 1\n")
+    assert not _verifiers._syntax_valid("def f(x:\n    return\n")
+    slots = _verifiers.SandboxSlots(n=2)
+    fd = slots.acquire()
+    try:
+        assert slots._sem._value == 1  # type: ignore[attr-defined]
+    finally:
+        slots.release(fd)
+    assert slots._sem._value == 2  # type: ignore[attr-defined]
+
+
+def test_gpu_profile_and_default_recipe_and_pipeline_hardening():
+    import ast
+    import scripts.gpu_pipeline as gp
+
+    # 1. Verify default_recipe.py bugfix: compile_fork_default_multiseed uses fork_compile_default (NOT alltok_raw_arm)
+    src_dr = (ROOT / "src/compiler/default_recipe.py").read_text(encoding="utf-8")
+    tree = ast.parse(src_dr)
+    fn_sources = {
+        node.name: ast.get_source_segment(src_dr, node) or ""
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+    }
+    assert 'method="fork_compile_default"' in fn_sources["compile_fork_default_multiseed"]
+    assert "method=ALLTOK_RAW_ARM" not in fn_sources["compile_fork_default_multiseed"]
+    assert "method=ALLTOK_RAW_ARM" in fn_sources["compile_alltok_raw_arm_multiseed"]
+
+    # 2. Verify gpu_profile detects qwen35, unthrottles 80GB limits, and enables 14B sleep mode
+    import types
+    fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
+    patch_ctx = mock.patch.dict(sys.modules, {"torch": fake_torch}) if not HAS_TORCH else mock.MagicMock()
+    with patch_ctx:
+        spec = importlib.util.spec_from_file_location("gpu_profile_standalone", ROOT / "src/eval_harness/gpu_profile.py")
+        assert spec and spec.loader
+        gprof = importlib.util.module_from_spec(spec)
+        sys.modules["gpu_profile_standalone"] = gprof
+        spec.loader.exec_module(gprof)
+    assert gprof.is_hybrid_or_vlm_model("artifacts/checkpoints/online/qwen35_9b_grpo/final")
+    p80 = gprof.GPUProfile(
+        has_cuda=True, gpu_total_gb=80.0, host_ram_gb=128.0, sm_major=8, sm_minor=0, has_flash_attn=False
+    )
+    assert gprof.recommend_vllm_limits("Qwen/Qwen3.5-9B-Base", 2048, profile=p80) == (512, 32768)
+    assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, profile=p80) == (512, 32768)
+    ok_14b, util_14b, sleep_14b = gprof.can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-14B-Base", 64, profile=p80)
+    assert ok_14b and sleep_14b and util_14b >= 0.45
+
+    # 3. Verify gpu_pipeline backup ignores ct_r1/ct_r2/pool caches and sharding preserves dependencies
+    src_gp = (ROOT / "scripts/gpu_pipeline.py").read_text(encoding="utf-8")
+    for pat in ('"**/ct_r1_*"', '"**/ct_r2_*"', '"**/pool_*"'):
+        assert pat in src_gp, f"Missing backup ignore pattern {pat}"
+    jobs = gp.build_jobs()
+    s1 = gp.partition_jobs_by_shard(jobs, 1, 2)
+    s2 = gp.partition_jobs_by_shard(jobs, 2, 2)
+    assert len(s1) + len(s2) == len(jobs)
+    assert {j.name for j in s1}.isdisjoint({j.name for j in s2})
+    # Every job whose required file is produced by another job in `jobs` must be in the same shard as its producer
+    all_producers = {o: j.name for j in jobs for o in j.outputs}
+    for shard in (s1, s2):
+        shard_names = {j.name for j in shard}
+        for j in shard:
+            for req in j.requires:
+                if req in all_producers:
+                    assert all_producers[req] in shard_names, f"{j.name} separated from producer {all_producers[req]}"
+
+
+def test_torch_relex_inplace_matches_state_dict_and_runner_helpers():
+    if not HAS_TORCH:
+        return
+    import torch
+    import torch.nn as nn
+    from src.compiler.rank_adapter import attach_rank_adapters, unwrap_rank_adapters_no_merge
+    from src.online.relex import extrapolate_relex_lora_inplace, extrapolate_relex_lora_into_base_sd
+
+    torch.manual_seed(0)
+
+    class _Toy(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.q_proj = nn.Linear(16, 16, bias=False)
+            self.v_proj = nn.Linear(16, 16, bias=False)
+
+    m = _Toy().to(torch.bfloat16)
+    base_sd = {k: v.detach().cpu().clone() for k, v in m.state_dict().items()}
+    ads = attach_rank_adapters(m, rank=4, target_suffixes=("q_proj", "v_proj"))
+    snaps = []
+    for step in range(1, 6):
+        snap = {}
+        for name, ad in ads.items():
+            with torch.no_grad():
+                ad.lora_A.normal_(0.0, 0.05)
+                ad.lora_B.normal_(0.0, 0.05)
+            snap[name] = {"lora_A": ad.lora_A.detach().cpu().to(torch.bfloat16).clone(),
+                          "lora_B": ad.lora_B.detach().cpu().to(torch.bfloat16).clone(),
+                          "scale": ad.scale}
+        snaps.append((step, snap))
+
+    ref_sd, ref_stats = extrapolate_relex_lora_into_base_sd(base_sd, snaps, target_step=20, out_dtype=torch.bfloat16)
+    unwrap_rank_adapters_no_merge(m)
+    inp_stats = extrapolate_relex_lora_inplace(m, snaps, target_step=20)
+    assert ref_stats["extrapolated_tensors"] == inp_stats["extrapolated_tensors"] == 2
+    for k, ref_v in ref_sd.items():
+        assert torch.equal(m.state_dict()[k].cpu(), ref_v), f"Mismatch on {k}"
+
+    if HAS_NUMPY:
+        from src.eval_harness.runner import _ljf_suite_sort_key, _snap_vllm_lora_rank, recommend_max_model_len
+        assert _snap_vllm_lora_rank(65) == 128
+        assert _snap_vllm_lora_rank(64) == 64
+        assert recommend_max_model_len(["humaneval_plus", "livecodebench"]) >= 3072
+        assert _ljf_suite_sort_key("aime_24_26", 4096) < _ljf_suite_sort_key("gsm8k", 4096)
+
+
 if __name__ == "__main__":
     test_extract_python_code_unclosed_fences_and_base_closing_fence()
     test_math_verifier_large_integers_and_unbracketed_lists()
@@ -240,4 +386,7 @@ if __name__ == "__main__":
     test_locked_reviewer_hardening_jobs_in_gpu_pipeline()
     test_code_calibration_loader_filters_mbpp_task_ids()
     test_oov_tokens_masked_not_replaced_with_eos()
+    test_verifier_audit_fixes_helpers_bigint_halfbrace_and_syntax()
+    test_gpu_profile_and_default_recipe_and_pipeline_hardening()
+    test_torch_relex_inplace_matches_state_dict_and_runner_helpers()
     print("ALL AUDIT REGRESSION TESTS PASSED")

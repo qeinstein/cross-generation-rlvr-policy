@@ -773,35 +773,42 @@ def cache_cross_tokenizer_teacher_on_forks(
     # Collect per-sequence BPM work items so we run KV-cached BPM once per sequence cleanly
     bpm_by_seq: dict[int, list[tuple[int, int, list[int], list[list[int]]]]] = {}
 
+    import time as _time
+
+    t_hb = _time.perf_counter()
     for st in range(0, len(valid_seq_idxs), batch_size):
         idxs = valid_seq_idxs[st : st + batch_size]
         max_l = max(int(seqs[i]["teacher_ids"].numel()) for i in idxs)
-        inp = torch.full((len(idxs), max_l), tea_pad, dtype=torch.long, device=device)
-        msk = torch.zeros((len(idxs), max_l), dtype=torch.long, device=device)
+        inp_cpu = torch.full((len(idxs), max_l), tea_pad, dtype=torch.long)
+        msk_cpu = torch.zeros((len(idxs), max_l), dtype=torch.long)
 
-        fork_b, fork_u, fork_seq_i, fork_t = [], [], [], []
+        b_parts, u_parts, top_parts = [], [], []
+        seq_slices: list[tuple[int, torch.Tensor, int, int]] = []
+        row_off = 0
         for bi, i in enumerate(idxs):
             t_ids = seqs[i]["teacher_ids"]
             L = int(t_ids.numel())
-            inp[bi, :L] = t_ids.to(device, non_blocking=True)
-            msk[bi, :L] = 1
-            t_pos = seqs[i]["teacher_pos"]
-            for t_val in seq_active_ts[i].tolist():
-                fork_b.append(bi)
-                fork_u.append(int(t_pos[t_val].item()))
-                fork_seq_i.append(i)
-                fork_t.append(t_val)
+            inp_cpu[bi, :L] = t_ids
+            msk_cpu[bi, :L] = 1
+            act_t = seq_active_ts[i]
+            n_act = int(act_t.numel())
+            if n_act == 0:
+                continue
+            b_parts.append(torch.full((n_act,), bi, dtype=torch.long))
+            u_parts.append(seqs[i]["teacher_pos"][act_t].long())
+            top_parts.append(seqs[i]["top_idx"][act_t].long())
+            seq_slices.append((i, act_t, row_off, row_off + n_act))
+            row_off += n_act
 
-        if not fork_b:
+        if not b_parts:
             continue
 
-        b_idx = torch.tensor(fork_b, dtype=torch.long, device=device)
-        u_idx = torch.tensor(fork_u, dtype=torch.long, device=device)
+        inp = inp_cpu.to(device, non_blocking=True)
+        msk = msk_cpu.to(device, non_blocking=True)
+        b_idx = torch.cat(b_parts, dim=0).to(device, non_blocking=True)
+        u_idx = torch.cat(u_parts, dim=0).to(device, non_blocking=True)
+        fork_top_idx = torch.cat(top_parts, dim=0).to(device, non_blocking=True)
 
-        # Vectorized Variant A lookup & gather (zero .item() syncs!)
-        fork_top_idx = torch.stack([seqs[i]["top_idx"][t_val] for i, t_val in zip(fork_seq_i, fork_t)], dim=0).long().to(
-            device, non_blocking=True
-        )
         in_lut = (fork_top_idx >= 0) & (fork_top_idx < n_lut)
         tea_cand_ids = torch.where(
             in_lut,
@@ -809,31 +816,43 @@ def cache_cross_tokenizer_teacher_on_forks(
             torch.full_like(fork_top_idx, -1),
         )
 
-        # For Variant A (not use_bpm), Proposition-2 conditioned log_softmax over S_t is invariant to full-vocab log_z,
-        # so unique-vocab lm_head slicing cuts teacher lm_head FLOPs by ~98% with bit-for-bit identical targets!
+        # For Variant A (not use_bpm), Proposition-2 conditioned log_softmax over S_t is invariant to full-vocab log_z.
+        # Use unique-vocab slicing when unique IDs < 25% of v_tea; fall back to direct lm_head at fork_frac=1.0
+        # where uniq_t is large (avoiding multi-GB index_select HBM copies per batch!).
         if (not use_bpm) and backbone is not None and lm_head is not None and isinstance(lm_head, torch.nn.Linear):
-            h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+            try:
+                h = backbone(input_ids=inp, attention_mask=msk, use_cache=False).last_hidden_state
+            except TypeError:
+                h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
             h_forks = h[b_idx, u_idx]
             v_tea = int(lm_head.weight.shape[0])
             atomic_mask = (tea_cand_ids >= 0) & (tea_cand_ids < v_tea)
             safe_cand_ids = tea_cand_ids.clamp_min(0).clamp_max(v_tea - 1)
             n_forks = int(h_forks.shape[0])
+            eff_chunk = max(int(softmax_chunk), 2048) if v_tea <= 160000 else int(softmax_chunk)
             gathered_chunks = []
-            for cs in range(0, n_forks, softmax_chunk):
-                ce = min(n_forks, cs + softmax_chunk)
+            for cs in range(0, n_forks, eff_chunk):
+                ce = min(n_forks, cs + eff_chunk)
                 sc = safe_cand_ids[cs:ce]
                 am = atomic_mask[cs:ce]
                 uniq_t, inv_t = torch.unique(sc, return_inverse=True)
-                w_sub = lm_head.weight.index_select(0, uniq_t)
-                b_sub = lm_head.bias.index_select(0, uniq_t) if lm_head.bias is not None else None
-                lg_sub = F.linear(h_forks[cs:ce], w_sub, b_sub).float().gather(-1, inv_t)
+                if int(uniq_t.numel()) <= int(0.25 * v_tea):
+                    w_sub = lm_head.weight.index_select(0, uniq_t)
+                    b_sub = lm_head.bias.index_select(0, uniq_t) if lm_head.bias is not None else None
+                    lg_sub = F.linear(h_forks[cs:ce], w_sub, b_sub).float().gather(-1, inv_t)
+                else:
+                    lg_sub = F.linear(h_forks[cs:ce], lm_head.weight, lm_head.bias).float().gather(-1, sc)
                 lg_masked = torch.where(am, lg_sub, torch.full_like(lg_sub, -1e9))
                 lp_s = F.log_softmax(lg_masked, dim=-1)
-                gathered_chunks.append(lp_s.cpu())
+                gathered_chunks.append(lp_s)
+            lp_gathered = torch.cat(gathered_chunks, dim=0).cpu()
         else:
             # Variant B (BPM) needs full-vocab log_z to combine atomic and multi-token continuation log-probs
             if backbone is not None and lm_head is not None:
-                h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
+                try:
+                    h = backbone(input_ids=inp, attention_mask=msk, use_cache=False).last_hidden_state
+                except TypeError:
+                    h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
                 lg_forks = lm_head(h[b_idx, u_idx])
             else:
                 lg_forks = mdl(input_ids=inp, attention_mask=msk).logits[b_idx, u_idx]
@@ -845,37 +864,44 @@ def cache_cross_tokenizer_teacher_on_forks(
                 ce = min(n_forks, cs + softmax_chunk)
                 chunk = lg_forks[cs:ce].float()
                 log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
-                gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z).cpu())
+                gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z))
+            lp_gathered = torch.cat(gathered_chunks, dim=0).cpu()
 
-        lp_gathered = torch.cat(gathered_chunks, dim=0)
         atomic_mask_cpu = atomic_mask.cpu()
+        lp_filled = torch.where(atomic_mask_cpu, lp_gathered, torch.full_like(lp_gathered, -1e9))
 
-        for row_i, (seq_i, t_val, u_val) in enumerate(zip(fork_seq_i, fork_t, fork_u)):
-            m_row = atomic_mask_cpu[row_i]
-            seqs[seq_i][key][t_val] = torch.where(m_row, lp_gathered[row_i], torch.full_like(lp_gathered[row_i], -1e9))
-            seqs[seq_i][mask_key][t_val] = m_row
-            seqs[seq_i][scored_key][t_val] = True
+        for seq_i, act_t, r0, r1 in seq_slices:
+            seqs[seq_i][key][act_t] = lp_filled[r0:r1]
+            seqs[seq_i][mask_key][act_t] = atomic_mask_cpu[r0:r1]
+            seqs[seq_i][scored_key][act_t] = True
 
             if use_bpm:
-                row_p = F.softmax(seqs[seq_i]["lp_m2"][t_val].float(), dim=-1)
-                row_ids = seqs[seq_i]["top_idx"][t_val].tolist()
-                bpm_indices, bpm_cands = [], []
-                for k_i, vid in enumerate(row_ids):
-                    if bool(m_row[k_i].item()) or float(row_p[k_i].item()) < bpm_min_prob:
-                        continue
-                    cids = _encode_bpm_candidate_exact(
-                        student_tokenizer,
-                        teacher_tokenizer,
-                        vid,
-                        stu_p,
-                        stu_tids_cache,
-                        tea_special_ids=tea_special_ids,
-                    )
-                    if cids:
-                        bpm_indices.append(k_i)
-                        bpm_cands.append(cids)
-                if bpm_cands:
-                    bpm_by_seq.setdefault(seq_i, []).append((t_val, u_val, bpm_indices, bpm_cands))
+                t_pos = seqs[seq_i]["teacher_pos"]
+                for loc_i, t_val in enumerate(act_t.tolist()):
+                    m_row = atomic_mask_cpu[r0 + loc_i]
+                    u_val = int(t_pos[t_val].item())
+                    row_p = F.softmax(seqs[seq_i]["lp_m2"][t_val].float(), dim=-1)
+                    row_ids = seqs[seq_i]["top_idx"][t_val].tolist()
+                    bpm_indices, bpm_cands = [], []
+                    for k_i, vid in enumerate(row_ids):
+                        if bool(m_row[k_i].item()) or float(row_p[k_i].item()) < bpm_min_prob:
+                            continue
+                        cids = _encode_bpm_candidate_exact(
+                            student_tokenizer,
+                            teacher_tokenizer,
+                            vid,
+                            stu_p,
+                            stu_tids_cache,
+                            tea_special_ids=tea_special_ids,
+                        )
+                        if cids:
+                            bpm_indices.append(k_i)
+                            bpm_cands.append(cids)
+                    if bpm_cands:
+                        bpm_by_seq.setdefault(seq_i, []).append((t_val, u_val, bpm_indices, bpm_cands))
+        if _time.perf_counter() - t_hb >= 30.0:
+            print(f"[ct-cache {key}] {min(st + batch_size, len(valid_seq_idxs))}/{len(valid_seq_idxs)} seqs", flush=True)
+            t_hb = _time.perf_counter()
 
     # Optional Variant B: KV-cached per-sequence BPM (~100x faster than uncached full prefills)
     if use_bpm and bpm_by_seq:

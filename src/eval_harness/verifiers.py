@@ -56,6 +56,9 @@ def normalize_math_answer(ans: str | None) -> str:
     s = re.sub(r"\\mathbf\{([^}]*)\}", r"\1", s)
     s = re.sub(r"\\operatorname\{([^}]*)\}", r"\1", s)
     s = s.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac")
+    s = re.sub(r"\\frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])", r"\\frac{\1}{\2}", s)
+    s = re.sub(r"\\frac\s*([0-9a-zA-Z])\s*\{([^{}]+)\}", r"\\frac{\1}{\2}", s)
+    s = re.sub(r"\\frac\s*\{([^{}]+)\}\s*([0-9a-zA-Z])", r"\\frac{\1}{\2}", s)
     s = s.replace("\\cdot", "*").replace("\\times", "*")
     s = s.replace("\\%", "%").replace("\\,", "").replace("\\!", "").replace("\\;", "")
     s = s.replace(" ", "")
@@ -112,8 +115,10 @@ def _latex_to_sympy_expr(expr: str):
     import sympy as sp
 
     s = expr
-    # Expand shorthand brace-free LaTeX like \frac12 -> \frac{1}{2} and \sqrt2 -> \sqrt{2}
+    # Expand shorthand brace-free / half-braced LaTeX like \frac12, \frac1{2}, \frac{1}2, \sqrt2
     s = re.sub(r"\\frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])", r"\\frac{\1}{\2}", s)
+    s = re.sub(r"\\frac\s*([0-9a-zA-Z])\s*\{([^{}]+)\}", r"\\frac{\1}{\2}", s)
+    s = re.sub(r"\\frac\s*\{([^{}]+)\}\s*([0-9a-zA-Z])", r"\\frac{\1}{\2}", s)
     s = re.sub(r"\\sqrt\s*([0-9a-zA-Z])", r"\\sqrt{\1}", s)
     # Alternate \sqrt and \frac iteratively from innermost out (handles \frac{\sqrt{2}}{2} AND \sqrt{\frac{1}{2}})
     sqrt_n_pat = re.compile(r"\\sqrt\[([^{}\[\]]+)\]\{([^{}]+)\}")
@@ -269,6 +274,10 @@ def _math_answers_match_scalar(pred_norm: str, gold_norm: str, use_sympy: bool) 
                 for pe, ge in zip(p_elems, g_elems)
             )
 
+    # Exact arbitrary-precision integer equality (avoids float64 precision loss above 2^53)
+    if re.fullmatch(r"-?\d+", pred_norm) and re.fullmatch(r"-?\d+", gold_norm):
+        return int(pred_norm) == int(gold_norm)
+
     pf, gf = _to_float(pred_norm), _to_float(gold_norm)
     if pf is not None and gf is not None:
         return _numbers_equal(pf, gf)
@@ -310,14 +319,40 @@ def extract_python_code(raw: str, prompt_prefix: str = "", entry_point: str | No
                 m_open_bare = re.match(r"\s*```[^\n]*\n(.*)", text, flags=re.DOTALL)
                 text = m_open_bare.group(1) if m_open_bare else text.lstrip()[3:]
             else:
-                # Model started inside ```python\n prompt prefix and closed with ```
-                text = text.split("```")[0]
+                before, _, after = text.partition("```")
+                # If pre-fence looks like natural-language prose and post-fence starts with code after newline,
+                # treat as an unclosed bare opening fence; otherwise treat as base-mode closing fence.
+                m_after_nl = re.match(r"[ \t]*\n(.*)", after, flags=re.DOTALL)
+                if (
+                    m_after_nl
+                    and not re.search(r"\b(def|class|return|import|from|for|while|if)\b", before)
+                    and re.search(r"\b(def|class|import|from|return)\b", m_after_nl.group(1))
+                ):
+                    text = m_after_nl.group(1)
+                else:
+                    text = before
     if entry_point and prompt_prefix:
         if re.search(rf"\bdef\s+{re.escape(entry_point)}\s*\(", text):
-            imports = "\n".join(
+            # Preserve any imports AND helper functions defined before def entry_point(...) (e.g. HumanEval/32,38,50)
+            m_ep = re.search(rf"^def\s+{re.escape(entry_point)}\s*\(", prompt_prefix, flags=re.M)
+            header = prompt_prefix[: m_ep.start()].rstrip() if m_ep else "\n".join(
                 line for line in prompt_prefix.splitlines() if line.startswith(("import ", "from "))
             )
-            return (imports + "\n\n" + text) if imports else text
+            if header:
+                # Only prepend helper/import lines not already defined in text
+                missing_defs = [
+                    d for d in re.findall(r"^def\s+([a-zA-Z_]\w*)\s*\(", header, flags=re.M)
+                    if not re.search(rf"\bdef\s+{re.escape(d)}\s*\(", text)
+                ]
+                has_imports = any(line.startswith(("import ", "from ")) for line in header.splitlines())
+                if missing_defs:
+                    return header + "\n\n" + text
+                if has_imports:
+                    imports = "\n".join(
+                        line for line in header.splitlines() if line.startswith(("import ", "from "))
+                    )
+                    return (imports + "\n\n" + text) if imports else text
+            return text
         return prompt_prefix + text
     return text
 
@@ -392,8 +427,10 @@ class SandboxSlots:
 
     def __init__(self, n: int, directory: str | None = None):
         import tempfile as _tf
+        import threading as _th
 
         self.n = max(1, int(n))
+        self._sem = _th.Semaphore(self.n)
         base = directory or os.environ.get("RLVR_SANDBOX_SLOT_DIR") or (
             "/dev/shm/rlvr_sandbox_slots" if os.path.isdir("/dev/shm") else os.path.join(_tf.gettempdir(), "rlvr_sandbox_slots")
         )
@@ -405,20 +442,31 @@ class SandboxSlots:
         import random
         import time as _time
 
+        # In-process semaphore prevents 64+ worker threads from spin-polling flock() simultaneously
+        self._sem.acquire()
         order = list(range(self.n))
-        while True:
-            random.shuffle(order)
-            for i in order:
-                fd = os.open(self.paths[i], os.O_CREAT | os.O_RDWR, 0o666)
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    return fd
-                except OSError:
-                    os.close(fd)
-            _time.sleep(0.01)
+        sleep_s = 0.01
+        try:
+            while True:
+                random.shuffle(order)
+                for i in order:
+                    fd = os.open(self.paths[i], os.O_CREAT | os.O_RDWR, 0o666)
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        return fd
+                    except OSError:
+                        os.close(fd)
+                _time.sleep(sleep_s)
+                sleep_s = min(0.05, sleep_s * 1.5)
+        except BaseException:
+            self._sem.release()
+            raise
 
     def release(self, fd: int) -> None:
-        os.close(fd)  # closing the descriptor drops its flock
+        try:
+            os.close(fd)  # closing the descriptor drops its flock
+        finally:
+            self._sem.release()
 
 
 def _default_slot_count() -> int:
@@ -429,28 +477,30 @@ def _default_slot_count() -> int:
 _SANDBOX_SLOTS = SandboxSlots(_default_slot_count())
 
 
-def run_code_test_isolated(
-    script: str,
+_SHM_TMP_DIR = "/dev/shm" if (os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK)) else None
+_CODE_VERDICT_CACHE: dict[tuple, bool] = {}
+_CODE_VERDICT_CACHE_MAX = 100_000
+
+
+def _syntax_valid(code: str) -> bool:
+    try:
+        compile(code, "<sol>", "exec")
+        return True
+    except (SyntaxError, ValueError, TypeError):
+        return False
+
+
+def _run_py_file_isolated(
+    tmp_path: str,
     *,
     timeout_sec: float = 3.0,
     mem_limit_mb: int = 1024,
     stdin_data: str | None = None,
 ) -> tuple[bool, str]:
-    """Execute a Python test script in a hardened isolated subprocess.
-
-    Returns (passed, stdout). Kills the entire process group on timeout so runaway
-    child processes cannot leak.
-    """
     cpu_sec = max(1, int(math.ceil(timeout_sec)) + 1)
     mem_bytes = int(mem_limit_mb) * 1024 * 1024 if mem_limit_mb > 0 else 0
-    tmp_path = None
     proc = None
-    slot = _SANDBOX_SLOTS.acquire()
     try:
-        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
-            f.write(script)
-            tmp_path = f.name
-
         proc = subprocess.Popen(
             [sys.executable, "-I", "-c", _SANDBOX_BOOT, str(cpu_sec), str(mem_bytes), tmp_path],
             stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
@@ -480,6 +530,33 @@ def run_code_test_isolated(
             except ProcessLookupError:
                 pass
         return False, ""
+
+
+def run_code_test_isolated(
+    script: str,
+    *,
+    timeout_sec: float = 3.0,
+    mem_limit_mb: int = 1024,
+    stdin_data: str | None = None,
+) -> tuple[bool, str]:
+    """Execute a Python test script in a hardened isolated subprocess.
+
+    Returns (passed, stdout). Kills the entire process group on timeout so runaway
+    child processes cannot leak.
+    """
+    if not _syntax_valid(script):
+        return False, ""
+    tmp_path = None
+    slot = _SANDBOX_SLOTS.acquire()
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".py", dir=_SHM_TMP_DIR, delete=False, encoding="utf-8"
+        ) as f:
+            f.write(script)
+            tmp_path = f.name
+        return _run_py_file_isolated(
+            tmp_path, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb, stdin_data=stdin_data
+        )
     finally:
         _SANDBOX_SLOTS.release(slot)
         if tmp_path and os.path.exists(tmp_path):
@@ -499,8 +576,10 @@ def verify_code_scripts_parallel(
 ) -> list[bool]:
     """Execute a batch of unit-test Python scripts concurrently in isolated subprocesses.
 
-    Byte-identical scripts (frequent at k=64 sampling) are executed once and the verdict is shared.
+    Byte-identical scripts (within a variant AND across variants in the same process) are executed once.
     """
+    import hashlib
+
     if not scripts:
         return []
     uniq: dict[str, int] = {}
@@ -509,7 +588,15 @@ def verify_code_scripts_parallel(
     workers = max_workers or min(32, max(4, effective_cpu_count()))
 
     def _run_one(s: str) -> bool:
+        if not _syntax_valid(s):
+            return False
+        ck = ("exec", hashlib.sha256(s.encode("utf-8", errors="ignore")).digest(), float(timeout_sec), int(mem_limit_mb))
+        hit = _CODE_VERDICT_CACHE.get(ck)
+        if hit is not None:
+            return hit
         ok, _ = run_code_test_isolated(s, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
+        if len(_CODE_VERDICT_CACHE) < _CODE_VERDICT_CACHE_MAX:
+            _CODE_VERDICT_CACHE[ck] = ok
         return ok
 
     verdicts = run_parallel_with_progress(_run_one, uniq_list, workers=workers, label=progress_label)
@@ -547,19 +634,57 @@ def verify_stdio_problem(
     timeout_sec: float = 3.0,
     mem_limit_mb: int = 1024,
 ) -> bool:
-    """Verify a competitive-programming solution (e.g. LiveCodeBench stdio) on all test cases."""
+    """Verify a competitive-programming solution (e.g. LiveCodeBench stdio) on all test cases.
+
+    Pre-checks syntax in-process, writes the script ONCE to /dev/shm, holds one SandboxSlots slot across
+    the test loop, and caches verdicts across identical (code, test_cases) pairs in the same process.
+    """
+    import hashlib
+
     if not code.strip() or not test_cases:
         return False
-    for tc in test_cases:
-        inp = str(tc.get("input", ""))
-        expected = str(tc.get("output", "")).strip()
-        ok, stdout = run_code_test_isolated(
-            code, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb, stdin_data=inp
-        )
-        if not ok:
-            return False
-        got_lines = [line.rstrip() for line in stdout.strip().splitlines()]
-        exp_lines = [line.rstrip() for line in expected.splitlines()]
-        if got_lines != exp_lines:
-            return False
-    return True
+    if not _syntax_valid(code):
+        return False
+
+    h_code = hashlib.sha256(code.encode("utf-8", errors="ignore")).digest()
+    h_tcs = hashlib.sha256(
+        "\0".join(f"{tc.get('input', '')}\1{tc.get('output', '')}" for tc in test_cases).encode("utf-8", errors="ignore")
+    ).digest()
+    ck = ("stdio", h_code, h_tcs, float(timeout_sec), int(mem_limit_mb))
+    hit = _CODE_VERDICT_CACHE.get(ck)
+    if hit is not None:
+        return hit
+
+    tmp_path = None
+    slot = _SANDBOX_SLOTS.acquire()
+    passed = True
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".py", dir=_SHM_TMP_DIR, delete=False, encoding="utf-8"
+        ) as f:
+            f.write(code)
+            tmp_path = f.name
+        for tc in test_cases:
+            inp = str(tc.get("input", ""))
+            expected = str(tc.get("output", "")).strip()
+            ok, stdout = _run_py_file_isolated(
+                tmp_path, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb, stdin_data=inp
+            )
+            if not ok:
+                passed = False
+                break
+            got_lines = [line.rstrip() for line in stdout.strip().splitlines()]
+            exp_lines = [line.rstrip() for line in expected.splitlines()]
+            if got_lines != exp_lines:
+                passed = False
+                break
+    finally:
+        _SANDBOX_SLOTS.release(slot)
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+    if len(_CODE_VERDICT_CACHE) < _CODE_VERDICT_CACHE_MAX:
+        _CODE_VERDICT_CACHE[ck] = passed
+    return passed
