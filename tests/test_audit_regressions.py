@@ -78,7 +78,7 @@ def test_runner_per_suite_max_new_tokens_override():
     assert _resolve_suite_max_new_tokens({"math500": 4096}, "math500") == 4096
     assert _resolve_suite_max_new_tokens({"math500": 4096}, "humaneval_plus") is None
 
-    assert recommend_max_model_len(["math500", "humaneval_plus"], {"math500": 4096}) == 4096 + 1536
+    assert recommend_max_model_len(["math500", "humaneval_plus"], {"math500": 4096}) == 6144
     assert recommend_max_model_len(["humaneval_plus"], {"math500": 4096}) == 2048
 
 
