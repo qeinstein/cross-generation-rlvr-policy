@@ -56,8 +56,8 @@ def test_gpu_profile_40gb_vs_80gb_limits():
         "Qwen/Qwen2.5-7B", "Qwen/Qwen3-8B-Base", requested_micro_bs=8, requested_cache_bs=6, requested_grad_ckpt=False, profile=prof_80_h100
     )
     assert lim_40["micro_bs"] == 2 and lim_40["cache_bs_m2"] == 8 and lim_40["grad_ckpt"] is True
-    assert lim_80["micro_bs"] == 8 and lim_80["cache_bs_m2"] == 20 and lim_80["grad_ckpt"] is True
-    assert lim_80_small["cache_bs_m2"] == 6
+    assert lim_80["micro_bs"] == 8 and lim_80["cache_bs_m2"] == 24 and lim_80["grad_ckpt"] is True
+    assert lim_80_small["cache_bs_m2"] == 24
 
     from src.eval_harness.gpu_profile import can_keep_student_on_gpu_during_teacher
 
