@@ -754,6 +754,28 @@ def recommend_max_model_len(
     return 2048
 
 
+def _cap_vllm_gpu_util_to_free_vram(requested: float) -> float:
+    """Cap vLLM gpu_memory_utilization to actual free VRAM when the parent process already initialized CUDA."""
+    try:
+        import torch
+
+        if torch.cuda.is_available() and torch.cuda.is_initialized():
+            torch.cuda.empty_cache()
+            free_b, total_b = torch.cuda.mem_get_info()
+            if total_b > 0:
+                max_safe = max(0.45, (free_b / total_b) - 0.06)
+                if requested > max_safe:
+                    print(
+                        f"[vLLM] Parent holds {(1.0 - free_b / total_b) * 100:.1f}% VRAM; "
+                        f"capping gpu_memory_utilization {requested:.2f} -> {max_safe:.2f}",
+                        flush=True,
+                    )
+                    return round(max_safe, 3)
+    except Exception:
+        pass
+    return requested
+
+
 def evaluate_variants_single_vllm_session(
     *,
     base_model: str,
@@ -818,7 +840,9 @@ def evaluate_variants_single_vllm_session(
     rec_seqs, rec_batched = recommend_vllm_limits(base_model, eff_max_len, enable_lora=(has_adapters and not use_merged))
     eff_max_seqs = max_num_seqs if max_num_seqs is not None else rec_seqs
     eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else rec_batched
-    eff_gpu_util = max(float(gpu_memory_utilization), 0.95) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
+    eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(
+        max(float(gpu_memory_utilization), 0.95) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
+    )
 
     tmp_root: Path | None = None
     exported_peft: dict[str, Path] = {}
@@ -1208,7 +1232,9 @@ def run_evaluation_job(
 
     eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override, model_id=model)
     eff_max_seqs, eff_max_batched = recommend_vllm_limits(model, eff_max_len, enable_lora=False)
-    eff_gpu_util = max(float(gpu_memory_utilization), 0.95) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
+    eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(
+        max(float(gpu_memory_utilization), 0.95) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
+    )
     assert_no_think = prompt_mode == "instruct"
     ctx = MergedModelContext(model, adapters)
     with ctx as resolved_path:
