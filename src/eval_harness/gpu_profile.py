@@ -231,7 +231,7 @@ def recommend_compile_limits(
             "cache_bs_m2": max(requested_cache_bs, 20) if is_14b_m2 else max(requested_cache_bs, 24),
             "cache_bs_m1": max(requested_cache_bs, 20) if is_14b_m1 else max(requested_cache_bs, 24),
             "softmax_chunk": 2048 if (is_14b_m2 or is_14b_m1 or is_hyb_m2) else 4096,
-            "grad_ckpt": bool(is_14b_m2 or is_hyb_m2),
+            "grad_ckpt": bool(is_14b_m2 or is_hyb_m2 or (is_mid_m2 and requested_grad_ckpt)),
             "micro_bs": min(max(requested_micro_bs, 8), 8 if is_14b_m2 else (12 if is_mid_m2 else 16)),
         }
 
