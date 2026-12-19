@@ -693,11 +693,15 @@ def cache_cross_tokenizer_teacher_on_forks(
             mask_parts.append(sub_mask)
         fork_mask = torch.cat(mask_parts, dim=0) if mask_parts else torch.empty(0, dtype=torch.bool)
     else:
+        if not seqs:
+            return
         all_ent = torch.cat([s[fork_ent_key].float() for s in seqs], dim=0)
         fork_mask, _ = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
     mask_key = f"shared_mask_{key}"
     scored_key = f"_scored_{key}"
+    mode_key = f"_mode_{key}"
+    cur_mode = "bpm" if use_bpm else "shared_support"
     seq_fork_masks: list[torch.Tensor] = []
     offset = 0
     for s in seqs:
@@ -721,7 +725,15 @@ def cache_cross_tokenizer_teacher_on_forks(
             s[key] = torch.full((g_len, K), -1e9, dtype=torch.float32)
             s[mask_key] = torch.zeros((g_len, K), dtype=torch.bool)
             s[scored_key] = torch.zeros((g_len,), dtype=torch.bool)
+            s[mode_key] = cur_mode
         else:
+            prev_mode = s.get(mode_key)
+            if prev_mode is not None and prev_mode != cur_mode:
+                raise ValueError(
+                    f"Cannot reuse cached {key} with only_missing=True: mode mismatch "
+                    f"(cached={prev_mode!r}, requested={cur_mode!r})"
+                )
+            s[mode_key] = cur_mode
             if mask_key not in s:
                 s[mask_key] = s.get("shared_mask", torch.zeros((g_len, K), dtype=torch.bool)).clone()
             if scored_key not in s:
@@ -761,6 +773,8 @@ def cache_cross_tokenizer_teacher_on_forks(
     raw_pad = getattr(teacher_tokenizer, "pad_token_id", None)
     if raw_pad is None:
         raw_pad = getattr(teacher_tokenizer, "eos_token_id", None)
+    if isinstance(raw_pad, (list, tuple)):
+        raw_pad = raw_pad[0] if raw_pad else 0
     tea_pad = int(raw_pad) if raw_pad is not None else 0
     tea_special_ids = set(getattr(teacher_tokenizer, "all_special_ids", []) or [])
     backbone, lm_head = resolve_text_backbone_and_lm_head(mdl)
@@ -847,25 +861,36 @@ def cache_cross_tokenizer_teacher_on_forks(
                 gathered_chunks.append(lp_s)
             lp_gathered = torch.cat(gathered_chunks, dim=0).cpu()
         else:
-            # Variant B (BPM) needs full-vocab log_z to combine atomic and multi-token continuation log-probs
+            # Variant B (BPM) needs full-vocab log_z; chunk lm_head inside softmax_chunk to prevent OOM!
             if backbone is not None and lm_head is not None:
                 try:
                     h = backbone(input_ids=inp, attention_mask=msk, use_cache=False).last_hidden_state
                 except TypeError:
                     h = backbone(input_ids=inp, attention_mask=msk).last_hidden_state
-                lg_forks = lm_head(h[b_idx, u_idx])
+                h_forks = h[b_idx, u_idx]
+                v_tea = int(lm_head.weight.shape[0]) if isinstance(lm_head, torch.nn.Linear) else int(lm_head(h_forks[:1]).shape[-1])
+                atomic_mask = (tea_cand_ids >= 0) & (tea_cand_ids < v_tea)
+                safe_cand_ids = tea_cand_ids.clamp_min(0).clamp_max(v_tea - 1)
+                n_forks = int(h_forks.shape[0])
+                gathered_chunks = []
+                for cs in range(0, n_forks, softmax_chunk):
+                    ce = min(n_forks, cs + softmax_chunk)
+                    chunk = lm_head(h_forks[cs:ce]).float()
+                    log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
+                    gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z))
+                lp_gathered = torch.cat(gathered_chunks, dim=0).cpu()
             else:
                 lg_forks = mdl(input_ids=inp, attention_mask=msk).logits[b_idx, u_idx]
-            atomic_mask = (tea_cand_ids >= 0) & (tea_cand_ids < int(lg_forks.shape[-1]))
-            safe_cand_ids = tea_cand_ids.clamp_min(0).clamp_max(int(lg_forks.shape[-1]) - 1)
-            n_forks = int(lg_forks.shape[0])
-            gathered_chunks = []
-            for cs in range(0, n_forks, softmax_chunk):
-                ce = min(n_forks, cs + softmax_chunk)
-                chunk = lg_forks[cs:ce].float()
-                log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
-                gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z))
-            lp_gathered = torch.cat(gathered_chunks, dim=0).cpu()
+                atomic_mask = (tea_cand_ids >= 0) & (tea_cand_ids < int(lg_forks.shape[-1]))
+                safe_cand_ids = tea_cand_ids.clamp_min(0).clamp_max(int(lg_forks.shape[-1]) - 1)
+                n_forks = int(lg_forks.shape[0])
+                gathered_chunks = []
+                for cs in range(0, n_forks, softmax_chunk):
+                    ce = min(n_forks, cs + softmax_chunk)
+                    chunk = lg_forks[cs:ce].float()
+                    log_z = torch.logsumexp(chunk, dim=-1, keepdim=True)
+                    gathered_chunks.append((chunk.gather(-1, safe_cand_ids[cs:ce]) - log_z))
+                lp_gathered = torch.cat(gathered_chunks, dim=0).cpu()
 
         atomic_mask_cpu = atomic_mask.cpu()
         lp_filled = torch.where(atomic_mask_cpu, lp_gathered, torch.full_like(lp_gathered, -1e9))
@@ -955,6 +980,16 @@ def compute_cross_tokenizer_shift_diagnostics(
     min_shared_mass: float = 0.25,
 ) -> dict[str, float]:
     """Compute Proposition-2 conditioned Step-0 fork shift diagnostics (compatible with tau_delta=0.25)."""
+    if not seqs:
+        return {
+            "n_seqs": 0,
+            "total_tokens": 0,
+            "usable_fork_tokens": 0,
+            "fork_tau_80": 0.0,
+            "median_abs_delta_rl_forks": 0.0,
+            "mean_abs_delta_rl_forks": 0.0,
+            "raw_absorbed_frac_forks": 0.0,
+        }
     all_ent = torch.cat([s["ent_m2"].float() for s in seqs], dim=0)
     fork_mask, tau = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
@@ -1024,6 +1059,14 @@ def build_cross_tokenizer_targets(
     min_shared_mass: float = 0.25,
 ) -> tuple[list[torch.Tensor], dict[str, Any]]:
     """Vectorized Round-1 target builder for Cross-Tokenizer Offline Fork Compilation."""
+    if not seqs:
+        return [], {
+            "total_tokens": 0,
+            "fork_tau": 0.0,
+            "n_forks_total": 0,
+            "n_forks_shifted": 0,
+            "fork_coverage_rate": 0.0,
+        }
     all_ent = torch.cat([s["ent_m2"].float() for s in seqs], dim=0)
     fork_mask, tau = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 
@@ -1083,6 +1126,14 @@ def build_cross_tokenizer_round2_proximal_targets(
     fixed-point Proposition 2 update anchored at M2_base (never double-counting Round 1!).
     Routine tokens and rare unaligned/low-mass forks stay anchored to pi_1 (Moving Anchor).
     """
+    if not seqs:
+        return [], {
+            "total_tokens": 0,
+            "fork_tau": 0.0,
+            "n_forks_total": 0,
+            "n_forks_shifted": 0,
+            "fork_coverage_rate": 0.0,
+        }
     all_ent = torch.cat([s["ent_pi1"].float() for s in seqs], dim=0)
     fork_mask, tau = build_token_mask(all_ent, mask_mode="fork", fork_frac=fork_frac)
 

@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -181,9 +182,11 @@ def compile_job(
     if alltok_arm:
         argv += ["--alltok-raw-arm"]
     models = [(m1b, m1_rev), (m1rl, m1_rev if m1rl_adapter else None), (m2, m2_rev)]
-    outs = step5_outputs(prefix, scale, SEEDS)
-    done_default = done_eval_keys(outs, suites)
-    done_arm = done_eval_keys(outs, suites, key="alltok_raw_eval")
+    json_outs = step5_outputs(prefix, scale, SEEDS)
+    adapter_outs = [adapter_path(scale, s) for s in SEEDS] + ([alltok_adapter_path(scale, s) for s in SEEDS] if alltok_arm else [])
+    outs = json_outs + adapter_outs
+    done_default = done_eval_keys(json_outs, suites)
+    done_arm = done_eval_keys(json_outs, suites, key="alltok_raw_eval")
     return Job(
         name, step, argv, (lambda: done_default() and done_arm()) if alltok_arm else done_default, models,
         requires=([m1rl_adapter] if m1rl_adapter else []) + (requires or []), outputs=outs,
@@ -550,6 +553,27 @@ def free_gb(path: Path = REPO) -> float:
     return shutil.disk_usage(path).free / 1024**3
 
 
+def _min_storage_free_gb() -> float:
+    """Minimum free GB across REPO (models_local/results) and HF_HOME (HF cache) mounts."""
+    vals = [free_gb(REPO)]
+    hf_home = Path(os.environ.get("HF_HOME", str(Path.home() / ".cache" / "huggingface")))
+    probe = hf_home if hf_home.exists() else hf_home.parent
+    if probe.exists():
+        vals.append(free_gb(probe))
+    return min(vals)
+
+
+def _local_snapshot_dir(repo: str) -> Path:
+    return LOCAL_MODELS / repo.replace("/", "--")
+
+
+def _local_snapshot_ready(repo: str) -> bool:
+    ldir = _local_snapshot_dir(repo)
+    return (ldir / ".snapshot_complete").exists() or (
+        ldir.exists() and (ldir / "config.json").exists() and any(ldir.glob("*.safetensors"))
+    )
+
+
 def _needed_files(repo: str, revision: str | None) -> list[str]:
     """Config/tokenizer files plus exactly the weight shards the safetensors index references."""
     from huggingface_hub import HfApi, hf_hub_download
@@ -571,8 +595,11 @@ def fetch_model(repo: str, revision: str | None) -> None:
 
     allow = _needed_files(repo, revision)
     if repo in LOCAL_SNAPSHOT_REPOS:
-        snapshot_download(repo, revision=revision, allow_patterns=allow,
-                          local_dir=str(LOCAL_MODELS / repo.replace("/", "--")))
+        ldir = _local_snapshot_dir(repo)
+        sentinel = ldir / ".snapshot_complete"
+        sentinel.unlink(missing_ok=True)
+        snapshot_download(repo, revision=revision, allow_patterns=allow, local_dir=str(ldir))
+        sentinel.write_text(f"{repo}@{revision or 'main'}\n", encoding="utf-8")
     else:
         snapshot_download(repo, revision=revision, allow_patterns=allow)
 
@@ -581,7 +608,7 @@ def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float)
     """Free HF-cache and models_local/ space: drop models no future job needs, then those needed furthest away.
     Returns the set of evicted repo_ids so callers can invalidate in-memory fetch caches."""
     evicted: set[str] = set()
-    if free_gb() >= need_gb:
+    if _min_storage_free_gb() >= need_gb:
         return evicted
     next_use: dict[str, int] = {}
     for i, ms in enumerate(future_models):
@@ -594,7 +621,7 @@ def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float)
         for repo in sorted(LOCAL_SNAPSHOT_REPOS):
             if repo in protect:
                 continue
-            ldir = LOCAL_MODELS / repo.replace("/", "--")
+            ldir = _local_snapshot_dir(repo)
             if ldir.exists():
                 sz_gb = sum(f.stat().st_size for f in ldir.rglob("*") if f.is_file()) / 1e9
                 evict_items.append((
@@ -621,7 +648,7 @@ def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float)
 
     evict_items.sort(key=lambda x: x[0])  # never-needed first, then furthest
     for _, repo_id, fn, desc in evict_items:
-        if free_gb() >= need_gb:
+        if _min_storage_free_gb() >= need_gb:
             break
         print(f"[pipeline] evicting {repo_id} ({desc}, next use: {next_use.get(repo_id, 'never')})", flush=True)
         fn()
@@ -633,12 +660,14 @@ def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float)
 class Pipeline:
     def __init__(self, jobs: list[Job], stall_minutes: float, backup: bool):
         self.jobs = jobs
+        self.active: dict | None = None
         self.finisher: dict | None = None
         self.poll_sec = 15.0
         self.stall_sec = stall_minutes * 60.0
         self.backup = backup
         self.state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {"jobs": {}}
         self.fetched: set[tuple[str, str | None]] = set()
+        self.in_flight: set[str] = set()
         self.evict_lock = threading.Lock()
         self.model_locks: dict[tuple[str, str | None], threading.Lock] = {}
         self.locks_guard = threading.Lock()
@@ -659,40 +688,70 @@ class Pipeline:
     def _future_models(self, start: int) -> list[list[str]]:
         return [[m for m, _ in j.models] for j in self.jobs[start:]]
 
-    def _ensure_models(self, idx: int) -> None:
+    def _ensure_models(self, idx: int, *, required_for_launch: bool = False) -> bool:
         job = self.jobs[idx]
         protect = {m for m, _ in job.models}
         if idx + 1 < len(self.jobs):
             protect |= {m for m, _ in self.jobs[idx + 1].models}
-        protect |= {m for m, _ in self.jobs[self.cur].models}
+        # Always protect both the current job and the immediately next job (self.cur + 1)!
+        for c_idx in range(self.cur, min(len(self.jobs), self.cur + 2)):
+            protect |= {m for m, _ in self.jobs[c_idx].models}
+        if self.finisher is not None:
+            protect |= {m for m, _ in self.finisher["job"].models}
+
+        all_local_ok = True
         for repo, rev in job.models:
-            local_ok = (repo not in LOCAL_SNAPSHOT_REPOS) or (LOCAL_MODELS / repo.replace("/", "--")).exists()
-            if (repo, rev) in self.fetched and local_ok:
+            with self.evict_lock:
+                already_fetched = (repo, rev) in self.fetched
+            local_ok = (repo not in LOCAL_SNAPSHOT_REPOS) or _local_snapshot_ready(repo)
+            if already_fetched and local_ok:
                 continue
             # Per-model lock: the main thread only ever waits for a model its own job needs
             with self._model_lock((repo, rev)):
-                local_ok = (repo not in LOCAL_SNAPSHOT_REPOS) or (LOCAL_MODELS / repo.replace("/", "--")).exists()
-                if (repo, rev) in self.fetched and local_ok:
+                with self.evict_lock:
+                    already_fetched = (repo, rev) in self.fetched
+                local_ok = (repo not in LOCAL_SNAPSHOT_REPOS) or _local_snapshot_ready(repo)
+                if already_fetched and local_ok:
                     continue
                 with self.evict_lock:
-                    evicted = evict_for(self._future_models(self.cur), protect, MIN_FREE_GB + 35.0)
+                    eff_protect = protect | self.in_flight | {repo}
+                    evicted = evict_for(self._future_models(self.cur), eff_protect, MIN_FREE_GB + 35.0)
                     if evicted:
                         self.fetched = {(r, rv) for (r, rv) in self.fetched if r not in evicted}
+                    self.in_flight.add(repo)
                 t0 = time.time()
+                max_tries = 2 if (required_for_launch and repo in LOCAL_SNAPSHOT_REPOS) else 1
+                ok_fetch = False
                 try:
-                    fetch_model(repo, rev)
-                    self.fetched.add((repo, rev))
-                    print(f"[pipeline] cached {repo}@{rev or 'main'} in {time.time() - t0:.0f}s", flush=True)
-                except Exception as e:  # the job itself will retry the download if needed
-                    print(f"[pipeline] prefetch {repo} failed: {e}", flush=True)
+                    for attempt in range(max_tries):
+                        try:
+                            fetch_model(repo, rev)
+                            with self.evict_lock:
+                                self.fetched.add((repo, rev))
+                            print(f"[pipeline] cached {repo}@{rev or 'main'} in {time.time() - t0:.0f}s", flush=True)
+                            ok_fetch = True
+                            break
+                        except Exception as e:
+                            print(f"[pipeline] prefetch {repo} failed (attempt {attempt + 1}/{max_tries}): {e}", flush=True)
+                            if attempt + 1 < max_tries:
+                                time.sleep(5.0)
+                finally:
+                    with self.evict_lock:
+                        self.in_flight.discard(repo)
+                if not ok_fetch and repo in LOCAL_SNAPSHOT_REPOS and not _local_snapshot_ready(repo):
+                    all_local_ok = False
+        return all_local_ok
 
     def _prefetch_loop(self, stop: threading.Event) -> None:
         while not stop.is_set():
             for k in range(self.cur + 1, min(len(self.jobs), self.cur + 3)):
                 if stop.is_set():
                     return
-                if not self.jobs[k].done():
-                    self._ensure_models(k)
+                j = self.jobs[k]
+                st = self.state["jobs"].get(j.name, {})
+                if st.get("status") == "failed" or j.done():
+                    continue
+                self._ensure_models(k, required_for_launch=False)
             stop.wait(30.0)
 
     def _backup_async(self) -> None:
@@ -798,28 +857,61 @@ class Pipeline:
         outs = set(self.finisher["job"].outputs)
         if not outs:  # unknown outputs: never let a dependent job overlap
             return bool(job.requires)
-        return bool(outs & set(job.requires))
+        return bool(outs & (set(job.requires) | set(job.outputs)))
+
+    def _kill_handle(self, h: dict | None) -> None:
+        if h is None:
+            return
+        proc = h["proc"]
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=5.0)
+            except Exception:
+                pass
+        try:
+            h["lf"].close()
+        except Exception:
+            pass
 
     def _run_job(self, job: Job) -> str:
         """Run `job` until it exits or releases the GPU. Returns 'exited' or 'released'."""
         h = self._launch(job)
-        while True:
-            time.sleep(self.poll_sec)
-            self._poll_finisher()
-            if h["proc"].poll() is not None or self._watchdog(h):
-                self._finalize(h)
-                return "exited"
-            if h["release"].exists():
-                self._join_finisher("only one background finisher at a time")
-                self.state["jobs"][job.name] = {"status": "finishing", "start": h["t0"]}
-                self._save()
-                print(f"[pipeline] GPU released by {job.name}; it finishes CPU verification in the background",
-                      flush=True)
-                self.finisher = h
-                return "released"
+        self.active = h
+        try:
+            while True:
+                time.sleep(self.poll_sec)
+                self._poll_finisher()
+                if h["proc"].poll() is not None or self._watchdog(h):
+                    self.active = None
+                    self._finalize(h)
+                    return "exited"
+                if h["release"].exists():
+                    self._join_finisher("only one background finisher at a time")
+                    self.state["jobs"][job.name] = {"status": "finishing", "start": h["t0"]}
+                    self._save()
+                    print(f"[pipeline] GPU released by {job.name}; it finishes CPU verification in the background",
+                          flush=True)
+                    self.active = None
+                    self.finisher = h
+                    return "released"
+        except BaseException:
+            if self.active is h:
+                self._kill_handle(h)
+                self.active = None
+            raise
 
     def run(self, retry_failed: bool) -> None:
         stop = threading.Event()
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+
+        def _on_sigterm(_signum, _frame):
+            raise SystemExit(143)
+
+        signal.signal(signal.SIGTERM, _on_sigterm)
         threading.Thread(target=self._prefetch_loop, args=(stop,), daemon=True).start()
         try:
             for i, job in enumerate(self.jobs):
@@ -841,14 +933,25 @@ class Pipeline:
                     self._save()
                     print(f"[pipeline] SKIP {job.name}: missing {missing}", flush=True)
                     continue
-                self._ensure_models(i)
-                print(f"[pipeline] START {job.name} (step {job.step}) free={free_gb():.0f}GB", flush=True)
+                if not self._ensure_models(i, required_for_launch=True):
+                    self.state["jobs"][job.name] = {"status": "blocked", "missing": ["local_snapshot_fetch_failed"]}
+                    self._save()
+                    print(f"[pipeline] SKIP {job.name}: required local snapshot unavailable after retry", flush=True)
+                    continue
+                print(f"[pipeline] START {job.name} (step {job.step}) free={_min_storage_free_gb():.0f}GB", flush=True)
                 self.state["jobs"][job.name] = {"status": "running", "start": time.time()}
                 self._save()
                 self._run_job(job)
             self._join_finisher("end of queue")
         finally:
             stop.set()
+            signal.signal(signal.SIGTERM, prev_sigterm)
+            if self.active is not None:
+                self._kill_handle(self.active)
+                self.active = None
+            if self.finisher is not None:
+                self._kill_handle(self.finisher)
+                self.finisher = None
         (REPO / "PIPELINE_FINISHED").write_text(time.strftime("%Y-%m-%d %H:%M:%S\n"))
         if self.backup_thread is not None:
             self.backup_thread.join()

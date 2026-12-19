@@ -76,7 +76,10 @@ def attach_rank_adapters(
 def save_rank_adapters(
     adapters: dict[str, RankKLinear], path: str | Path, *, dtype: torch.dtype | None = None
 ) -> int:
-    """Save adapter factors in the canonical .pt format expected by MergedModelContext."""
+    """Save adapter factors atomically in the canonical .pt format expected by MergedModelContext."""
+    import os
+    import threading
+
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     state = {
@@ -86,7 +89,13 @@ def save_rank_adapters(
         }
         for k, v in adapters.items()
     }
-    torch.save(state, out_path)
+    tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        torch.save(state, tmp_path)
+        os.replace(tmp_path, out_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return int(out_path.stat().st_size)
 
 
@@ -155,26 +164,30 @@ class TemporarilyMergedLoRA:
     def __enter__(self):
         if not self.adapters:
             return self
-        with torch.no_grad():
-            for name, ad in self.adapters.items():
-                orig_scale = float(ad.scale)
-                if orig_scale == 0.0:
-                    continue
-                if self._cached_base_cpu is not None:
-                    clean_w = self._cached_base_cpu.get(name)
-                    if clean_w is None:
+        try:
+            with torch.no_grad():
+                for name, ad in self.adapters.items():
+                    orig_scale = float(ad.scale)
+                    if orig_scale == 0.0:
+                        continue
+                    if self._cached_base_cpu is not None:
+                        clean_w = self._cached_base_cpu.get(name)
+                        if clean_w is None:
+                            clean_w = ad.base.weight.detach().to("cpu", copy=True)
+                            try:
+                                clean_w = clean_w.pin_memory()
+                            except Exception:
+                                pass
+                            self._cached_base_cpu[name] = clean_w
+                    else:
                         clean_w = ad.base.weight.detach().to("cpu", copy=True)
-                        try:
-                            clean_w = clean_w.pin_memory()
-                        except Exception:
-                            pass
-                        self._cached_base_cpu[name] = clean_w
-                else:
-                    clean_w = ad.base.weight.detach().to("cpu", copy=True)
-                self._backups[name] = (clean_w, orig_scale)
-                delta = (ad.lora_B.float() @ ad.lora_A.float()) * orig_scale
-                ad.base.weight.data.add_(delta.to(device=ad.base.weight.device, dtype=ad.base.weight.dtype))
-                ad.scale = 0.0
+                    self._backups[name] = (clean_w, orig_scale)
+                    delta = (ad.lora_B.float() @ ad.lora_A.float()) * orig_scale
+                    ad.base.weight.data.add_(delta.to(device=ad.base.weight.device, dtype=ad.base.weight.dtype))
+                    ad.scale = 0.0
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):

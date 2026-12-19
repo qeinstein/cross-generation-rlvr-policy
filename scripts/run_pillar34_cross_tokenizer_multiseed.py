@@ -129,9 +129,20 @@ def main() -> None:
         variant_tag = f"{variant_tag}_alltok"
 
     tok_stu = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
+    raw_stu_eos = tok_stu.eos_token_id
+    stu_eos_scalar = int(raw_stu_eos[0]) if isinstance(raw_stu_eos, (list, tuple)) else (int(raw_stu_eos) if raw_stu_eos is not None else 0)
     if tok_stu.pad_token_id is None:
-        tok_stu.pad_token_id = tok_stu.eos_token_id
+        tok_stu.pad_token_id = stu_eos_scalar
     stu_vocab = len(tok_stu)
+
+    def _atomic_torch_save(obj: Any, dst: Path) -> None:
+        tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+        try:
+            torch.save(obj, tmp)
+            os.replace(tmp, dst)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
     tok_tea_kw: dict[str, Any] = {"trust_remote_code": True}
     if args.m1_revision is not None:
@@ -217,6 +228,19 @@ def main() -> None:
                     trackers[s].record_stage("logit_cache", float(pt["logit_cache_sec"]))
             elif args.reuse_r1_cache and len(pending_compile_seeds) == 1 and Path(args.reuse_r1_cache).exists():
                 obj = torch.load(args.reuse_r1_cache, map_location="cpu", weights_only=False)
+                prov = obj.get("provenance")
+                if prov is not None:
+                    expected_prov = {
+                        "m1_base": args.m1_base,
+                        "m1_rl": args.m1_rl,
+                        "m2_base": args.m2_base,
+                        "seed": s,
+                        "top_k": args.top_k,
+                        "use_bpm": bool(args.use_bpm),
+                    }
+                    mismatches = {k: (prov.get(k), v) for k, v in expected_prov.items() if prov.get(k) != v}
+                    if mismatches:
+                        raise ValueError(f"--reuse-r1-cache provenance mismatch for {args.reuse_r1_cache}: {mismatches}")
                 seqs_r1[s] = obj["seqs"]
                 pt = obj.get("timing", {})
                 if pt.get("prefix_gen_sec", 0.0) > 0:
@@ -247,7 +271,20 @@ def main() -> None:
             for s in partial_r1_seeds:
                 trackers[s].record_stage("logit_cache", c1_p)
                 cf = adapter_dir / f"ct_r1_{args.scale}_{variant_tag}_s{s}.pt"
-                torch.save({"seqs": seqs_r1[s], "timing": {"prefix_gen_sec": float(trackers[s].stage_seconds.get("prefix_gen", 0.0)), "logit_cache_sec": float(trackers[s].stage_seconds.get("logit_cache", 0.0))}}, cf)
+                _atomic_torch_save(
+                    {
+                        "seqs": seqs_r1[s],
+                        "provenance": {
+                            "m1_base": args.m1_base, "m1_rl": args.m1_rl, "m2_base": args.m2_base,
+                            "seed": s, "top_k": args.top_k, "use_bpm": bool(args.use_bpm),
+                        },
+                        "timing": {
+                            "prefix_gen_sec": float(trackers[s].stage_seconds.get("prefix_gen", 0.0)),
+                            "logit_cache_sec": float(trackers[s].stage_seconds.get("logit_cache", 0.0)),
+                        },
+                    },
+                    cf,
+                )
         if uncached_r1:
             t0 = time.perf_counter()
             grouped_r1 = generate_unlabeled_prefixes_vllm_grouped(
@@ -309,8 +346,15 @@ def main() -> None:
             for s in uncached_r1:
                 trackers[s].record_stage("logit_cache", c1_sec)
                 cf = adapter_dir / f"ct_r1_{args.scale}_{variant_tag}_s{s}.pt"
-                torch.save(
-                    {"seqs": seqs_r1[s], "timing": {"prefix_gen_sec": g1_sec, "logit_cache_sec": c1_sec}},
+                _atomic_torch_save(
+                    {
+                        "seqs": seqs_r1[s],
+                        "provenance": {
+                            "m1_base": args.m1_base, "m1_rl": args.m1_rl, "m2_base": args.m2_base,
+                            "seed": s, "top_k": args.top_k, "use_bpm": bool(args.use_bpm),
+                        },
+                        "timing": {"prefix_gen_sec": g1_sec, "logit_cache_sec": c1_sec},
+                    },
                     cf,
                 )
 
@@ -388,7 +432,13 @@ def main() -> None:
                 for s in r2_seeds:
                     cf2 = adapter_dir / f"ct_r2_{args.scale}_{variant_tag}_s{s}.pt"
                     if cf2.exists():
-                        seqs_r2[s] = torch.load(cf2, map_location="cpu", weights_only=False)["seqs"]
+                        obj2 = torch.load(cf2, map_location="cpu", weights_only=False)
+                        seqs_r2[s] = obj2["seqs"]
+                        pt2 = obj2.get("timing", {})
+                        if pt2.get("prefix_gen_sec", 0.0) > 0:
+                            trackers[s].record_stage("prefix_gen", float(pt2["prefix_gen_sec"]))
+                        if pt2.get("logit_cache_sec", 0.0) > 0:
+                            trackers[s].record_stage("logit_cache", float(pt2["logit_cache_sec"]))
                     else:
                         uncached_r2.append(s)
 
@@ -513,7 +563,16 @@ def main() -> None:
                 c2_sec = (time.perf_counter() - t_c2) / len(r2_seeds)
                 for s in r2_seeds:
                     trackers[s].record_stage("logit_cache", c2_sec)
-                    torch.save({"seqs": seqs_r2[s]}, adapter_dir / f"ct_r2_{args.scale}_{variant_tag}_s{s}.pt")
+                    _atomic_torch_save(
+                        {
+                            "seqs": seqs_r2[s],
+                            "timing": {
+                                "prefix_gen_sec": float(trackers[s].stage_seconds.get("prefix_gen", 0.0)),
+                                "logit_cache_sec": c2_sec,
+                            },
+                        },
+                        adapter_dir / f"ct_r2_{args.scale}_{variant_tag}_s{s}.pt",
+                    )
 
                 if not keep_vram:
                     student = load_text_causal_lm(
@@ -591,10 +650,18 @@ def main() -> None:
     )
     if any_base is None and args.reuse_base_eval_json and Path(args.reuse_base_eval_json).exists():
         ref_doc = json.loads(Path(args.reuse_base_eval_json).read_text(encoding="utf-8"))
-        cand_base = ref_doc.get("base_eval", {})
-        if all(b in cand_base for b in args.suites):
-            any_base = {b: cand_base[b] for b in args.suites}
-            print(f"[Pillar34 {args.scale}] Reusing base_eval from {args.reuse_base_eval_json}", flush=True)
+        ref_meta = ref_doc.get("meta", {})
+        if ref_meta.get("m2_base") == args.m2_base and ref_meta.get("prompt_mode") == args.prompt_mode:
+            cand_base = ref_doc.get("base_eval", {})
+            if all(b in cand_base for b in args.suites):
+                any_base = {b: cand_base[b] for b in args.suites}
+                print(f"[Pillar34 {args.scale}] Reusing base_eval from {args.reuse_base_eval_json}", flush=True)
+        else:
+            print(
+                f"[Pillar34 {args.scale}] Ignoring --reuse-base-eval-json {args.reuse_base_eval_json} "
+                f"(meta mismatch: {ref_meta.get('m2_base')}/{ref_meta.get('prompt_mode')})",
+                flush=True,
+            )
     if any_base is None:
         pending_variants.append(("__base__", [], args.seeds[0]))
     else:
@@ -623,11 +690,15 @@ def main() -> None:
     def _on_done(vname: str, v_bench: dict) -> None:
         if vname == "__base__":
             for s in args.seeds:
-                reports[s].setdefault("base_eval", {}).update(v_bench)
+                dst = reports[s].setdefault("base_eval", {})
+                for b, bval in v_bench.items():
+                    dst.setdefault(b, bval)
                 atomic_write_json(out_dir / f"{args.out_prefix}_s{s}.json", reports[s])
         else:
             s = seed_by_vname[vname]
-            reports[s].setdefault("eval", {}).update(v_bench)
+            dst = reports[s].setdefault("eval", {})
+            for b, bval in v_bench.items():
+                dst.setdefault(b, bval)
             atomic_write_json(out_dir / f"{args.out_prefix}_s{s}.json", reports[s])
 
     eval_max_len = (

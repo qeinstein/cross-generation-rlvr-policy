@@ -148,8 +148,17 @@ def main() -> None:
     gen_stop = prefix_stop_strings(args.domain, args.prompt_mode)  # no ``` stop for chat-format code
     pm_suffix = f"_{args.prompt_mode}" if args.prompt_mode != "base" else ""
     cfg_sig = hashlib.sha256(
-        f"{args.m1_rl}|{args.m2_base}|{args.m1_revision}|{args.m2_revision}|{args.n_prefixes}|{args.max_new_tokens}|{args.prompt_mode}".encode()
+        f"{args.m1_rl}|{args.m1_rl_adapter}|{args.m2_base}|{args.m1_revision}|{args.m2_revision}|{args.n_prefixes}|{args.max_new_tokens}|{args.prompt_mode}".encode()
     ).hexdigest()[:8]
+
+    def _atomic_torch_save(obj: Any, dst: Path) -> None:
+        tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+        try:
+            torch.save(obj, tmp)
+            os.replace(tmp, dst)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
     prompts_by_seed: dict[int, list[str]] = {}
     tags_by_seed: dict[int, str] = {}
@@ -202,7 +211,7 @@ def main() -> None:
             trackers_sft[s].record_stage("prefix_gen", gen_sec_each)
             trackers_dpo[s].record_stage("prefix_gen", gen_sec_each)
             cf = cache_dir / f"chosen_m1rl_{tags_by_seed[s]}_{cfg_sig}.pt"
-            torch.save({"seqs": seqs_s, "gen_sec": gen_sec_each}, cf)
+            _atomic_torch_save({"seqs": seqs_s, "gen_sec": gen_sec_each}, cf)
         _cleanup_gpu()
 
     # Retokenize chosen text with student tokenizer if vocabs differ, preserving EOS!
@@ -223,7 +232,8 @@ def main() -> None:
                 gen_ids = seq["ids"][int(seq["p_len"]) :].tolist()
                 ended_with_eos = bool(gen_ids) and (int(gen_ids[-1]) in m1_eos_set)
                 gen_text = tok_m1.decode(gen_ids, skip_special_tokens=True)
-                p_ids = tok_m2.encode(prompt_str, add_special_tokens=True)
+                # Chat templates in instruct mode already emit BOS; avoid double-BOS on cross-vocab retokenization
+                p_ids = tok_m2.encode(prompt_str, add_special_tokens=(args.prompt_mode != "instruct"))
                 g_ids = tok_m2.encode(gen_text, add_special_tokens=False)
                 if ended_with_eos and m2_eos_id is not None and (not g_ids or g_ids[-1] != m2_eos_id):
                     g_ids.append(m2_eos_id)
@@ -266,7 +276,7 @@ def main() -> None:
             rejected_by_seed[s] = seqs_s
             trackers_dpo[s].record_stage("prefix_gen", gen_sec_each)
             rf = cache_dir / f"rejected_m2base_{tags_by_seed[s]}_{cfg_sig}.pt"
-            torch.save({"seqs": seqs_s, "gen_sec": gen_sec_each}, rf)
+            _atomic_torch_save({"seqs": seqs_s, "gen_sec": gen_sec_each}, rf)
         _cleanup_gpu()
 
     # 3. Fit Rank-1 LoRA SFT & DPO for ALL seeds in ONE student model load!
@@ -339,6 +349,9 @@ def main() -> None:
             tr._started_at = _time.perf_counter() - e2e
         sft_computes[s] = trackers_sft[s].summary()
         dpo_computes[s] = trackers_dpo[s].summary()
+        # Append ledger BEFORE vLLM evaluation so ledger wall/GPU hours match `compute` and exclude eval!
+        trackers_sft[s].append_ledger(args.ledger)
+        trackers_dpo[s].append_ledger(args.ledger)
 
     # 4. Evaluate ALL seeds' SFT & DPO Rank-1 baselines in ONE single-session multi-LoRA vLLM call
     variants: list[tuple[str, list[AdapterSpec], int]] = []
@@ -385,8 +398,6 @@ def main() -> None:
         }
         out_p = _out_path_for(s)
         atomic_write_json(out_p, payload)
-        trackers_sft[s].append_ledger(args.ledger)
-        trackers_dpo[s].append_ledger(args.ledger)
         print(f"[Step 15 s{s}] Saved matched-data offline Rank-1 baselines -> {out_p}", flush=True)
 
 

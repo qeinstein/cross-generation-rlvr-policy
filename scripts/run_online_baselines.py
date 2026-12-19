@@ -57,6 +57,7 @@ from src.eval_harness.gpu_profile import (
     is_14b_plus_model,
     is_hybrid_or_vlm_model,
     is_mid_7b_9b_model,
+    recommend_vllm_limits,
 )
 from src.eval_harness.model_loader import (
     AdapterSpec,
@@ -228,6 +229,8 @@ class PinnedReadOnlyOffload:
                     b.data = self._cpu_buffers[name].to(self.device, non_blocking=True)
 
     def offload_to_cpu(self) -> None:
+        if torch.cuda.is_available() and torch.cuda.is_initialized():
+            torch.cuda.synchronize()
         with torch.no_grad():
             for name, p in self.model.named_parameters():
                 if name in self._cpu_params:
@@ -248,11 +251,15 @@ class PinnedReadOnlyOffload:
 
 
 def _move_optimizer_state(opt: torch.optim.Optimizer, device: str) -> None:
-    """Move all tensor states inside an AdamW optimizer to `device`."""
+    """Move all non-step tensor states inside an AdamW optimizer to `device`."""
+    is_cuda = str(device).startswith("cuda")
     for state in opt.state.values():
         for k, v in state.items():
+            # AdamW(capturable=False) requires state["step"] to remain a CPU tensor!
+            if k == "step":
+                continue
             if torch.is_tensor(v):
-                state[k] = v.to(device, non_blocking=(device == "cuda"))
+                state[k] = v.to(device, non_blocking=is_cuda)
 
 
 def _set_use_cache(model, flag: bool) -> None:
@@ -406,6 +413,7 @@ def score_topk_logprobs_batched(
     top_idx_list: list[torch.Tensor] | None = None,
     batch_size: int = 16,
     device: str = "cuda",
+    mask_oov: bool = False,
 ) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
     """Vectorized response-only top-K log-prob scoring (zero fp32 log_softmax tensor!)."""
     model.eval()
@@ -435,13 +443,17 @@ def score_topk_logprobs_batched(
         msk_cpu = torch.zeros((len(idxs), max_l), dtype=torch.long)
         for bi, i in enumerate(idxs):
             ids = rollouts[i]["ids"].clone()
-            # Mask student-only tokens (e.g. Qwen3 <think>/</think> >= 151665) in attention instead of injecting EOS
-            oov_mask = ids >= shared_vocab
-            if bool(oov_mask.any().item()):
-                ids[oov_mask] = safe_oov_id
             L = int(ids.shape[0])
-            inp_cpu[bi, :L] = ids
-            msk_cpu[bi, :L] = (~oov_mask).long()
+            if mask_oov:
+                # Mask student-only tokens (e.g. Qwen3 <think>/</think> >= 151665) in attention on M1 teachers
+                oov_mask = ids >= shared_vocab
+                if bool(oov_mask.any().item()):
+                    ids[oov_mask] = safe_oov_id
+                inp_cpu[bi, :L] = ids
+                msk_cpu[bi, :L] = (~oov_mask).long()
+            else:
+                inp_cpu[bi, :L] = ids
+                msk_cpu[bi, :L] = 1
         inp = inp_cpu.to(device, non_blocking=True)
         msk = msk_cpu.to(device, non_blocking=True)
 
@@ -821,6 +833,8 @@ def main() -> None:
             )
         except Exception as e:
             print(f"[{args.method}] Colocated vLLM rollout fallback to HF generate ({e})", flush=True)
+            if vllm_rollout_engine is not None:
+                vllm_rollout_engine.close()
             vllm_rollout_engine = None
             if student_frozen_offload is not None:
                 student_frozen_offload.load_to_gpu()
@@ -1030,7 +1044,7 @@ def main() -> None:
                     lp_m1b_list, _ = score_topk_logprobs_batched(
                         _tb, rollouts, shared_vocab=shared_vocab, top_k=32,
                         pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
-                        batch_size=score_bs,
+                        batch_size=score_bs, mask_oov=True,
                     )
                     del _tb
                     gc.collect()
@@ -1048,7 +1062,7 @@ def main() -> None:
                     lp_m1r_list, _ = score_topk_logprobs_batched(
                         _tr, rollouts, shared_vocab=shared_vocab, top_k=32,
                         pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
-                        batch_size=score_bs,
+                        batch_size=score_bs, mask_oov=True,
                     )
                     del _tr
                     gc.collect()
@@ -1059,13 +1073,13 @@ def main() -> None:
                             lp_m1b_list, _ = score_topk_logprobs_batched(
                                 m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
                                 pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
-                                batch_size=score_bs,
+                                batch_size=score_bs, mask_oov=True,
                             )
                     else:
                         lp_m1b_list, _ = score_topk_logprobs_batched(
                             m1_base_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
                             pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
-                            batch_size=score_bs,
+                            batch_size=score_bs, mask_oov=True,
                         )
 
                     if m1_rl_offload is not None:
@@ -1073,13 +1087,13 @@ def main() -> None:
                             lp_m1r_list, _ = score_topk_logprobs_batched(
                                 m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
                                 pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
-                                batch_size=score_bs,
+                                batch_size=score_bs, mask_oov=True,
                             )
                     else:
                         lp_m1r_list, _ = score_topk_logprobs_batched(
                             m1_rl_mdl, rollouts, shared_vocab=shared_vocab, top_k=32,
                             pad_token_id=tok.pad_token_id, eos_token_id=eos_id_scalar, top_idx_list=tidx_list,
-                            batch_size=score_bs,
+                            batch_size=score_bs, mask_oov=True,
                         )
 
                 if need_student_offload:
@@ -1181,8 +1195,10 @@ def main() -> None:
                         "total_gpu_sec": round(args.prior_compile_sec + elapsed, 2),
                     }
                 else:
+                    _set_use_cache(student, True)
                     student.save_pretrained(c_dir, safe_serialization=True)
                     tok.save_pretrained(c_dir)
+                    _set_use_cache(student, False)
                     curve_ckpts[step] = {
                         "path": str(c_dir),
                         "is_lora": False,
@@ -1218,11 +1234,17 @@ def main() -> None:
                     student, relex_snaps, target_step=args.relex_target_step
                 )
             relex_snaps.clear()
-            relex_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
-            relex_is_tmp = True
+            _set_use_cache(student, True)
+            if args.skip_eval:
+                relex_dir = ckpt_root / f"relex_t{args.relex_target_step}"
+                relex_is_tmp = False
+            else:
+                relex_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
+                relex_is_tmp = True
             student.save_pretrained(relex_dir, safe_serialization=True, max_shard_size="8GB")
             tok.save_pretrained(relex_dir)
     else:
+        _set_use_cache(student, True)
         final_dir = ckpt_root / "final"
         student.save_pretrained(final_dir, safe_serialization=True)
         tok.save_pretrained(final_dir)
@@ -1234,8 +1256,12 @@ def main() -> None:
             relex_snaps.clear()
             student.load_state_dict(relex_sd)
             del relex_sd
-            relex_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
-            relex_is_tmp = True
+            if args.skip_eval:
+                relex_dir = ckpt_root / f"relex_t{args.relex_target_step}"
+                relex_is_tmp = False
+            else:
+                relex_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
+                relex_is_tmp = True
             student.save_pretrained(relex_dir, safe_serialization=True, max_shard_size="8GB")
             tok.save_pretrained(relex_dir)
 
@@ -1265,6 +1291,7 @@ def main() -> None:
             eval_max_len = args.max_model_len or (
                 max(3072, base_rec_len) if args.prompt_mode == "math_4shot" else base_rec_len
             )
+            rec_seqs, rec_batched = recommend_vllm_limits(args.m2_base, eval_max_len)
             if args.lora_rank > 0 and final_lora_pt is not None:
                 # Unified megabatched single-session vLLM eval for ALL LoRA runs (curve + final) — 1.5x-2.5x faster!
                 eval_base = str(lora_eval_base_dir) if lora_eval_base_dir is not None else args.m2_base
@@ -1295,6 +1322,8 @@ def main() -> None:
                     prompt_mode=args.prompt_mode,
                     seed=args.seed,
                     max_model_len=eval_max_len,
+                    max_num_seqs=rec_seqs,
+                    max_num_batched_tokens=rec_batched,
                     max_new_tokens_override=args.eval_max_new_tokens,
                     max_lora_rank=max(32, args.lora_rank),
                     max_loras=max(1, min(8, len(variants))),
@@ -1346,6 +1375,8 @@ def main() -> None:
                     prompt_mode=args.prompt_mode,
                     seed=args.seed,
                     max_model_len=eval_max_len,
+                    max_num_seqs=rec_seqs,
+                    max_num_batched_tokens=rec_batched,
                     max_new_tokens_override=args.eval_max_new_tokens,
                     gpu_memory_utilization=args.gpu_mem_util,
                     on_variant_done=_on_relex_done,

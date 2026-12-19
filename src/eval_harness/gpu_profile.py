@@ -74,17 +74,66 @@ def get_gpu_profile() -> GPUProfile:
     )
 
 
+def _read_local_config(model_id: str) -> dict | None:
+    """Read config.json when `model_id` is a local checkpoint directory (e.g. merged/RELEX temp dirs)."""
+    import json
+    from pathlib import Path
+
+    p = Path(model_id)
+    cfg_p = p / "config.json"
+    if not cfg_p.is_file():
+        return None
+    try:
+        return json.loads(cfg_p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
 def is_hybrid_or_vlm_model(model_id: str) -> bool:
     low = model_id.lower()
-    return any(tok in low for tok in ("qwen3.5", "qwen3_5", "qwen35", "mamba", "hybrid", "deltanet"))
+    if any(tok in low for tok in ("qwen3.5", "qwen3_5", "qwen35", "mamba", "hybrid", "deltanet")):
+        return True
+    cfg = _read_local_config(model_id)
+    if cfg is not None:
+        mt = str(cfg.get("model_type", "")).lower()
+        name_ref = str(cfg.get("_name_or_path", "")).lower()
+        if cfg.get("vision_config") is not None or any(
+            tok in mt or tok in name_ref for tok in ("qwen3.5", "qwen3_5", "qwen35", "mamba", "hybrid", "deltanet")
+        ):
+            return True
+    return False
 
 
 def is_14b_plus_model(model_id: str) -> bool:
-    return bool(_RE_14B_PLUS.search(model_id))
+    if _RE_14B_PLUS.search(model_id):
+        return True
+    cfg = _read_local_config(model_id)
+    if cfg is not None:
+        if _RE_14B_PLUS.search(str(cfg.get("_name_or_path", ""))):
+            return True
+        tcfg = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+        h = int(tcfg.get("hidden_size", 0) or 0)
+        nl = int(tcfg.get("num_hidden_layers", 0) or 0)
+        if h >= 5120 and nl >= 40:
+            return True
+    return False
 
 
 def is_mid_7b_9b_model(model_id: str) -> bool:
-    return bool(_RE_MID_7B_9B.search(model_id))
+    if _RE_MID_7B_9B.search(model_id):
+        return True
+    if is_14b_plus_model(model_id):
+        return False
+    cfg = _read_local_config(model_id)
+    if cfg is not None:
+        if _RE_MID_7B_9B.search(str(cfg.get("_name_or_path", ""))):
+            return True
+        tcfg = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+        h = int(tcfg.get("hidden_size", 0) or 0)
+        nl = int(tcfg.get("num_hidden_layers", 0) or 0)
+        if 3584 <= h < 5120 and nl >= 28:
+            return True
+    return False
 
 
 def best_attn_implementation(model_id: str, requested: str = "auto", *, profile: GPUProfile | None = None) -> str:

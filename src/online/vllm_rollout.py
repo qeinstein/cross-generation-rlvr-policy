@@ -195,6 +195,8 @@ class ColocatedVLLMRolloutEngine:
         self.enable_sleep_mode = bool(enable_sleep_mode)
         self.llm = None
 
+        from src.eval_harness.runner import _snap_vllm_lora_rank
+
         kv_dtype = best_kv_cache_dtype(base_model, "auto")
         kwargs: dict[str, Any] = {
             "model": base_model,
@@ -207,7 +209,7 @@ class ColocatedVLLMRolloutEngine:
             "enable_prefix_caching": True,
             "enable_chunked_prefill": True,
             "enable_lora": True,
-            "max_lora_rank": max(8, int(max_lora_rank)),
+            "max_lora_rank": _snap_vllm_lora_rank(max_lora_rank),
             "max_loras": 1,
             "trust_remote_code": True,
             "seed": int(seed),
@@ -220,12 +222,11 @@ class ColocatedVLLMRolloutEngine:
 
         try:
             self.llm = LLM(**kwargs)
+            if self.enable_sleep_mode and (not hasattr(self.llm, "sleep") or not hasattr(self.llm, "wake_up")):
+                raise RuntimeError("vLLM LLM instance does not support sleep()/wake_up() for sleep mode")
             self.tokenizer = self.llm.get_tokenizer()
         except Exception:
-            shutil.rmtree(self._tmp_root, ignore_errors=True)
-            gc.collect()
-            if torch.cuda.is_available() and torch.cuda.is_initialized():
-                torch.cuda.empty_cache()
+            self.close()
             raise
 
     def sleep(self, level: int = 1) -> None:

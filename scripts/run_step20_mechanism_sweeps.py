@@ -113,6 +113,10 @@ def _ensure_cached_pool(
     del m2_mdl
     _cleanup_gpu()
 
+    raw_eos = tok_m2.eos_token_id
+    eos_id = int(raw_eos[0]) if isinstance(raw_eos, (list, tuple)) else (int(raw_eos) if raw_eos is not None else 0)
+    raw_pad = tok_m2.pad_token_id
+    pad_id_local = int(raw_pad[0]) if isinstance(raw_pad, (list, tuple)) else (int(raw_pad) if raw_pad is not None else eos_id)
     t_bs = int(lim["cache_bs_m1"])
     t_chunk = int(lim["softmax_chunk"])
     cache_teacher_at_topidx_batched(
@@ -120,8 +124,8 @@ def _ensure_cached_pool(
         seqs,
         key="lp_m1_base",
         shared_vocab=shared_vocab,
-        eos_token_id=int(tok_m2.eos_token_id),
-        pad_token_id=int(tok_m2.pad_token_id),
+        eos_token_id=eos_id,
+        pad_token_id=pad_id_local,
         batch_size=t_bs,
         softmax_chunk=t_chunk,
         device=device,
@@ -131,14 +135,20 @@ def _ensure_cached_pool(
         seqs,
         key="lp_m1_rl",
         shared_vocab=shared_vocab,
-        eos_token_id=int(tok_m2.eos_token_id),
-        pad_token_id=int(tok_m2.pad_token_id),
+        eos_token_id=eos_id,
+        pad_token_id=pad_id_local,
         batch_size=t_bs,
         softmax_chunk=t_chunk,
         device=device,
     )
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"requested_n": n_total, "seqs": seqs}, cache_path)
+    tmp_p = cache_path.with_name(f".{cache_path.name}.{os.getpid()}.tmp")
+    try:
+        torch.save({"requested_n": n_total, "seqs": seqs}, tmp_p)
+        os.replace(tmp_p, cache_path)
+    except BaseException:
+        tmp_p.unlink(missing_ok=True)
+        raise
     return seqs
 
 
@@ -184,10 +194,12 @@ def main() -> None:
 
     tok_m1 = AutoTokenizer.from_pretrained(args.m1_base, trust_remote_code=True)
     tok_m2 = AutoTokenizer.from_pretrained(args.m2_base, trust_remote_code=True)
+    raw_m2_eos = tok_m2.eos_token_id
+    m2_eos_scalar = int(raw_m2_eos[0]) if isinstance(raw_m2_eos, (list, tuple)) else (int(raw_m2_eos) if raw_m2_eos is not None else 0)
     if tok_m2.pad_token_id is None:
-        tok_m2.pad_token_id = tok_m2.eos_token_id
+        tok_m2.pad_token_id = m2_eos_scalar
     shared_vocab = min(len(tok_m1), len(tok_m2))
-    pad_id = int(tok_m2.pad_token_id)
+    pad_id = int(tok_m2.pad_token_id[0]) if isinstance(tok_m2.pad_token_id, (list, tuple)) else int(tok_m2.pad_token_id)
 
     n_needed = max(args.prefix_budgets) if args.run_prefix_sweep else DEFAULT_CONFIG.n_prefixes_r1
     pool_seqs = _ensure_cached_pool(
@@ -217,9 +229,17 @@ def main() -> None:
             report = json.loads(out_path.read_text())
         except Exception:
             pass
+    report.setdefault("rank_sweep", {})
+    report.setdefault("prefix_sweep", {})
 
-    missing_ranks = [r for r in args.ranks if args.run_rank_sweep and not (work_dir / f"rank_r{r}.pt").exists()]
-    missing_n = [n for n in args.prefix_budgets if args.run_prefix_sweep and not (work_dir / f"prefix_n{n}.pt").exists()]
+    missing_ranks = [
+        r for r in args.ranks
+        if args.run_rank_sweep and (not (work_dir / f"rank_r{r}.pt").exists() or f"rank_r{r}" not in report["rank_sweep"])
+    ]
+    missing_n = [
+        n for n in args.prefix_budgets
+        if args.run_prefix_sweep and (not (work_dir / f"prefix_n{n}.pt").exists() or f"prefix_n{n}" not in report["prefix_sweep"])
+    ]
 
     # Fit ALL missing ranks & prefix budgets in ONE single student model load!
     if missing_ranks or missing_n:
@@ -330,6 +350,17 @@ def main() -> None:
             if args.run_rank_sweep and n_pref == DEFAULT_CONFIG.n_prefixes_r1 and 1 in args.ranks:
                 continue  # Identical to rank_r1; copied in report below to avoid duplicate eval!
             variants_to_eval.append((f"prefix_n{n_pref}", [AdapterSpec(path=str(work_dir / f"prefix_n{n_pref}.pt"), scale=1.0)]))
+
+    expected_vnames = [v for v, _ in variants_to_eval]
+    if args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets:
+        expected_vnames.append(f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}")
+    existing_vars = report.get("variants", {})
+    if all(
+        v in existing_vars and all(b in existing_vars[v] for b in args.suites)
+        for v in expected_vnames
+    ):
+        print(f"[Step 20] All sweep variants & suites already complete in {out_path}; skipping eval.", flush=True)
+        return
 
     max_r = max(8, max(args.ranks) if args.run_rank_sweep else 8)
     eval_res = evaluate_variants_single_vllm_session(

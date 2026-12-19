@@ -186,9 +186,16 @@ class ComputeTracker:
         path.parent.mkdir(parents=True, exist_ok=True)
         entry = self.summary()
         line = json.dumps(entry, sort_keys=True) + "\n"
+        data = line.encode("utf-8")
         fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         try:
-            os.write(fd, line.encode("utf-8"))
+            view = memoryview(data)
+            written = 0
+            while written < len(data):
+                n = os.write(fd, view[written:])
+                if n <= 0:
+                    raise OSError("Short write to compute ledger")
+                written += n
         finally:
             os.close(fd)
 

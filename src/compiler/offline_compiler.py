@@ -80,27 +80,22 @@ def load_unlabeled_code_calibration_prompts(
     test_texts: set[str] = set()
     test_entry_points: set[str] = set()
     test_mbpp_ids: set[int] = set()
-    try:
-        mbpp_test = load_dataset("evalplus/mbppplus", split="test")
-        for r in mbpp_test:
-            test_texts.add(re.sub(r"\s+", " ", str(r.get("prompt", "")).strip().lower()))
-            ep = str(r.get("entry_point", "")).strip().lower()
-            if ep:
-                test_entry_points.add(ep)
-            m_tid = re.search(r"\d+", str(r.get("task_id", "")))
-            if m_tid:
-                test_mbpp_ids.add(int(m_tid.group(0)))
-    except Exception:
-        pass
-    try:
-        he_test = load_dataset("evalplus/humanevalplus", split="test")
-        for r in he_test:
-            test_texts.add(re.sub(r"\s+", " ", str(r.get("prompt", "")).strip().lower()))
-            ep = str(r.get("entry_point", "")).strip().lower()
-            if ep:
-                test_entry_points.add(ep)
-    except Exception:
-        pass
+    # Fail loudly if eval test sets cannot be loaded — never return undecontaminated code prompts!
+    mbpp_test = load_dataset("evalplus/mbppplus", split="test")
+    for r in mbpp_test:
+        test_texts.add(re.sub(r"\s+", " ", str(r.get("prompt", "")).strip().lower()))
+        ep = str(r.get("entry_point", "")).strip().lower()
+        if ep:
+            test_entry_points.add(ep)
+        m_tid = re.search(r"\d+", str(r.get("task_id", "")))
+        if m_tid:
+            test_mbpp_ids.add(int(m_tid.group(0)))
+    he_test = load_dataset("evalplus/humanevalplus", split="test")
+    for r in he_test:
+        test_texts.add(re.sub(r"\s+", " ", str(r.get("prompt", "")).strip().lower()))
+        ep = str(r.get("entry_point", "")).strip().lower()
+        if ep:
+            test_entry_points.add(ep)
 
     mbpp_prompts: list[str] = []
     alpaca_mbpp_prompts: list[str] = []
@@ -116,7 +111,9 @@ def load_unlabeled_code_calibration_prompts(
                     continue
                 txt = str(row.get("text", "")).strip()
                 norm = re.sub(r"\s+", " ", txt.lower())
-                if not txt or norm in test_texts:
+                row_code = str(row.get("code", "") or "")
+                row_defs = {m.lower() for m in re.findall(r"^def\s+([a-zA-Z_]\w*)\s*\(", row_code, flags=re.M)}
+                if not txt or norm in test_texts or (row_defs & test_entry_points):
                     continue
                 tlist = row.get("test_list") or []
                 first_t = str(tlist[0]) if tlist else ""
@@ -142,10 +139,11 @@ def load_unlabeled_code_calibration_prompts(
             norm = re.sub(r"\s+", " ", inst.lower())
             out_code = str(row.get("output", "") or "")
             m_def = re.search(r"^(def\s+([a-zA-Z_]\w*)\s*\([^)]*\)\s*(?:->\s*[^:\n]+)?\s*:)", out_code, flags=re.M)
+            all_defs = {d.lower() for d in re.findall(r"^def\s+([a-zA-Z_]\w*)\s*\(", out_code, flags=re.M)}
             if (
                 norm in test_texts
                 or any(f"def {ep}(" in norm for ep in test_entry_points)
-                or (m_def is not None and m_def.group(2).lower() in test_entry_points)
+                or bool(all_defs & test_entry_points)
             ):
                 continue
             inp_txt = str(row.get("input", "")).strip()
@@ -159,6 +157,8 @@ def load_unlabeled_code_calibration_prompts(
                 and len(alpaca_docstring_prompts) < target_cap
             ):
                 doc = full_task.replace('"""', "'''").strip()
+                if doc.startswith('"'):
+                    doc = " " + doc
                 if doc.endswith('"'):
                     doc += " "
                 sig = m_def.group(1).strip()
@@ -794,7 +794,7 @@ def cache_m2_topk_batched(
         backbone, lm_head = resolve_text_backbone_and_lm_head(model)
         use_chunked_lm = backbone is not None and lm_head is not None
         if use_chunked_lm:
-            h_sel = backbone(input_ids=inp, attention_mask=msk).last_hidden_state[b_idx, p_idx]
+            h_sel = _call_backbone_no_cache(backbone, inp, msk)[b_idx, p_idx]
             n_resp = int(h_sel.shape[0])
             w_eff = lm_head.weight[:shared_vocab] if isinstance(lm_head, nn.Linear) else None
             b_eff = (lm_head.bias[:shared_vocab] if lm_head.bias is not None else None) if isinstance(lm_head, nn.Linear) else None
@@ -888,7 +888,7 @@ def cache_teacher_at_topidx_batched(
         backbone, lm_head = resolve_text_backbone_and_lm_head(mdl)
         use_chunked_lm = backbone is not None and lm_head is not None
         if use_chunked_lm:
-            h_sel = backbone(input_ids=inp, attention_mask=msk).last_hidden_state[b_idx, p_idx]
+            h_sel = _call_backbone_no_cache(backbone, inp, msk)[b_idx, p_idx]
             n_resp = int(h_sel.shape[0])
             w_eff = lm_head.weight[:shared_vocab] if isinstance(lm_head, nn.Linear) else None
             b_eff = (lm_head.bias[:shared_vocab] if lm_head.bias is not None else None) if isinstance(lm_head, nn.Linear) else None
@@ -958,7 +958,7 @@ def cache_student_at_topidx_batched(
         backbone, lm_head = resolve_text_backbone_and_lm_head(model)
         use_chunked_lm = backbone is not None and lm_head is not None
         if use_chunked_lm:
-            h_sel = backbone(input_ids=inp, attention_mask=msk).last_hidden_state[b_idx, p_idx]
+            h_sel = _call_backbone_no_cache(backbone, inp, msk)[b_idx, p_idx]
             n_resp = int(h_sel.shape[0])
             w_eff = lm_head.weight[:shared_vocab] if isinstance(lm_head, nn.Linear) else None
             b_eff = (lm_head.bias[:shared_vocab] if lm_head.bias is not None else None) if isinstance(lm_head, nn.Linear) else None
@@ -1104,9 +1104,23 @@ def fit_rank_adapter_kl(
     else:
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=total_steps, eta_min=eff_eta_min)
 
+    backbone, lm_head = resolve_text_backbone_and_lm_head(student)
+    use_unique_lm_head = backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear)
+
+    def _set_model_use_cache(flag: bool) -> None:
+        cfg = getattr(student, "config", None)
+        if cfg is not None:
+            if hasattr(cfg, "use_cache"):
+                cfg.use_cache = flag
+            tcfg = getattr(cfg, "text_config", None)
+            if tcfg is not None and hasattr(tcfg, "use_cache"):
+                tcfg.use_cache = flag
+        if backbone is not None and getattr(backbone, "config", None) is not None:
+            if hasattr(backbone.config, "use_cache"):
+                backbone.config.use_cache = flag
+
     student.train()
-    if hasattr(student, "config") and hasattr(student.config, "use_cache"):
-        student.config.use_cache = False
+    _set_model_use_cache(False)
     if grad_checkpointing and hasattr(student, "gradient_checkpointing_enable"):
         student.gradient_checkpointing_enable()
         if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
@@ -1118,6 +1132,7 @@ def fit_rank_adapter_kl(
     packed_buckets: list[list[dict[str, Any]]] = []
     for batch_idxs in buckets:
         n_batch = len(batch_idxs)
+        bucket_total_toks = sum(int(seqs[i]["g_len"]) for i in batch_idxs)
         micro_list: list[dict[str, Any]] = []
         for mst in range(0, n_batch, micro_batch_size):
             sub_idxs = batch_idxs[mst : mst + micro_batch_size]
@@ -1144,13 +1159,10 @@ def fit_rank_adapter_kl(
                     "inv_idx": inv_idx,
                     "flat_ptgt": flat_ptgt,
                     "flat_plogp": flat_plogp,
-                    "weight": len(sub_idxs) / n_batch,
+                    "bucket_total_toks": max(1, bucket_total_toks),
                 }
             )
         packed_buckets.append(micro_list)
-
-    backbone, lm_head = resolve_text_backbone_and_lm_head(student)
-    use_unique_lm_head = backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear)
 
     def _snapshot_adapters() -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
         return {k: (ad.lora_A.detach().clone(), ad.lora_B.detach().clone()) for k, ad in adapters.items()}
@@ -1168,7 +1180,7 @@ def fit_rank_adapter_kl(
         for micro_list in packed_buckets:
             for mb in micro_list:
                 if use_unique_lm_head:
-                    h = backbone(input_ids=mb["inp"], attention_mask=mb["msk"]).last_hidden_state
+                    h = _call_backbone_no_cache(backbone, mb["inp"], mb["msk"])
                     h_sel = h[mb["b_idx"], mb["p_idx"]]
                     w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
                     b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None
@@ -1220,7 +1232,8 @@ def fit_rank_adapter_kl(
                     kl = (mb["flat_plogp"] - mb["flat_ptgt"] * lp_stu_k).sum(dim=-1)
                     epoch_tok_kl_gpu += kl.detach().sum()
                     epoch_tok_count += int(kl.numel())
-                    mb_loss = kl.mean() * mb["weight"]
+                    # Token-weighted bucket average (strictly invariant to micro_batch_size!)
+                    mb_loss = kl.sum() / float(mb["bucket_total_toks"])
                     mb_loss.backward()
                     bloss_gpu += mb_loss.detach()
 
@@ -1259,11 +1272,17 @@ def fit_rank_adapter_kl(
                 best_val = kl_init
             last_loss = best_val
 
-    if tracker is not None:
-        with tracker.stage(stage_name):
+    try:
+        if tracker is not None:
+            with tracker.stage(stage_name):
+                _run_fit()
+        else:
             _run_fit()
-    else:
-        _run_fit()
+    finally:
+        if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+            student.gradient_checkpointing_disable()
+        _set_model_use_cache(True)
+        student.eval()
 
     adapter_bytes = 0
     if save_path is not None:

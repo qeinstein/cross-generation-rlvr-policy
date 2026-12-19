@@ -69,6 +69,7 @@ def main() -> None:
                     continue
                 if pm == "instruct" and not getattr(tok, "chat_template", None):
                     report[key] = {"skipped": "no chat template"}
+                    atomic_write_json(out_path, report)
                     continue
                 spec = load_benchmark("math500", prompt_mode=pm, tokenizer=tok,
                                       n_samples_override=args.n_samples, max_new_tokens_override=int(mnt))
@@ -93,6 +94,12 @@ def main() -> None:
                 print(f"[diag] {key}: acc={r['accuracy_avg_at_k']:.4f} truncated={r['truncated_frac']:.3f} "
                       f"boxed={r['boxed_frac']:.3f} mean_tokens={r['mean_out_tokens']}", flush=True)
                 atomic_write_json(out_path, report)
+            ec = getattr(getattr(llm, "llm_engine", None), "engine_core", None)
+            if ec is not None and hasattr(ec, "shutdown"):
+                try:
+                    ec.shutdown()
+                except Exception:
+                    pass
             del llm
             gc.collect()
             torch.cuda.empty_cache()

@@ -144,6 +144,8 @@ def should_prefer_merged_vllm(model_path: str, *, revision: str | None = None) -
 
 def _estimate_model_merge_bytes(model_path: str) -> int:
     """Estimate merged bf16 checkpoint bytes + 4 GB headroom from local shards or model name."""
+    from src.eval_harness.gpu_profile import is_14b_plus_model, is_mid_7b_9b_model
+
     p = Path(model_path)
     if p.is_dir():
         st_bytes = sum(f.stat().st_size for f in p.glob("*.safetensors"))
@@ -152,9 +154,9 @@ def _estimate_model_merge_bytes(model_path: str) -> int:
     low = model_path.lower()
     if any(t in low for t in ("32b", "70b", "72b")):
         return 68 * 1024**3
-    if "14b" in low:
+    if is_14b_plus_model(model_path):
         return 33 * 1024**3
-    if any(t in low for t in ("7b", "8b", "9b", "olmo")):
+    if is_mid_7b_9b_model(model_path) or "olmo" in low:
         return 21 * 1024**3
     if any(t in low for t in ("4b", "3b")):
         return 12 * 1024**3
@@ -162,14 +164,26 @@ def _estimate_model_merge_bytes(model_path: str) -> int:
 
 
 def _choose_fast_merge_dir(estimated_bytes: int = 35 * 1024**3, *, model_path: str | None = None) -> str:
-    """Prefer RAM-backed /dev/shm when it has ample free space; otherwise fall back to disk."""
+    """Prefer RAM-backed /dev/shm when it has ample free space; otherwise fall back to disk.
+
+    Preserves a sanitized model basename tag in the directory prefix so downstream `gpu_profile`
+    size/architecture heuristics stay accurate even when invoked on the merged temp dir.
+    """
+    import re as _re
+
     need = _estimate_model_merge_bytes(model_path) if model_path is not None else estimated_bytes
+    tag = ""
+    if model_path:
+        safe = _re.sub(r"[^A-Za-z0-9._-]+", "_", Path(model_path).name).strip("_")[:40]
+        if safe:
+            tag = f"{safe}_"
+    prefix = f"vllm_merged_{tag}"
     shm = Path("/dev/shm")
     if shm.exists() and os.access(shm, os.W_OK):
         free = shutil.disk_usage(shm).free
         if free > need:
-            return tempfile.mkdtemp(prefix="vllm_merged_", dir=str(shm))
-    return tempfile.mkdtemp(prefix="vllm_merged_")
+            return tempfile.mkdtemp(prefix=prefix, dir=str(shm))
+    return tempfile.mkdtemp(prefix=prefix)
 
 
 class MergedModelContext:

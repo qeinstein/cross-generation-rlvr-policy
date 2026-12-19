@@ -16,6 +16,7 @@ Single unified recipe used identically across every model family, scale, and dom
 from __future__ import annotations
 
 import gc
+import os
 import shutil
 import tempfile
 import time
@@ -306,8 +307,10 @@ def compile_fork_default(
         tok_m2_kw["revision"] = m2_revision
     tok_m1 = AutoTokenizer.from_pretrained(m1_base, **tok_m1_kw)
     tok_m2 = AutoTokenizer.from_pretrained(m2_base, **tok_m2_kw)
+    raw_eos_m2 = tok_m2.eos_token_id
+    eos_m2_scalar = int(raw_eos_m2[0]) if isinstance(raw_eos_m2, (list, tuple)) else (int(raw_eos_m2) if raw_eos_m2 is not None else 0)
     if tok_m2.pad_token_id is None:
-        tok_m2.pad_token_id = tok_m2.eos_token_id
+        tok_m2.pad_token_id = eos_m2_scalar
     shared_vocab = min(len(tok_m1), len(tok_m2))
 
     lim = recommend_compile_limits(
@@ -476,6 +479,7 @@ def compile_fork_default(
         grad_checkpointing=eff_grad_ckpt,
         seed=seed,
         device=device,
+        alpha=config.alpha,
         save_path=r1_save,
         tracker=tracker,
         warm_start=False,
@@ -513,8 +517,16 @@ def compile_fork_default(
         r2_cached_file = Path(cache_r2_path) if cache_r2_path else None
         try:
             if r2_cached_file is not None and r2_cached_file.exists():
-                seqs_r2 = torch.load(r2_cached_file, map_location="cpu", weights_only=False)["seqs"]
+                obj_r2 = torch.load(r2_cached_file, map_location="cpu", weights_only=False)
+                seqs_r2 = obj_r2["seqs"]
+                pt2 = obj_r2.get("timing", {})
+                if pt2.get("prefix_gen_sec", 0.0) > 0:
+                    tracker.record_stage("prefix_gen", float(pt2["prefix_gen_sec"]))
+                if pt2.get("logit_cache_sec", 0.0) > 0:
+                    tracker.record_stage("logit_cache", float(pt2["logit_cache_sec"]))
             else:
+                r2_pg0 = float(tracker.stage_seconds.get("prefix_gen", 0.0))
+                r2_lc0 = float(tracker.stage_seconds.get("logit_cache", 0.0))
                 with tracker.stage("prefix_gen"):
                     if should_prefer_merged_vllm(m2_base):
                         with MergedModelContext(
@@ -592,7 +604,7 @@ def compile_fork_default(
                         seqs_r2,
                         key="lp_m1_base",
                         shared_vocab=shared_vocab,
-                        eos_token_id=tok_m2.eos_token_id,
+                        eos_token_id=eos_m2_scalar,
                         pad_token_id=tok_m2.pad_token_id,
                         revision=m1_revision,
                         batch_size=eff_cache_bs_m1,
@@ -604,7 +616,7 @@ def compile_fork_default(
                         seqs_r2,
                         key="lp_m1_rl",
                         shared_vocab=shared_vocab,
-                        eos_token_id=tok_m2.eos_token_id,
+                        eos_token_id=eos_m2_scalar,
                         pad_token_id=tok_m2.pad_token_id,
                         revision=m1_revision if m1_rl_adapter_path is not None else None,
                         adapter_path=m1_rl_adapter_path,
@@ -614,7 +626,18 @@ def compile_fork_default(
                     )
                 if r2_cached_file is not None:
                     r2_cached_file.parent.mkdir(parents=True, exist_ok=True)
-                    torch.save({"seqs": seqs_r2}, r2_cached_file)
+                    tmp_r2 = r2_cached_file.with_name(f".{r2_cached_file.name}.{os.getpid()}.tmp")
+                    torch.save(
+                        {
+                            "seqs": seqs_r2,
+                            "timing": {
+                                "prefix_gen_sec": max(0.0, float(tracker.stage_seconds.get("prefix_gen", 0.0)) - r2_pg0),
+                                "logit_cache_sec": max(0.0, float(tracker.stage_seconds.get("logit_cache", 0.0)) - r2_lc0),
+                            },
+                        },
+                        tmp_r2,
+                    )
+                    os.replace(tmp_r2, r2_cached_file)
         finally:
             shutil.rmtree(r1_tmp_dir, ignore_errors=True)
             shutil.rmtree(r1_peft_dir, ignore_errors=True)
@@ -657,6 +680,7 @@ def compile_fork_default(
             grad_checkpointing=eff_grad_ckpt,
             seed=seed + 1000,
             device=device,
+            alpha=config.alpha,
             save_path=save_path,
             tracker=tracker,
             warm_start=True,
@@ -713,8 +737,10 @@ def _multiseed_r1_stage(
         tok_m2_kw["revision"] = m2_revision
     tok_m1 = AutoTokenizer.from_pretrained(m1_base, **tok_m1_kw)
     tok_m2 = AutoTokenizer.from_pretrained(m2_base, **tok_m2_kw)
+    raw_eos_m2 = tok_m2.eos_token_id
+    eos_m2_scalar = int(raw_eos_m2[0]) if isinstance(raw_eos_m2, (list, tuple)) else (int(raw_eos_m2) if raw_eos_m2 is not None else 0)
     if tok_m2.pad_token_id is None:
-        tok_m2.pad_token_id = tok_m2.eos_token_id
+        tok_m2.pad_token_id = eos_m2_scalar
     shared_vocab = min(len(tok_m1), len(tok_m2))
 
     lim = recommend_compile_limits(
@@ -999,6 +1025,7 @@ def compile_fork_default_multiseed(
                 grad_checkpointing=eff_grad_ckpt,
                 seed=s,
                 device=device,
+                alpha=config.alpha,
                 save_path=r1_save,
                 tracker=trackers[s],
                 warm_start=False,
@@ -1039,7 +1066,13 @@ def compile_fork_default_multiseed(
                 c2 = spec_by_seed[s].get("cache_r2_path")
                 f2 = Path(c2) if c2 else None
                 if f2 is not None and f2.exists():
-                    seqs_r2_by_seed[s] = torch.load(f2, map_location="cpu", weights_only=False)["seqs"]
+                    obj2 = torch.load(f2, map_location="cpu", weights_only=False)
+                    seqs_r2_by_seed[s] = obj2["seqs"]
+                    pt2 = obj2.get("timing", {})
+                    if pt2.get("prefix_gen_sec", 0.0) > 0:
+                        trackers[s].record_stage("prefix_gen", float(pt2["prefix_gen_sec"]))
+                    if pt2.get("logit_cache_sec", 0.0) > 0:
+                        trackers[s].record_stage("logit_cache", float(pt2["logit_cache_sec"]))
                 else:
                     uncached_r2_seeds.append(s)
 
@@ -1161,7 +1194,12 @@ def compile_fork_default_multiseed(
                     if c2:
                         f2 = Path(c2)
                         f2.parent.mkdir(parents=True, exist_ok=True)
-                        torch.save({"seqs": seqs_r2_by_seed[s]}, f2)
+                        tmp_f2 = f2.with_name(f".{f2.name}.{os.getpid()}.tmp")
+                        torch.save(
+                            {"seqs": seqs_r2_by_seed[s], "timing": {"prefix_gen_sec": r2_gen_sec, "logit_cache_sec": r2_cache_sec}},
+                            tmp_f2,
+                        )
+                        os.replace(tmp_f2, f2)
 
             student.to(device)
             for s in r2_seeds:
@@ -1201,6 +1239,7 @@ def compile_fork_default_multiseed(
                     grad_checkpointing=eff_grad_ckpt,
                     seed=s + 1000,
                     device=device,
+                    alpha=config.alpha,
                     save_path=spec_by_seed[s]["save_path"],
                     tracker=trackers[s],
                     warm_start=True,

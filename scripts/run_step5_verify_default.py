@@ -245,7 +245,7 @@ def main() -> None:
     for gi, (suite_tuple, group_variants) in enumerate(groups):
         eff_max_len = args.max_model_len
         if args.eval_max_new_tokens is not None:
-            eff_max_len = max(eff_max_len or 0, int(args.eval_max_new_tokens) + 1024)
+            eff_max_len = max(eff_max_len or 0, int(args.eval_max_new_tokens) + 1536)
         n_loras = sum(1 for _, ads, _ in group_variants if ads)
         evaluate_variants_single_vllm_session(
             base_model=args.m2_base,

@@ -575,7 +575,7 @@ def save_generations(spec: BenchmarkSpec, gens: Sequence[Sequence[str]], tag: st
     payload = {"suite": spec.name, "n_samples": spec.n_samples, "max_new_tokens": spec.max_new_tokens,
                "temperature": spec.temperature, "problem_ids": [it["id"] for it in spec.items],
                "generations": [list(g) for g in gens]}
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     with gzip.open(tmp, "wt", compresslevel=1, encoding="utf-8") as f:
         json.dump(payload, f)
     os.replace(tmp, path)
@@ -777,6 +777,12 @@ def evaluate_variants_single_vllm_session(
                     exported_peft[vname] = peft_dir
                     if eff_rank > eff_max_lora_rank:
                         eff_max_lora_rank = _snap_vllm_lora_rank(eff_rank)
+        except ValueError as e:
+            print(f"[vLLM Multi-LoRA] PEFT export incompatible ({e}); falling back to merged eval.", flush=True)
+            shutil.rmtree(tmp_root, ignore_errors=True)
+            tmp_root = None
+            exported_peft.clear()
+            use_merged = True
         except BaseException:
             shutil.rmtree(tmp_root, ignore_errors=True)
             raise
@@ -1087,11 +1093,11 @@ def run_evaluation_job(
     eff_max_seqs, eff_max_batched = recommend_vllm_limits(model, eff_max_len)
     assert_no_think = prompt_mode == "instruct"
     ctx = MergedModelContext(model, adapters)
-    with tracker.stage("eval"):
-        with ctx as resolved_path:
-            if ctx.merge_sec > 0:
-                tracker.record_stage("merge", ctx.merge_sec)
-            report["meta"]["merge_sec"] = ctx.merge_sec
+    with ctx as resolved_path:
+        if ctx.merge_sec > 0:
+            tracker.record_stage("merge", ctx.merge_sec)
+        report["meta"]["merge_sec"] = ctx.merge_sec
+        with tracker.stage("eval"):
             evaluator = VLLMEvaluator(
                 resolved_path,
                 seed=seed,
@@ -1118,12 +1124,13 @@ def run_evaluation_job(
                 )
             finally:
                 evaluator.close()
-        if release_gpu_when_generated:
-            signal_gpu_released()
-        scored = _score_raw_suites_cpu(
-            specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think,
-            tag=f"{Path(str(model)).name}__{prompt_mode}__{out_file.stem}",
-        )
+    # Exit CUDA-synchronized eval stage BEFORE releasing GPU to the next pipeline job!
+    if release_gpu_when_generated:
+        signal_gpu_released()
+    scored = _score_raw_suites_cpu(
+        specs, raw_by_suite, mc_res, gen_sec, assert_no_think=assert_no_think,
+        tag=f"{Path(str(model)).name}__{prompt_mode}__{out_file.stem}",
+    )
     for suite_name, sp in zip(pending, specs):
         res = scored[sp.name]
         report["benchmarks"][suite_name] = res

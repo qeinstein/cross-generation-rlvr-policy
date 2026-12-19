@@ -61,17 +61,17 @@ def normalize_math_answer(ans: str | None) -> str:
     s = re.sub(r"\\frac\s*\{([^{}]+)\}\s*([0-9a-zA-Z])", r"\\frac{\1}{\2}", s)
     s = s.replace("\\cdot", "*").replace("\\times", "*")
     s = s.replace("\\%", "%").replace("\\,", "").replace("\\!", "").replace("\\;", "")
-    s = s.replace(" ", "")
-    # Remove thousands-separator commas ONLY when inside numbers like 1,000 (not tuples like (1,2))
+    # Remove thousands-separator commas BEFORE stripping spaces so "1,000" -> "1000" while "1, 123" stays a list!
     if not (s.startswith("(") or s.startswith("[")):
         s = re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", s)
+    s = s.replace(" ", "")
     # Strip trailing period
     s = s.rstrip(".")
-    # Canonicalize simple leading + or leading zeros on integers (e.g. AIME "042" == "42")
+    # Canonicalize simple leading + or leading zeros on integers without int() (avoids 4300-digit ValueError!)
     if s.startswith("+") and len(s) > 1:
         s = s[1:]
     if re.fullmatch(r"0+\d+", s):
-        s = str(int(s))
+        s = s.lstrip("0") or "0"
     return s
 
 
@@ -181,15 +181,22 @@ def _sympy_equal(p: str, g: str) -> bool:
             return False
         if not hasattr(ep, "free_symbols") or not hasattr(eg, "free_symbols"):
             return False
-        # Fast numeric check if expression has no free symbols: return immediately on finite values
+        # Fast numeric check if expression has no free symbols; avoid float64 precision loss above 1e14
         if not ep.free_symbols and not eg.free_symbols:
             try:
                 vp = complex(ep.evalf(15))
                 vg = complex(eg.evalf(15))
                 if all(math.isfinite(x) for x in (vp.real, vp.imag, vg.real, vg.imag)):
                     if abs(vp.imag) < 1e-7 and abs(vg.imag) < 1e-7:
-                        return _numbers_equal(vp.real, vg.real)
-                    return abs(vp - vg) <= 1e-4 * max(1.0, abs(vp), abs(vg))
+                        if max(abs(vp.real), abs(vg.real)) < 1e14:
+                            return _numbers_equal(vp.real, vg.real)
+                        # Above 1e14, float64 loses lower bits: only short-circuit clearly unequal values
+                        if not math.isclose(vp.real, vg.real, rel_tol=1e-4, abs_tol=1e-6):
+                            return False
+                    elif max(abs(vp), abs(vg)) < 1e14:
+                        return abs(vp - vg) <= 1e-4 * max(1.0, abs(vp), abs(vg))
+                    elif abs(vp - vg) > 1e-4 * max(1.0, abs(vp), abs(vg)):
+                        return False
             except Exception:
                 pass
         # Fast randomized point-evaluation screen for symbolic expressions before simplify()
@@ -248,7 +255,17 @@ def _math_answers_match_scalar(pred_norm: str, gold_norm: str, use_sympy: bool) 
         if _math_answers_match_scalar(p_rhs, gold_norm, use_sympy):
             return True
 
-    # Tuple / interval / comma-separated list matching: e.g. "(1/2, 3)" vs "(\frac{1}{2}, 3)"
+    # Unbracketed top-level comma list FIRST (handles "(1, 1/2), (3, 4)" and "0.5, 2" before outer-bracket strip!)
+    if "," in pred_norm and "," in gold_norm:
+        p_elems = _split_top_level_commas(pred_norm)
+        g_elems = _split_top_level_commas(gold_norm)
+        if len(p_elems) == len(g_elems) and len(p_elems) > 1:
+            return all(
+                _math_answers_match_scalar(normalize_math_answer(pe), normalize_math_answer(ge), use_sympy)
+                for pe, ge in zip(p_elems, g_elems)
+            )
+
+    # Tuple / interval / bracketed list matching: e.g. "(1/2, 3)" vs "(\frac{1}{2}, 3)"
     for lbr, rbr in (("(", ")"), ("[", "]"), ("(", "]"), ("[", ")")):
         if (
             pred_norm.startswith(lbr)
@@ -264,19 +281,14 @@ def _math_answers_match_scalar(pred_norm: str, gold_norm: str, use_sympy: bool) 
                     for pe, ge in zip(p_elems, g_elems)
                 )
 
-    # Unbracketed comma-separated list matching: e.g. "0.5, 2" vs "\frac{1}{2}, 2"
-    if "," in pred_norm and "," in gold_norm:
-        p_elems = _split_top_level_commas(pred_norm)
-        g_elems = _split_top_level_commas(gold_norm)
-        if len(p_elems) == len(g_elems) and len(p_elems) > 1:
-            return all(
-                _math_answers_match_scalar(normalize_math_answer(pe), normalize_math_answer(ge), use_sympy)
-                for pe, ge in zip(p_elems, g_elems)
-            )
-
-    # Exact arbitrary-precision integer equality (avoids float64 precision loss above 2^53)
+    # Exact arbitrary-precision integer equality via canonical strings (immune to Python 4300-digit int() limit!)
     if re.fullmatch(r"-?\d+", pred_norm) and re.fullmatch(r"-?\d+", gold_norm):
-        return int(pred_norm) == int(gold_norm)
+        def _canon_int(x: str) -> str:
+            neg = x.startswith("-")
+            d = (x[1:] if neg else x).lstrip("0") or "0"
+            return f"-{d}" if (neg and d != "0") else d
+
+        return _canon_int(pred_norm) == _canon_int(gold_norm)
 
     pf, gf = _to_float(pred_norm), _to_float(gold_norm)
     if pf is not None and gf is not None:
@@ -307,30 +319,43 @@ def extract_python_code(raw: str, prompt_prefix: str = "", entry_point: str | No
     """Extract executable Python code from model completion."""
     text = raw or ""
     if "```" in text:
-        m = re.search(r"```(?:python|py)?\s*\n(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
-        if m:
-            text = m.group(1)
+        # 0. If the very first ``` appears mid-line after code (e.g. base-mode `    return x + 1```\n...`),
+        #    it closes the prompt's already-open code block rather than opening a new fenced block.
+        first_idx = text.find("```")
+        line_start = text.rfind("\n", 0, first_idx) + 1
+        if text[line_start:first_idx].strip():
+            text = text[:first_idx]
         else:
-            # Handle unclosed opening fence (e.g. truncated instruct completion) before assuming a closing fence
-            m_open_py = re.search(r"```(?:python|py)[ \t]*\n(.*)", text, flags=re.DOTALL | re.IGNORECASE)
-            if m_open_py:
-                text = m_open_py.group(1)
-            elif text.lstrip().startswith("```"):
-                m_open_bare = re.match(r"\s*```[^\n]*\n(.*)", text, flags=re.DOTALL)
-                text = m_open_bare.group(1) if m_open_bare else text.lstrip()[3:]
+            # 1. Prefer line-anchored explicit ```python / ```py blocks (beats bare example blocks)
+            m_py = re.search(r"(?:^|\n)[ \t]*```(?:python|py)[ \t]*\n(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
+            if m_py:
+                text = m_py.group(1)
             else:
-                before, _, after = text.partition("```")
-                # If pre-fence looks like natural-language prose and post-fence starts with code after newline,
-                # treat as an unclosed bare opening fence; otherwise treat as base-mode closing fence.
-                m_after_nl = re.match(r"[ \t]*\n(.*)", after, flags=re.DOTALL)
-                if (
-                    m_after_nl
-                    and not re.search(r"\b(def|class|return|import|from|for|while|if)\b", before)
-                    and re.search(r"\b(def|class|import|from|return)\b", m_after_nl.group(1))
-                ):
-                    text = m_after_nl.group(1)
+                # 2. Line-anchored closed bare fence block
+                m_bare = re.search(r"(?:^|\n)[ \t]*```[ \t]*\n(.*?)```", text, flags=re.DOTALL)
+                if m_bare:
+                    text = m_bare.group(1)
                 else:
-                    text = before
+                    # 3. Unclosed explicit ```python / ```py fence (truncated instruct completion)
+                    m_open_py = re.search(r"(?:^|\n)[ \t]*```(?:python|py)[ \t]*\n(.*)", text, flags=re.DOTALL | re.IGNORECASE)
+                    if m_open_py:
+                        text = m_open_py.group(1)
+                    elif text.lstrip().startswith("```"):
+                        m_open_bare = re.match(r"\s*```[^\n]*\n(.*)", text, flags=re.DOTALL)
+                        text = m_open_bare.group(1) if m_open_bare else text.lstrip()[3:]
+                    else:
+                        before, _, after = text.partition("```")
+                        # If pre-fence has no line-start Python statements and post-fence starts with code after newline,
+                        # treat as an unclosed bare opening fence; otherwise treat as base-mode closing fence.
+                        m_after_nl = re.match(r"[ \t]*\n(.*)", after, flags=re.DOTALL)
+                        if (
+                            m_after_nl
+                            and not re.search(r"^\s*(?:def|class|return|import|from|for|while|if)\b", before, flags=re.M)
+                            and re.search(r"^\s*(?:def|class|import|from|return)\b", m_after_nl.group(1), flags=re.M)
+                        ):
+                            text = m_after_nl.group(1)
+                        else:
+                            text = before
     if entry_point and prompt_prefix:
         if re.search(rf"\bdef\s+{re.escape(entry_point)}\s*\(", text):
             # Preserve any imports AND helper functions defined before def entry_point(...) (e.g. HumanEval/32,38,50)
@@ -432,7 +457,9 @@ class SandboxSlots:
         self.n = max(1, int(n))
         self._sem = _th.Semaphore(self.n)
         base = directory or os.environ.get("RLVR_SANDBOX_SLOT_DIR") or (
-            "/dev/shm/rlvr_sandbox_slots" if os.path.isdir("/dev/shm") else os.path.join(_tf.gettempdir(), "rlvr_sandbox_slots")
+            "/dev/shm/rlvr_sandbox_slots"
+            if (os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK))
+            else os.path.join(_tf.gettempdir(), "rlvr_sandbox_slots")
         )
         os.makedirs(base, exist_ok=True)
         self.paths = [os.path.join(base, f"slot_{i}") for i in range(self.n)]
@@ -523,13 +550,27 @@ def _run_py_file_isolated(
             except Exception:
                 pass
         return False, ""
-    except Exception:
+    except BaseException as exc:
         if proc is not None and proc.poll() is None:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:
+                pass
+        if not isinstance(exc, Exception):
+            raise
         return False, ""
+    finally:
+        if proc is not None:
+            for stream in (proc.stdin, proc.stdout):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
 
 
 def run_code_test_isolated(
@@ -552,8 +593,8 @@ def run_code_test_isolated(
         with tempfile.NamedTemporaryFile(
             "w", suffix=".py", dir=_SHM_TMP_DIR, delete=False, encoding="utf-8"
         ) as f:
-            f.write(script)
             tmp_path = f.name
+            f.write(script)
         return _run_py_file_isolated(
             tmp_path, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb, stdin_data=stdin_data
         )
@@ -662,8 +703,8 @@ def verify_stdio_problem(
         with tempfile.NamedTemporaryFile(
             "w", suffix=".py", dir=_SHM_TMP_DIR, delete=False, encoding="utf-8"
         ) as f:
-            f.write(code)
             tmp_path = f.name
+            f.write(code)
         for tc in test_cases:
             inp = str(tc.get("input", ""))
             expected = str(tc.get("output", "")).strip()

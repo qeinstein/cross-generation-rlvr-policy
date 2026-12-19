@@ -73,10 +73,14 @@ def _set_use_cache_all(model: torch.nn.Module, flag: bool) -> None:
 
 
 def _move_optimizer_state(opt: torch.optim.Optimizer, device: str) -> None:
+    is_cuda = str(device).startswith("cuda")
     for state in opt.state.values():
         for k, v in state.items():
+            # AdamW(capturable=False) requires state["step"] to remain a CPU tensor!
+            if k == "step":
+                continue
             if isinstance(v, torch.Tensor):
-                state[k] = v.to(device, non_blocking=True)
+                state[k] = v.to(device, non_blocking=is_cuda)
 
 
 def _dedup_topk_teacher_ids(cand_stu: torch.Tensor, stu_to_tea: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -685,6 +689,7 @@ def main() -> None:
 
     ad_pt = ad_dir / f"online_ct_opd_{args.scale.lower()}_s{args.seed}.pt"
     save_rank_adapters(adapters, ad_pt)
+    hf_merge_cache.clear()
     del student, adapters, opt, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
     _cleanup_gpu()
 

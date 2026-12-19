@@ -250,13 +250,32 @@ def test_verifier_audit_fixes_helpers_bigint_halfbrace_and_syntax():
     out = extract_python_code(he_completion, prompt_prefix=he_prompt, entry_point="find_zero")
     assert "def poly(xs, x):" in out and "def find_zero(xs):" in out
 
-    # Unclosed bare fence after prose must extract code, not prose
-    prose_fence = "Here is the code:\n```\ndef foo(x):\n    return x * 2"
+    # Unclosed bare fence after prose containing English "for"/"from"/"if" must extract code, not prose
+    prose_fence = "Here is a Python solution for the problem:\n```\ndef foo(x):\n    return x * 2"
     assert extract_python_code(prose_fence) == "def foo(x):\n    return x * 2"
 
-    # Arbitrary-precision big integers must not collide via float64 precision loss
+    # Bare example block before ```python block must pick the ```python block
+    ex_then_py = "Example:\n```\nInput: 3\nOutput: 6\n```\nSolution:\n```python\ndef solve(x):\n    return x * 2\n```"
+    assert extract_python_code(ex_then_py) == "def solve(x):\n    return x * 2\n"
+
+    # Base-mode inline closing fence followed by prose + another block must extract the leading base code
+    inline_close = "    return x + 1```\nExplanation:\n```python\nprint(add(1, 2))\n```"
+    assert extract_python_code(inline_close) == "    return x + 1"
+
+    # Arbitrary-precision big integers AND >4300-digit degenerate outputs must not collide or raise ValueError
     assert not math_answers_match(str(10**20), str(10**20 + 1), use_sympy=False)
     assert math_answers_match(str(10**20), str(10**20), use_sympy=False)
+    assert not math_answers_match("0" * 5000, "1", use_sympy=False)
+    assert math_answers_match("0" * 5000, "0", use_sympy=False)
+    assert not math_answers_match("1" * 5000, "1" * 4999 + "2", use_sympy=False)
+    assert math_answers_match("-" + "9" * 5000, "-" + "9" * 5000, use_sympy=False)
+
+    # Comma-separated lists of tuples/intervals AND thousands-comma vs number lists
+    assert math_answers_match("(1, 1/2), (3, 4)", r"(1, \frac{1}{2}), (3, 4)", use_sympy=False)
+    assert math_answers_match("[0, 0.5], [2, 3]", r"[0, \frac{1}{2}], [2, 3]", use_sympy=False)
+    assert math_answers_match("1,000", "1000", use_sympy=False)
+    assert not math_answers_match("1, 123", "1123", use_sympy=False)
+    assert math_answers_match("1.0, 123", "1, 123", use_sympy=False)
 
     # Half-braced \frac1{2} and \frac{1}2 normalization (works both with and without SymPy)
     assert math_answers_match(r"\frac1{2}", "0.5", use_sympy=False)
@@ -313,23 +332,43 @@ def test_gpu_profile_and_default_recipe_and_pipeline_hardening():
     ok_14b, util_14b, sleep_14b = gprof.can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-14B-Base", 64, profile=p80)
     assert ok_14b and sleep_14b and util_14b >= 0.45
 
-    # 3. Verify gpu_pipeline backup ignores ct_r1/ct_r2/pool caches and sharding preserves dependencies
+    # Local merged/RELEX directory config.json fallback detects 14B and Qwen3.5 VLM even with opaque dir name
+    import json
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="vllm_merged_opaque_") as td:
+        Path(td, "config.json").write_text(json.dumps({"hidden_size": 5120, "num_hidden_layers": 40}), encoding="utf-8")
+        assert gprof.is_14b_plus_model(td)
+        assert not gprof.is_mid_7b_9b_model(td)
+        Path(td, "config.json").write_text(json.dumps({"model_type": "qwen3_5", "vision_config": {}}), encoding="utf-8")
+        assert gprof.is_hybrid_or_vlm_model(td)
+
+    # 3. Verify gpu_pipeline backup ignores ct_r1/ct_r2/pool caches and sharding preserves ALL dependencies (N=2,3,4)
     src_gp = (ROOT / "scripts/gpu_pipeline.py").read_text(encoding="utf-8")
     for pat in ('"**/ct_r1_*"', '"**/ct_r2_*"', '"**/pool_*"'):
         assert pat in src_gp, f"Missing backup ignore pattern {pat}"
     jobs = gp.build_jobs()
-    s1 = gp.partition_jobs_by_shard(jobs, 1, 2)
-    s2 = gp.partition_jobs_by_shard(jobs, 2, 2)
-    assert len(s1) + len(s2) == len(jobs)
-    assert {j.name for j in s1}.isdisjoint({j.name for j in s2})
-    # Every job whose required file is produced by another job in `jobs` must be in the same shard as its producer
     all_producers = {o: j.name for j in jobs for o in j.outputs}
-    for shard in (s1, s2):
-        shard_names = {j.name for j in shard}
-        for j in shard:
-            for req in j.requires:
-                if req in all_producers:
-                    assert all_producers[req] in shard_names, f"{j.name} separated from producer {all_producers[req]}"
+    for n_shards in (2, 3, 4):
+        shards = [gp.partition_jobs_by_shard(jobs, k, n_shards) for k in range(1, n_shards + 1)]
+        assert sum(len(sh) for sh in shards) == len(jobs)
+        seen = set()
+        for sh in shards:
+            shard_names = {j.name for j in sh}
+            assert seen.isdisjoint(shard_names)
+            seen |= shard_names
+            for j in sh:
+                for req in j.requires:
+                    if req in all_producers:
+                        assert all_producers[req] in shard_names, (
+                            f"N={n_shards}: {j.name} separated from producer {all_producers[req]} for {req}"
+                        )
+
+    # 4. Verify run_offline_baselines appends compute ledger BEFORE vLLM eval and _move_optimizer_state skips "step"
+    src_ob = (ROOT / "scripts/run_offline_baselines.py").read_text(encoding="utf-8")
+    assert src_ob.index("trackers_sft[s].append_ledger(") < src_ob.index("evaluate_variants_single_vllm_session(")
+    for rel in ("scripts/run_online_baselines.py", "scripts/run_online_ct_opd.py"):
+        src_on = (ROOT / rel).read_text(encoding="utf-8")
+        assert 'if k == "step":' in src_on, f"{rel} must skip AdamW state['step'] in _move_optimizer_state"
 
 
 def test_torch_relex_inplace_matches_state_dict_and_runner_helpers():
@@ -366,16 +405,19 @@ def test_torch_relex_inplace_matches_state_dict_and_runner_helpers():
     ref_sd, ref_stats = extrapolate_relex_lora_into_base_sd(base_sd, snaps, target_step=20, out_dtype=torch.bfloat16)
     unwrap_rank_adapters_no_merge(m)
     inp_stats = extrapolate_relex_lora_inplace(m, snaps, target_step=20)
-    assert ref_stats["extrapolated_tensors"] == inp_stats["extrapolated_tensors"] == 2
+    assert ref_stats["n_tensors_extrapolated"] == inp_stats["n_tensors_extrapolated"] == 2
     for k, ref_v in ref_sd.items():
         assert torch.equal(m.state_dict()[k].cpu(), ref_v), f"Mismatch on {k}"
 
     if HAS_NUMPY:
+        from src.eval_harness.benchmarks import BenchmarkSpec
         from src.eval_harness.runner import _ljf_suite_sort_key, _snap_vllm_lora_rank, recommend_max_model_len
         assert _snap_vllm_lora_rank(65) == 128
         assert _snap_vllm_lora_rank(64) == 64
         assert recommend_max_model_len(["humaneval_plus", "livecodebench"]) >= 3072
-        assert _ljf_suite_sort_key("aime_24_26", 4096) < _ljf_suite_sort_key("gsm8k", 4096)
+        sp_aime = BenchmarkSpec(name="aime_24_26", kind="math", items=[], max_new_tokens=4096)
+        sp_gsm = BenchmarkSpec(name="gsm8k", kind="math", items=[], max_new_tokens=4096)
+        assert _ljf_suite_sort_key(sp_aime) > _ljf_suite_sort_key(sp_gsm)
 
 
 if __name__ == "__main__":

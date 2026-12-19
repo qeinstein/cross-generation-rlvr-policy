@@ -32,8 +32,10 @@ EOF
 # CPU unit tests must pass in this exact environment before any GPU job starts.
 PYTHONPATH=. "$VENV/bin/python" -m pytest -q tests/ -x
 
-# Restore compiled adapters, OLMo-3 teacher, and backed-up pod evals/state from the private artifacts repo.
-"$VENV/bin/python" - <<'EOF'
+# Restore compiled adapters, OLMo-3 teacher, and backed-up pod evals/state atomically from the private artifacts repo.
+HF_HUB_ENABLE_HF_TRANSFER=1 "$VENV/bin/python" - <<'EOF'
+import os
+import shutil
 from pathlib import Path
 from huggingface_hub import HfApi, hf_hub_download
 repo = "Fluxx08/cross-generation-rlvr-artifacts"
@@ -52,9 +54,15 @@ for f in HfApi().list_repo_files(repo):
         if not dst.exists():
             dst.parent.mkdir(parents=True, exist_ok=True)
             src = hf_hub_download(repo, f)
-            dst.write_bytes(Path(src).read_bytes())
+            tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+            try:
+                shutil.copyfile(src, tmp)
+                os.replace(tmp, dst)
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
             print("restored", dst)
 EOF
 
-nohup "$VENV/bin/python" -u scripts/gpu_pipeline.py < /dev/null > /workspace/pipeline.log 2>&1 &
+nohup "$VENV/bin/python" -u scripts/gpu_pipeline.py "$@" < /dev/null > /workspace/pipeline.log 2>&1 &
 echo "PIPELINE LAUNCHED pid=$!"
