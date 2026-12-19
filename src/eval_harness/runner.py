@@ -312,18 +312,20 @@ class VLLMEvaluator:
             if "quantization" in kwargs:
                 print(f"[vLLM] quantization={kwargs['quantization']} unsupported ({e}); falling back to BF16", flush=True)
                 kwargs.pop("quantization", None)
-                try:
-                    self.llm = _init_llm(kwargs)
-                except Exception as e2:
-                    if kwargs.get("kv_cache_dtype", "auto") != "auto":
-                        print(f"[vLLM] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e2}); falling back to 'auto'", flush=True)
-                        kwargs["kv_cache_dtype"] = "auto"
-                        self.llm = _init_llm(kwargs)
-                    else:
-                        raise
+                self.llm = _init_llm(kwargs)
             elif kwargs.get("kv_cache_dtype", "auto") != "auto":
                 print(f"[vLLM] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e}); falling back to 'auto'", flush=True)
                 kwargs["kv_cache_dtype"] = "auto"
+                self.llm = _init_llm(kwargs)
+            elif int(kwargs.get("max_num_batched_tokens", 0)) > 8192 or int(kwargs.get("max_num_seqs", 0)) > 128:
+                # Auto-recover from tight KV cache / activation profiling OOM by halving batch/graph caps
+                kwargs["max_num_seqs"] = max(64, min(256, int(kwargs["max_num_seqs"]) // 2))
+                kwargs["max_num_batched_tokens"] = max(4096, min(8192, int(kwargs["max_num_batched_tokens"]) // 2))
+                print(
+                    f"[vLLM] init failed ({e}); retrying with conservative limits "
+                    f"max_num_seqs={kwargs['max_num_seqs']}, max_num_batched_tokens={kwargs['max_num_batched_tokens']}",
+                    flush=True,
+                )
                 self.llm = _init_llm(kwargs)
             else:
                 raise

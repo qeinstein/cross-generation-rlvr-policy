@@ -1147,6 +1147,35 @@ def _run_fused_grpo_multirun(args) -> None:
             rollout_stack.enter_context(vllm_rollout_engine)
 
         for cur_seed in pending_seeds:
+            ckpt_root = Path(args.ckpt_dir) / f"{args.scale}_grpo_{tag_prefix}_s{cur_seed}"
+            ckpt_root.mkdir(parents=True, exist_ok=True)
+            out_file = _out_path(cur_seed)
+            final_lora_pt = ckpt_root / "final_lora.pt"
+            snap_file = ckpt_root / "_relex_snaps.pt"
+            existing_report: dict | None = None
+            if out_file.exists() and final_lora_pt.exists():
+                try:
+                    cand_rep = json.loads(out_file.read_text(encoding="utf-8"))
+                    if len(cand_rep.get("step_logs", [])) >= args.steps:
+                        existing_report = cand_rep
+                except Exception:
+                    existing_report = None
+
+            if existing_report is not None:
+                need_relex_rebuild = bool(
+                    need_relex and not existing_report.get("relex_eval") and not snap_file.exists()
+                )
+                steps_to_run = max(args.relex_steps) if need_relex_rebuild else 0
+                if steps_to_run == 0:
+                    print(f"[fused_grpo s{cur_seed}] Resuming from saved final_lora.pt (0 training steps needed)", flush=True)
+                else:
+                    print(
+                        f"[fused_grpo s{cur_seed}] Resuming saved final_lora.pt; running only steps 1..{steps_to_run} for RELEX",
+                        flush=True,
+                    )
+            else:
+                steps_to_run = args.steps
+
             torch.manual_seed(cur_seed)
             random.seed(cur_seed)
             for ad in lora_ads.values():
@@ -1168,16 +1197,20 @@ def _run_fused_grpo_multirun(args) -> None:
 
                 scheduler = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
 
-            if args.domain == "code":
-                pool = load_code_train_pool(seed=cur_seed, prompt_mode=args.prompt_mode, tokenizer=tok)
+            if steps_to_run > 0:
+                if args.domain == "code":
+                    pool = load_code_train_pool(seed=cur_seed, prompt_mode=args.prompt_mode, tokenizer=tok)
+                else:
+                    pool = load_math_train_pool(seed=cur_seed, prompt_mode=args.prompt_mode, tokenizer=tok)
             else:
-                pool = load_math_train_pool(seed=cur_seed, prompt_mode=args.prompt_mode, tokenizer=tok)
+                pool = []
 
-            ckpt_root = Path(args.ckpt_dir) / f"{args.scale}_grpo_{tag_prefix}_s{cur_seed}"
-            ckpt_root.mkdir(parents=True, exist_ok=True)
-            out_file = _out_path(cur_seed)
             tracker = ComputeTracker(run_id=ckpt_root.name, scale=args.scale, method="grpo", n_gpus=1)
-            use_curve = bool(args.curve_steps and (args.curve_seed is None or int(args.curve_seed) == cur_seed))
+            use_curve = bool(
+                existing_report is None
+                and args.curve_steps
+                and (args.curve_seed is None or int(args.curve_seed) == cur_seed)
+            )
             relex_snaps: list[tuple[int, dict]] = []
             curve_ckpts: dict[int, dict] = {}
             step_logs: list[dict] = []
@@ -1185,7 +1218,7 @@ def _run_fused_grpo_multirun(args) -> None:
             t_train_start = time.perf_counter()
 
             with tracker.stage("online_train"):
-                for step in range(1, args.steps + 1):
+                for step in range(1, steps_to_run + 1):
                     batch_pairs = [pool[(pool_idx + j) % len(pool)] for j in range(args.prompts_per_step)]
                     pool_idx += args.prompts_per_step
                     prompts = [p for p, _ in batch_pairs]
@@ -1348,44 +1381,49 @@ def _run_fused_grpo_multirun(args) -> None:
                         }
                     print(f"[grpo s{cur_seed} step {step}/{args.steps}] {step_logs[-1]}", flush=True)
 
-            final_train_sec = round(float(tracker.stage_seconds.get("online_train", time.perf_counter() - t_train_start)), 2)
-            final_lora_pt = ckpt_root / "final_lora.pt"
-            save_rank_adapters(lora_ads, final_lora_pt, dtype=torch.bfloat16)
             if len(relex_snaps) >= 2:
-                snap_file = ckpt_root / "_relex_snaps.pt"
                 torch.save(relex_snaps, snap_file)
-                relex_snap_paths[cur_seed] = snap_file
                 relex_snaps.clear()
+            if snap_file.exists() and (existing_report is None or not existing_report.get("relex_eval")):
+                relex_snap_paths[cur_seed] = snap_file
 
-            meta_d = dict(vars(args))
-            meta_d["method"] = "grpo"
-            meta_d["seed"] = cur_seed
-            meta_d["output"] = str(out_file)
-            report = {
-                "meta": meta_d,
-                "step_logs": step_logs,
-                "relex_stats": None,
-                "curve_ckpts": curve_ckpts,
-                "final_train_sec": final_train_sec,
-                "final_total_gpu_sec": round(args.prior_compile_sec + final_train_sec, 2),
-                "compute": tracker.summary(),
-                "final_ckpt": None,
-                "final_lora_pt": str(final_lora_pt),
-                "relex_ckpt": None,
-                "curve_evals": {},
-            }
-            tracker.append_ledger()
-            atomic_write_json(out_file, report)
+            if existing_report is not None:
+                report = existing_report
+                curve_ckpts = {int(k): v for k, v in (report.get("curve_ckpts") or {}).items()}
+            else:
+                final_train_sec = round(float(tracker.stage_seconds.get("online_train", time.perf_counter() - t_train_start)), 2)
+                save_rank_adapters(lora_ads, final_lora_pt, dtype=torch.bfloat16)
+                meta_d = dict(vars(args))
+                meta_d["method"] = "grpo"
+                meta_d["seed"] = cur_seed
+                meta_d["output"] = str(out_file)
+                report = {
+                    "meta": meta_d,
+                    "step_logs": step_logs,
+                    "relex_stats": None,
+                    "curve_ckpts": curve_ckpts,
+                    "final_train_sec": final_train_sec,
+                    "final_total_gpu_sec": round(args.prior_compile_sec + final_train_sec, 2),
+                    "compute": tracker.summary(),
+                    "final_ckpt": None,
+                    "final_lora_pt": str(final_lora_pt),
+                    "relex_ckpt": None,
+                    "curve_evals": {},
+                }
+                tracker.append_ledger()
+                atomic_write_json(out_file, report)
             reports_by_seed[cur_seed] = (out_file, report)
 
             if args.eval_curve and curve_ckpts:
                 for st_num in sorted(curve_ckpts.keys()):
-                    vk = f"s{cur_seed}__step_{st_num}"
-                    eval_variants.append((vk, [AdapterSpec(path=curve_ckpts[st_num]["path"], scale=1.0)], cur_seed))
-                    variant_meta[vk] = (cur_seed, f"step_{st_num}")
-            vk_f = f"s{cur_seed}__final"
-            eval_variants.append((vk_f, [AdapterSpec(path=str(final_lora_pt), scale=1.0)], cur_seed))
-            variant_meta[vk_f] = (cur_seed, "final")
+                    if f"step_{st_num}" not in (report.get("curve_evals") or {}):
+                        vk = f"s{cur_seed}__step_{st_num}"
+                        eval_variants.append((vk, [AdapterSpec(path=curve_ckpts[st_num]["path"], scale=1.0)], cur_seed))
+                        variant_meta[vk] = (cur_seed, f"step_{st_num}")
+            if not report.get("final_eval"):
+                vk_f = f"s{cur_seed}__final"
+                eval_variants.append((vk_f, [AdapterSpec(path=str(final_lora_pt), scale=1.0)], cur_seed))
+                variant_meta[vk_f] = (cur_seed, "final")
             del opt, scheduler
 
     hf_merge_cache.clear()
@@ -1436,7 +1474,6 @@ def _run_fused_grpo_multirun(args) -> None:
                 relex_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
                 try:
                     snaps = torch.load(snap_file, map_location="cpu", weights_only=True)
-                    snap_file.unlink(missing_ok=True)
                     ok_fast, r_stats = extrapolate_relex_lora_to_safetensors_dir(
                         args.m2_base,
                         snaps,
@@ -1481,11 +1518,12 @@ def _run_fused_grpo_multirun(args) -> None:
                         on_variant_done=_on_relex_done,
                         release_gpu_when_generated=(r_idx == len(relex_seeds) - 1),
                     )
+                    # Only remove temp RELEX snapshots AFTER relex_eval succeeded (preserve on crash for resume!)
+                    snap_file.unlink(missing_ok=True)
                 finally:
                     shutil.rmtree(relex_dir, ignore_errors=True)
     finally:
-        for sf in relex_snap_paths.values():
-            sf.unlink(missing_ok=True)
+        pass
 
 
 def main() -> None:

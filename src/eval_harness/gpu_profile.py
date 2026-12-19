@@ -190,16 +190,18 @@ def recommend_vllm_limits(
 
     if prof.is_80gb_class:
         if is_hybrid:
-            return 512, 32768
+            return 512, 16384
         if is_14b:
-            return (512, 32768) if enable_lora else (768, 49152)
+            # Keep max_num_batched_tokens<=16384 on 14B (151k vocab): 49152 allocates ~46GB activation/graph
+            # memory in vLLM 0.35 and starves the KV cache! 384/16384 leaves ~38GB pure BF16 KV cache.
+            return (256, 16384) if enable_lora else (384, 16384)
         if is_mid_7b_9b_model(model_id):
             if not enable_lora and max_model_len <= 3072:
-                return 1536, 65536
-            return (1024, 32768) if enable_lora else (1024, 65536)
+                return 1024, 32768
+            return (768, 32768) if enable_lora else (1024, 32768)
         if max_model_len <= 3072:
-            return 2048, 65536
-        return (1024, 32768) if enable_lora else (1536, 65536)
+            return 1536, 32768
+        return (1024, 32768) if enable_lora else (1024, 32768)
 
     # 40GB A100 / 24GB L4 safe caps
     if is_14b:
