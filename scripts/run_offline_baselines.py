@@ -281,7 +281,7 @@ def main() -> None:
 
     # 3. Fit Rank-1 LoRA SFT & DPO for ALL seeds in ONE student model load!
     prof = get_gpu_profile()
-    use_grad_ckpt = bool((args.grad_checkpointing and not prof.is_80gb_class) or _is_large_model(args.m2_base) or (not prof.is_80gb_class and _is_mid_or_large_model(args.m2_base)))
+    use_grad_ckpt = bool(args.grad_checkpointing or _is_large_model(args.m2_base) or (not prof.is_80gb_class and _is_mid_or_large_model(args.m2_base)))
     if prof.is_80gb_class:
         sft_mb = 4 if _is_large_model(args.m2_base) else (8 if _is_mid_or_large_model(args.m2_base) else 16)
         dpo_mb = 2 if _is_large_model(args.m2_base) else (4 if _is_mid_or_large_model(args.m2_base) else 8)

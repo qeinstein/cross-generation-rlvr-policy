@@ -386,7 +386,7 @@ def main() -> None:
     from src.eval_harness.gpu_profile import get_gpu_profile
 
     prof = get_gpu_profile()
-    use_grad_ckpt = bool((args.grad_checkpointing and not prof.is_80gb_class) or _is_14b_or_larger(args.m2_base) or (not prof.is_80gb_class and _is_mid_or_large(args.m2_base)))
+    use_grad_ckpt = bool(args.grad_checkpointing or _is_14b_or_larger(args.m2_base) or (not prof.is_80gb_class and _is_mid_or_large(args.m2_base)))
     if prof.is_80gb_class:
         eff_mbs = 4 if _is_14b_or_larger(args.m2_base) else 8
     else:
