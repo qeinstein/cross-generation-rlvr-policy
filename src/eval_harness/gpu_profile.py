@@ -147,9 +147,8 @@ def best_attn_implementation(model_id: str, requested: str = "auto", *, profile:
 
 
 def best_kv_cache_dtype(model_id: str, requested: str = "auto", *, profile: GPUProfile | None = None) -> str:
-    """Use native Hopper FP8 E4M3 KV cache on H100+ (SM >= 9) for standard Transformers (~1.5-1.8x faster
-    on 4096-tok suites with BF16 weights); exact BF16 ('auto') on A100 and hybrid/VLM models.
-    Override anytime via env `RLVR_KV_CACHE_DTYPE=auto`.
+    """Exact BF16 KV cache ('auto') by default for 100% parity with Steps 5-13 across A100 and H100.
+    Optional override via env `RLVR_KV_CACHE_DTYPE=fp8` (ignored on hybrid/VLM models or SM < 9).
     """
     import os
 
@@ -157,10 +156,10 @@ def best_kv_cache_dtype(model_id: str, requested: str = "auto", *, profile: GPUP
         return requested
     env_override = os.environ.get("RLVR_KV_CACHE_DTYPE", "").strip()
     if env_override:
+        prof = profile or get_gpu_profile()
+        if env_override.lower() == "fp8" and (not prof.has_cuda or prof.sm_major < 9 or is_hybrid_or_vlm_model(model_id)):
+            return "auto"
         return env_override
-    prof = profile or get_gpu_profile()
-    if prof.has_cuda and prof.sm_major >= 9 and not is_hybrid_or_vlm_model(model_id):
-        return "fp8"
     return "auto"
 
 

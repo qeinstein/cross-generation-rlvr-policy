@@ -327,8 +327,8 @@ class MergedModelContext:
             out_dir = _choose_fast_merge_dir(model_path=self.base_model)
             self._tmp_dir = out_dir
 
-        try:
-            if not _try_fast_safetensors_merge(self.base_model, self.revision, self.adapters, out_dir):
+        def _materialize(target_dir: str) -> None:
+            if not _try_fast_safetensors_merge(self.base_model, self.revision, self.adapters, target_dir):
                 load_kwargs = dict(
                     torch_dtype=torch.bfloat16,
                     device_map="cpu",
@@ -349,7 +349,7 @@ class MergedModelContext:
 
                         model = AutoModel.from_pretrained(self.base_model, **load_kwargs)
                 merge_rank_adapters_into_model(model, self.adapters)
-                model.save_pretrained(out_dir, safe_serialization=True, max_shard_size="8GB")
+                model.save_pretrained(target_dir, safe_serialization=True, max_shard_size="8GB")
                 del model
                 gc.collect()
 
@@ -357,7 +357,23 @@ class MergedModelContext:
                 if self.revision is not None:
                     tok_kw["revision"] = self.revision
                 tok = AutoTokenizer.from_pretrained(self.base_model, **tok_kw)
-                tok.save_pretrained(out_dir)
+                tok.save_pretrained(target_dir)
+
+        try:
+            try:
+                _materialize(out_dir)
+            except OSError as exc:
+                import errno
+
+                # Multi-GPU safeguard: if /dev/shm fills up mid-merge under concurrent workers, retry on disk!
+                if exc.errno == errno.ENOSPC and self._tmp_dir and str(out_dir).startswith("/dev/shm"):
+                    print(f"[MergedModelContext] /dev/shm ENOSPC during merge; retrying on disk", flush=True)
+                    shutil.rmtree(out_dir, ignore_errors=True)
+                    out_dir = tempfile.mkdtemp(prefix="vllm_merged_disk_")
+                    self._tmp_dir = out_dir
+                    _materialize(out_dir)
+                else:
+                    raise
         except BaseException:
             if self._tmp_dir and os.path.exists(self._tmp_dir):
                 shutil.rmtree(self._tmp_dir, ignore_errors=True)

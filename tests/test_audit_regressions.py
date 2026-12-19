@@ -346,8 +346,12 @@ def test_gpu_profile_and_default_recipe_and_pipeline_hardening():
     assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=True, profile=p80) == (512, 32768)
     assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=False, profile=p80) == (768, 49152)
     assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p80) == "auto"
-    assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p_h100) == "fp8"
+    assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p_h100) == "auto"
     assert gprof.best_kv_cache_dtype("Qwen/Qwen3.5-9B-Base", profile=p_h100) == "auto"
+    with mock.patch.dict(os.environ, {"RLVR_KV_CACHE_DTYPE": "fp8"}):
+        assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p_h100) == "fp8"
+        assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p80) == "auto"
+        assert gprof.best_kv_cache_dtype("Qwen/Qwen3.5-9B-Base", profile=p_h100) == "auto"
     assert gprof.best_vllm_quantization("Qwen/Qwen3-8B-Base", profile=p_h100) is None
     with mock.patch.dict(os.environ, {"RLVR_VLLM_QUANTIZATION": "fp8"}):
         assert gprof.best_vllm_quantization("Qwen/Qwen3-8B-Base", profile=p_h100) == "fp8"

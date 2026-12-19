@@ -1013,7 +1013,27 @@ class Pipeline:
                 continue
             pending_idxs.append(i)
 
-        print(f"[pipeline] Multi-GPU mode ACTIVE on GPUs {self.gpu_ids} ({len(pending_idxs)} pending jobs)", flush=True)
+        def _multi_gpu_priority(job_idx: int) -> tuple[int, int]:
+            """Longest-job-first priority so heavy jobs (14B, OLMo-4096, Qwen3.5) start early (zero idle tail)."""
+            nm = self.jobs[job_idx].name.lower()
+            score = 10
+            if "14b" in nm:
+                score += 60
+            elif "olmo" in nm or "qwen35" in nm:
+                score += 50
+            elif "8b" in nm or "llama" in nm:
+                score += 35
+            elif "4b" in nm:
+                score += 20
+            if "grpo" in nm or "17_" in nm or "16_olmo_compile" in nm:
+                score += 25
+            elif "compile_relex" in nm or "ct_opd" in nm or "opd" in nm:
+                score += 15
+            # Tie-break by earlier plan order
+            return (-score, job_idx)
+
+        pending_idxs.sort(key=_multi_gpu_priority)
+        print(f"[pipeline] Multi-GPU mode ACTIVE on GPUs {self.gpu_ids} ({len(pending_idxs)} pending jobs, LJF)", flush=True)
         try:
             while pending_idxs or self.active_by_gpu:
                 # 1. Poll running GPU jobs
