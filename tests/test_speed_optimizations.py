@@ -42,8 +42,8 @@ def test_gpu_profile_40gb_vs_80gb_limits():
     # 14B vLLM limits: tight on 40GB, full-throttle on 80GB
     assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 5632, profile=prof_40) == (32, 4096)
     assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, profile=prof_40) == (64, 4096)
-    assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 6144, profile=prof_80_h100) == (256, 32768)
-    assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, profile=prof_80_h100) == (512, 32768)
+    assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 6144, enable_lora=False, profile=prof_80_h100) == (768, 49152)
+    assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=True, profile=prof_80_h100) == (512, 32768)
 
     # Compile limits scale cleanly from 40GB -> 80GB without overriding explicit smaller cache_bs
     lim_40 = recommend_compile_limits(
@@ -182,8 +182,8 @@ def test_ljf_interleaved_multi_lora_scatter_exact(monkeypatch):
         [short_spec, long_spec],
         [("v1", "LORA1", 42), ("v2", "LORA2", 123)],
     )
-    # Longest-job-first AND interleaved per prompt for 100% prefix cache hits!
-    assert ev.llm.seen_prompts == ["L0", "L0", "L1", "L1", "S0", "S0", "S1", "S1"]
+    # Longest-job-first AND adapter-grouped per suite to minimize Punica multi-LoRA fragmentation
+    assert ev.llm.seen_prompts == ["L0", "L1", "L0", "L1", "S0", "S1", "S0", "S1"]
     assert by_var["v1"]["long_suite"][0] == [["L0|LORA1"], ["L1|LORA1"]]
     assert by_var["v2"]["long_suite"][0] == [["L0|LORA2"], ["L1|LORA2"]]
     assert by_var["v1"]["short_suite"][0] == [["S0|LORA1"], ["S1|LORA1"]]

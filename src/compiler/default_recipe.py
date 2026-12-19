@@ -1366,10 +1366,11 @@ def compile_alltok_raw_arm_multiseed(
                 stage_name="adapter_fit",
                 alpha=config.alpha,
             )
+            st_sec = getattr(trackers[s], "stage_seconds", {})
             e2e_s = (
-                float(trackers[s].stage_seconds.get("prefix_gen", 0.0))
-                + float(trackers[s].stage_seconds.get("logit_cache", 0.0))
-                + float(trackers[s].stage_seconds.get("adapter_fit", 0.0))
+                float(st_sec.get("prefix_gen", 0.0))
+                + float(st_sec.get("logit_cache", 0.0))
+                + float(st_sec.get("adapter_fit", 0.0))
             )
             trackers[s]._prior_wall_sec = 0.0
             trackers[s]._started_at = time.perf_counter() - e2e_s

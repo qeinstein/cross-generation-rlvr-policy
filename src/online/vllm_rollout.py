@@ -162,7 +162,10 @@ class BatchStopStringsCriteria(StoppingCriteria):
                 decode_rows.append(row_idx)
                 decode_seqs.append(toks.tolist())
             if decode_seqs:
-                txts = self.tokenizer.batch_decode(decode_seqs, skip_special_tokens=True)
+                if hasattr(self.tokenizer, "batch_decode"):
+                    txts = self.tokenizer.batch_decode(decode_seqs, skip_special_tokens=True)
+                else:
+                    txts = [self.tokenizer.decode(seq, skip_special_tokens=True) for seq in decode_seqs]
                 for row_idx, txt in zip(decode_rows, txts):
                     if any(st in txt for st in self.stop_strings):
                         self._done[row_idx] = True
@@ -311,7 +314,7 @@ class ColocatedVLLMRolloutEngine:
                 if not g_ids:
                     g_ids = [fallback_eos]
                 text = cand.text
-                if stops and (getattr(cand, "finish_reason", None) == "stop" or any(st in text for st in stops)):
+                if stops and getattr(cand, "finish_reason", None) != "length":
                     # Drop the stop-string tokens vLLM keeps in token_ids (same rule as the HF path; skips decode on length-truncated rollouts)
                     g_len, text = truncate_at_stop_strings(self.tokenizer, torch.tensor(g_ids, dtype=torch.long), stops)
                     g_ids = g_ids[:g_len]

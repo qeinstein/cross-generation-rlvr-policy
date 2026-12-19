@@ -68,12 +68,12 @@ def test_online_protocols_match_tuned_step9_and_step10_configs():
     def val(argv, flag):
         return argv[argv.index(flag) + 1]
 
-    g = jobs["15_grpo_1.7B_s42"]  # Step 10 Gate C protocol
+    g = jobs["15_grpo_1.7B"]  # Step 10 Gate C protocol (fused 3 seeds)
     assert (val(g, "--steps"), val(g, "--prompts-per-step"), val(g, "--group-size")) == ("80", "4", "8")
     assert (val(g, "--lr"), val(g, "--kl-coef"), val(g, "--max-new-tokens")) == ("3e-5", "0.01", "768")
     i = g.index("--relex-steps")
     assert g[i + 1 : i + 21] == [str(t) for t in range(1, 21)] and g[i + 21] == "--relex-target-step"
-    o = jobs["15_direct_opd_1.7B_s42"]  # Step 9 tuned 100%-budget protocol
+    o = jobs["15_opd_1.7B"]  # Step 9 tuned 100%-budget protocol (fused direct_opd + s2d_opd x 3 seeds)
     assert (val(o, "--steps"), val(o, "--prompts-per-step"), val(o, "--lr"), val(o, "--kl-coef")) == (
         "20", "16", "1e-4", "0.0"
     )
@@ -112,7 +112,7 @@ def test_evict_prefers_never_needed_then_furthest(monkeypatch):
 
     monkeypatch.setattr(huggingface_hub, "scan_cache_dir", lambda: _Info())
     frees = iter([0.0, 0.0, 0.0, 100.0, 100.0])
-    monkeypatch.setattr(gp, "free_gb", lambda *a: next(frees))
+    monkeypatch.setattr(gp, "_min_storage_free_gb", lambda: next(frees))
     gp.evict_for([["running"], ["near"], ["x"], ["far"]], protect={"running"}, need_gb=50.0)
     assert deleted == ["never", "far"]
 

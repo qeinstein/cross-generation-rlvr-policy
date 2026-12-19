@@ -198,7 +198,7 @@ def test_code_calibration_loader_filters_mbpp_task_ids():
         return []
 
     with mock.patch.object(datasets, "load_dataset", side_effect=_fake_load):
-        out = load_unlabeled_code_calibration_prompts(n_prompts=10, seed=42, prompt_mode="base")
+        out = load_unlabeled_code_calibration_prompts(n_prompts=1, seed=42, prompt_mode="base")
     assert len(out) == 1
     assert "Truly disjoint task 9999" in out[0]
     assert "task 511" not in out[0]
@@ -239,8 +239,8 @@ def test_oov_tokens_masked_not_replaced_with_eos():
     ]
     with mock.patch.object(oc, "load_text_causal_lm", return_value=_DummyLM()):
         oc.cache_teacher_at_topidx_batched(
-            seqs,
             "dummy",
+            seqs,
             key="lp_m1_base",
             shared_vocab=100,
             eos_token_id=99,
@@ -450,8 +450,8 @@ def test_torch_relex_inplace_matches_state_dict_and_runner_helpers():
         assert _snap_vllm_lora_rank(65) == 128
         assert _snap_vllm_lora_rank(64) == 64
         assert recommend_max_model_len(["humaneval_plus", "livecodebench"]) >= 3072
-        sp_aime = BenchmarkSpec(name="aime_24_26", kind="math", items=[], max_new_tokens=4096)
-        sp_gsm = BenchmarkSpec(name="gsm8k", kind="math", items=[], max_new_tokens=4096)
+        sp_aime = BenchmarkSpec(name="aime_24_26", kind="math", items=[], n_samples=8, max_new_tokens=4096)
+        sp_gsm = BenchmarkSpec(name="gsm8k", kind="math", items=[], n_samples=4, max_new_tokens=4096)
         assert _ljf_suite_sort_key(sp_aime) > _ljf_suite_sort_key(sp_gsm)
 
 
