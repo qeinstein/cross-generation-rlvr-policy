@@ -91,7 +91,7 @@ def test_gpu_pipeline_eviction_invalidates_fetched_and_olmo_eval_budgets():
     assert "--eval-max-new-tokens" in argv_16c
     assert argv_16c[argv_16c.index("--eval-max-new-tokens") + 1] == "4096"
 
-    argv_16g = jobs["16_grpo_olmo_s42"].argv() if callable(jobs["16_grpo_olmo_s42"].argv) else jobs["16_grpo_olmo_s42"].argv
+    argv_16g = jobs["16_grpo_olmo"].argv() if callable(jobs["16_grpo_olmo"].argv) else jobs["16_grpo_olmo"].argv
     assert "--eval-max-new-tokens" in argv_16g
     assert argv_16g[argv_16g.index("--eval-max-new-tokens") + 1] == "4096"
 
@@ -134,9 +134,10 @@ def test_locked_reviewer_hardening_jobs_in_gpu_pipeline():
     # 2. Step 14 hard-math teacher evals & Step 15 compute-budget curves + 14B compile->RELEX
     assert "14c_teacher_hard_math_7b" in jobs
     assert "14c_teacher_hard_math_14b" in jobs
-    for name in ("15_grpo_1.7B_s42", "15_grpo_8B_s42", "15_grpo_14B_s42"):
+    for name in ("15_grpo_1.7B", "15_grpo_8B", "15_grpo_14B"):
         argv = jobs[name].argv
         assert "--eval-curve" in argv
+        assert "--curve-seed" in argv and argv[argv.index("--curve-seed") + 1] == "42"
         idx = argv.index("--curve-steps")
         assert argv[idx + 1 : idx + 4] == ["10", "20", "40"]
     assert "15_compile_relex_14B_s42" in jobs
@@ -308,6 +309,7 @@ def test_verifier_audit_fixes_helpers_bigint_halfbrace_and_syntax():
 
 def test_gpu_profile_and_default_recipe_and_pipeline_hardening():
     import ast
+    import os
     import scripts.gpu_pipeline as gp
 
     # 1. Verify default_recipe.py bugfix: compile_fork_default_multiseed uses fork_compile_default (NOT alltok_raw_arm)
@@ -340,11 +342,17 @@ def test_gpu_profile_and_default_recipe_and_pipeline_hardening():
         has_cuda=True, gpu_total_gb=80.0, host_ram_gb=128.0, sm_major=9, sm_minor=0, has_flash_attn=True
     )
     assert gprof.recommend_vllm_limits("Qwen/Qwen3.5-9B-Base", 2048, profile=p80) == (512, 32768)
+    assert gprof.recommend_vllm_limits("Qwen/Qwen3-8B-Base", 2048, enable_lora=False, profile=p80) == (1536, 65536)
     assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=True, profile=p80) == (512, 32768)
     assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=False, profile=p80) == (768, 49152)
     assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p80) == "auto"
     assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p_h100) == "fp8"
     assert gprof.best_kv_cache_dtype("Qwen/Qwen3.5-9B-Base", profile=p_h100) == "auto"
+    assert gprof.best_vllm_quantization("Qwen/Qwen3-8B-Base", profile=p_h100) is None
+    with mock.patch.dict(os.environ, {"RLVR_VLLM_QUANTIZATION": "fp8"}):
+        assert gprof.best_vllm_quantization("Qwen/Qwen3-8B-Base", profile=p_h100) == "fp8"
+        assert gprof.best_vllm_quantization("Qwen/Qwen3-8B-Base", profile=p80) is None
+        assert gprof.best_vllm_quantization("Qwen/Qwen3.5-9B-Base", profile=p_h100) is None
     ok_14b, util_14b, sleep_14b = gprof.can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-14B-Base", 64, profile=p80)
     assert ok_14b and sleep_14b and util_14b >= 0.45
 
@@ -363,6 +371,13 @@ def test_gpu_profile_and_default_recipe_and_pipeline_hardening():
     for pat in ('"**/ct_r1_*"', '"**/ct_r2_*"', '"**/pool_*"'):
         assert pat in src_gp, f"Missing backup ignore pattern {pat}"
     jobs = gp.build_jobs()
+    job_names = {j.name for j in jobs}
+    for expected_fused in ("15_grpo_8B", "15_grpo_14B", "16_grpo_olmo", "18_grpo_llama31_8b", "19_grpo_qwen35_9b"):
+        assert expected_fused in job_names, f"Missing fused GRPO job {expected_fused}"
+    assert not any("_grpo_" in nm and nm.endswith("_s42") for nm in job_names), "Legacy per-seed GRPO jobs should be fused"
+    with mock.patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "2,3"}):
+        assert gp.detect_visible_gpu_ids("auto") == ["2", "3"]
+        assert gp.detect_visible_gpu_ids("1") == ["2"]
     all_producers = {o: j.name for j in jobs for o in j.outputs}
     for n_shards in (2, 3, 4):
         shards = [gp.partition_jobs_by_shard(jobs, k, n_shards) for k in range(1, n_shards + 1)]

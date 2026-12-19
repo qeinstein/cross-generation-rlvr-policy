@@ -24,7 +24,7 @@ import torch
 from transformers import StoppingCriteria
 
 from src.compiler.rank_adapter import RankKLinear
-from src.eval_harness.gpu_profile import best_kv_cache_dtype
+from src.eval_harness.gpu_profile import best_kv_cache_dtype, get_gpu_profile
 
 
 def _normalize_eos_ids(eos_token_id: int | Sequence[int] | None) -> list[int]:
@@ -198,16 +198,18 @@ class ColocatedVLLMRolloutEngine:
         from src.eval_harness.runner import _snap_vllm_lora_rank
 
         kv_dtype = best_kv_cache_dtype(base_model, "auto")
+        is_80gb = get_gpu_profile().is_80gb_class
         kwargs: dict[str, Any] = {
             "model": base_model,
             "dtype": "bfloat16",
             "kv_cache_dtype": kv_dtype,
             "gpu_memory_utilization": float(gpu_memory_utilization),
             "max_model_len": int(max_prompt_len) + int(max_new_tokens) + 64,
-            "max_num_seqs": 64,
-            "max_num_batched_tokens": 8192,
+            "max_num_seqs": 128 if is_80gb else 64,
+            "max_num_batched_tokens": 16384 if is_80gb else 8192,
             "enable_prefix_caching": True,
             "enable_chunked_prefill": True,
+            "disable_log_stats": True,
             "enable_lora": True,
             "max_lora_rank": _snap_vllm_lora_rank(max_lora_rank),
             "max_loras": 1,
@@ -220,14 +222,24 @@ class ColocatedVLLMRolloutEngine:
             kwargs["revision"] = revision
             kwargs["tokenizer_revision"] = revision
 
+        def _init_rollout_llm(kw: dict[str, Any]):
+            try:
+                return LLM(**kw)
+            except TypeError:
+                if "disable_log_stats" in kw:
+                    kw2 = dict(kw)
+                    kw2.pop("disable_log_stats")
+                    return LLM(**kw2)
+                raise
+
         try:
             try:
-                self.llm = LLM(**kwargs)
+                self.llm = _init_rollout_llm(kwargs)
             except Exception as e:
                 if kwargs.get("kv_cache_dtype", "auto") != "auto":
                     print(f"[vLLM Rollout] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e}); falling back to 'auto'", flush=True)
                     kwargs["kv_cache_dtype"] = "auto"
-                    self.llm = LLM(**kwargs)
+                    self.llm = _init_rollout_llm(kwargs)
                 else:
                     raise
             if self.enable_sleep_mode and (not hasattr(self.llm, "sleep") or not hasattr(self.llm, "wake_up")):

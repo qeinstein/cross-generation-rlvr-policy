@@ -13,7 +13,7 @@ import numpy as np
 
 from .accounting import ComputeTracker
 from .benchmarks import BenchmarkSpec, load_benchmark
-from .gpu_profile import best_kv_cache_dtype, get_gpu_profile, is_14b_plus_model, recommend_vllm_limits
+from .gpu_profile import best_kv_cache_dtype, best_vllm_quantization, get_gpu_profile, is_14b_plus_model, recommend_vllm_limits
 from .metrics import aggregate_problem_outcomes
 from .model_loader import AdapterSpec, MergedModelContext, export_adapters_as_peft_dir
 from .verifiers import (
@@ -246,6 +246,7 @@ class VLLMEvaluator:
         from vllm import LLM
 
         eff_kv = best_kv_cache_dtype(model_path, kv_cache_dtype)
+        eff_quant = best_vllm_quantization(model_path)
         kwargs: dict[str, Any] = {
             "model": model_path,
             "dtype": "bfloat16",
@@ -256,9 +257,12 @@ class VLLMEvaluator:
             "max_num_batched_tokens": max_num_batched_tokens,
             "enable_prefix_caching": enable_prefix_caching,
             "enable_chunked_prefill": True,
+            "disable_log_stats": True,
             "trust_remote_code": True,
             "seed": seed,
         }
+        if eff_quant is not None and not enable_lora:
+            kwargs["quantization"] = eff_quant
         if revision is not None:
             kwargs["revision"] = revision
             kwargs["tokenizer_revision"] = revision
@@ -285,8 +289,14 @@ class VLLMEvaluator:
             try:
                 return LLM(**kw)
             except TypeError:
-                if "language_model_only" in kw:
-                    kw2 = dict(kw)
+                kw2 = dict(kw)
+                if "disable_log_stats" in kw2:
+                    kw2.pop("disable_log_stats")
+                    try:
+                        return LLM(**kw2)
+                    except TypeError:
+                        pass
+                if "language_model_only" in kw2:
                     kw2.pop("language_model_only")
                     kw2["limit_mm_per_prompt"] = {"image": 0, "video": 0}
                     try:
@@ -299,7 +309,19 @@ class VLLMEvaluator:
         try:
             self.llm = _init_llm(kwargs)
         except Exception as e:
-            if kwargs.get("kv_cache_dtype", "auto") != "auto":
+            if "quantization" in kwargs:
+                print(f"[vLLM] quantization={kwargs['quantization']} unsupported ({e}); falling back to BF16", flush=True)
+                kwargs.pop("quantization", None)
+                try:
+                    self.llm = _init_llm(kwargs)
+                except Exception as e2:
+                    if kwargs.get("kv_cache_dtype", "auto") != "auto":
+                        print(f"[vLLM] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e2}); falling back to 'auto'", flush=True)
+                        kwargs["kv_cache_dtype"] = "auto"
+                        self.llm = _init_llm(kwargs)
+                    else:
+                        raise
+            elif kwargs.get("kv_cache_dtype", "auto") != "auto":
                 print(f"[vLLM] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e}); falling back to 'auto'", flush=True)
                 kwargs["kv_cache_dtype"] = "auto"
                 self.llm = _init_llm(kwargs)

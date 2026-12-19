@@ -195,3 +195,56 @@ def extrapolate_relex_lora_inplace(
         w_param.copy_(w_updated)
         del Bs, As, Bc, Ac, P, delta, w_updated
     return _stats(explained, target_step, steps)
+
+
+@torch.no_grad()
+def extrapolate_relex_lora_to_safetensors_dir(
+    base_model: str,
+    lora_step_sds: Sequence[tuple[int, dict[str, dict[str, torch.Tensor]]]],
+    target_step: int,
+    out_dir: str,
+    *,
+    revision: str | None = None,
+    device: str | torch.device | None = None,
+) -> tuple[bool, dict]:
+    """Compute exact factor-space RELEX deltas on GPU and patch `base_model` shards into `out_dir`.
+
+    Never mutates any loaded `student` model, symlinks untouched shards/configs/tokenizers, and writes
+    modified shards in ~2-4s. Returns `(True, stats)` on success, or `(False, stats)` if `base_model`
+    cannot be patched directly via safetensors (caller falls back to HF load + in-place RELEX).
+    """
+    from src.eval_harness.model_loader import _patch_safetensors_dir
+
+    steps = [int(s) for s, _ in lora_step_sds]
+    ts = _check_steps(steps)
+    K = len(steps)
+    dev = torch.device(device) if device is not None else (
+        torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
+    )
+    deltas: dict[str, torch.Tensor] = {}
+    explained: list[float] = []
+    for mod_name in lora_step_sds[0][1].keys():
+        Bs = [snap[mod_name]["lora_B"].to(dev, torch.float32) for _, snap in lora_step_sds]
+        As = [snap[mod_name]["lora_A"].to(dev, torch.float32) for _, snap in lora_step_sds]
+        r = As[0].shape[0]
+        Bc = torch.cat(Bs, dim=1)
+        Ac = torch.cat(As, dim=0)
+        P = (Bc.T @ Bc) * (Ac @ Ac.T).T
+        G = P.reshape(K, r, K, r).sum(dim=(1, 3))
+        u1, sigma, ev = _rank1_from_gram(G)
+        if sigma < 1e-12:
+            del Bs, As, Bc, Ac, P
+            continue
+        explained.append(ev)
+        c = sigma * u1
+        a, b = _affine_ols(ts, c)
+        c_T = a * float(target_step) + b
+        w = (c_T * u1 / sigma).to(torch.float32)
+        delta = ((Bc * w.repeat_interleave(r).unsqueeze(0)) @ Ac).to(device="cpu", dtype=torch.bfloat16)
+        wkey = mod_name if mod_name.endswith(".weight") else f"{mod_name}.weight"
+        deltas[wkey] = delta
+        del Bs, As, Bc, Ac, P
+    stats = _stats(explained, target_step, steps)
+    ok = _patch_safetensors_dir(base_model, revision, deltas, out_dir)
+    del deltas
+    return ok, stats

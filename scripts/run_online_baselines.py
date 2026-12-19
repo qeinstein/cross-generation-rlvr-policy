@@ -63,6 +63,7 @@ from src.eval_harness.gpu_profile import (
 from src.eval_harness.model_loader import (
     AdapterSpec,
     _choose_fast_merge_dir,
+    _try_fast_safetensors_merge,
     merge_rank_adapters_into_model,
 )
 from src.eval_harness.runner import (
@@ -86,6 +87,7 @@ from src.online.losses import (
 from src.online.relex import (
     extrapolate_relex_lora_inplace,
     extrapolate_relex_lora_into_base_sd,
+    extrapolate_relex_lora_to_safetensors_dir,
     extrapolate_relex_state_dicts,
 )
 from src.online.vllm_rollout import (
@@ -656,7 +658,7 @@ def _run_fused_opd_multirun(args) -> None:
     )
     want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts)
     need_student_offload = bool(args.offload_teachers and gpu_total_gb < 50.0)
-    score_bs = 16 if gpu_prof.is_80gb_class else 4
+    score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2 and not is_14b_tea_flag) else (16 if gpu_prof.is_80gb_class else 4)
     ref_device = "cpu" if args.offload_teachers else "cuda"
 
     m1_base_mdl, m1_rl_mdl = None, None
@@ -987,6 +989,505 @@ def _run_fused_opd_multirun(args) -> None:
         )
 
 
+def _run_fused_grpo_multirun(args) -> None:
+    """Fused multi-seed GRPO + RELEX runner (1 student load + 1 colocated vLLM rollout boot across all seeds!).
+
+    Bit-for-bit identical per-seed training to separate processes (resets LoRA weights, AdamW, LR scheduler,
+    prompt pool, and RNG seeds cleanly between each seed). Saves per-seed RELEX LoRA snapshots to a temp
+    file on disk (0 GB RAM accumulation across seeds), evaluates all seeds' curve+final LoRAs in one
+    pipelined pure-BF16 vLLM session, then evaluates each seed's exact RELEX checkpoint via fast
+    safetensors patching in /dev/shm.
+    """
+    import contextlib
+    from transformers import AutoTokenizer
+
+    seeds = [int(s) for s in args.seeds]
+    if args.lora_rank <= 0:
+        raise ValueError("Fused multi-seed GRPO requires --lora-rank > 0")
+    if not args.out_dir:
+        raise ValueError("--out-dir is required for fused multi-seed GRPO")
+
+    tag_prefix = args.run_tag or "step15"
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    need_relex = len(args.relex_steps) >= 2
+
+    def _out_path(s: int) -> Path:
+        return out_dir / f"{tag_prefix}_grpo_{args.scale.lower()}_s{s}.json"
+
+    pending_seeds: list[int] = []
+    for s in seeds:
+        op = _out_path(s)
+        if op.exists():
+            try:
+                d = json.loads(op.read_text(encoding="utf-8"))
+                if d.get("final_eval") and (not need_relex or d.get("relex_eval")):
+                    continue
+            except Exception:
+                pass
+        pending_seeds.append(s)
+    if not pending_seeds:
+        print(f"[fused_grpo {args.scale}] All {len(seeds)} seeds already complete!", flush=True)
+        return
+
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.set_float32_matmul_precision("high")
+
+    tok_m2_kw = {"trust_remote_code": True}
+    if args.m2_revision is not None:
+        tok_m2_kw["revision"] = args.m2_revision
+    tok = AutoTokenizer.from_pretrained(args.m2_base, **tok_m2_kw)
+    eos_ids_main = _normalize_eos_ids(tok.eos_token_id)
+    if tok.pad_token_id is None and eos_ids_main:
+        tok.pad_token_id = eos_ids_main[0]
+    tok.truncation_side = "left"
+
+    gpu_prof = get_gpu_profile()
+    is_14b_m2 = is_14b_plus_model(args.m2_base)
+    is_mid_m2 = is_mid_7b_9b_model(args.m2_base)
+    is_hyb_m2 = is_hybrid_or_vlm_model(args.m2_base)
+
+    eff_grad_ckpt = bool(args.grad_checkpointing)
+    eff_micro_bs = int(args.train_micro_batch_size)
+    if gpu_prof.is_80gb_class:
+        if not is_14b_m2 and not is_mid_m2 and not is_hyb_m2:
+            eff_grad_ckpt = False
+            eff_micro_bs = max(eff_micro_bs, 16)
+        else:
+            eff_grad_ckpt = True
+            eff_micro_bs = max(eff_micro_bs, 8)
+    args.train_micro_batch_size = eff_micro_bs
+    lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 256
+    score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2) else (16 if gpu_prof.is_80gb_class else 4)
+
+    student = load_text_causal_lm(
+        args.m2_base,
+        revision=args.m2_revision,
+        device="cuda",
+        dtype=torch.bfloat16,
+        attn_implementation="auto",
+        drop_vision_tower=False,
+    )
+    for p in student.parameters():
+        p.requires_grad = False
+    lora_ads = attach_rank_adapters(student, rank=args.lora_rank)
+    trainable = [p for ad in lora_ads.values() for p in (ad.lora_A, ad.lora_B)]
+
+    if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_enable"):
+        student.gradient_checkpointing_enable()
+        if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
+            student.enable_input_require_grads()
+            student._rlvr_irg = True
+
+    auto_vllm_ok, auto_vllm_util, auto_vllm_sleep = can_colocate_vllm_rollouts_with_sleep(
+        args.m2_base, args.lora_rank, has_teachers_in_vram=False, profile=gpu_prof
+    )
+    want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts)
+    use_vllm_sleep = bool(want_vllm_rollouts and auto_vllm_sleep)
+    max_prompt_len = 1536 if args.prompt_mode == "math_4shot" else 1024
+
+    m2_low = args.m2_base.lower()
+    if gpu_prof.is_80gb_class:
+        gen_bs = 16 if any(x in m2_low for x in ("14b", "32b", "70b")) else 32
+    elif any(x in m2_low for x in ("14b", "32b", "70b", "olmo", "qwen3.5", "qwen3_5", "qwen35")) or args.prompt_mode == "math_4shot":
+        gen_bs = 8
+    elif any(x in m2_low for x in ("7b", "8b", "9b")):
+        gen_bs = 16
+    else:
+        gen_bs = 32
+
+    vllm_rollout_engine: ColocatedVLLMRolloutEngine | None = None
+    student_frozen_offload: PinnedReadOnlyOffload | None = None
+    if want_vllm_rollouts:
+        if use_vllm_sleep:
+            student_frozen_offload = PinnedReadOnlyOffload(student, device="cuda", frozen_only=True)
+            student_frozen_offload.offload_to_cpu()
+        try:
+            vllm_rollout_engine = ColocatedVLLMRolloutEngine(
+                args.m2_base,
+                revision=args.m2_revision,
+                max_lora_rank=args.lora_rank,
+                max_prompt_len=max_prompt_len,
+                max_new_tokens=args.max_new_tokens,
+                gpu_memory_utilization=auto_vllm_util if auto_vllm_util > 0 else 0.30,
+                seed=pending_seeds[0],
+                enable_sleep_mode=use_vllm_sleep,
+            )
+            if use_vllm_sleep:
+                vllm_rollout_engine.sleep(level=1)
+                student_frozen_offload.load_to_gpu()
+            print(
+                f"[fused_grpo {args.scale}] Colocated vLLM LoRA rollout engine ACTIVE "
+                f"(util={auto_vllm_util or 0.30:.2f}, sleep_mode={use_vllm_sleep})",
+                flush=True,
+            )
+        except Exception as e:
+            print(f"[fused_grpo {args.scale}] Colocated vLLM fallback to HF generate ({e})", flush=True)
+            if vllm_rollout_engine is not None:
+                vllm_rollout_engine.close()
+            vllm_rollout_engine = None
+            if student_frozen_offload is not None:
+                student_frozen_offload.load_to_gpu()
+                student_frozen_offload = None
+                use_vllm_sleep = False
+
+    active_stops = (
+        (BASE_CODE_STOPS if args.prompt_mode == "base" else [])
+        if args.domain == "code"
+        else (BASE_MATH_STOPS if args.prompt_mode in ("base", "math_4shot") else [])
+    )
+    hf_merge_cache: dict[str, torch.Tensor] = {}
+    eval_variants: list[tuple[str, list[AdapterSpec], int]] = []
+    variant_meta: dict[str, tuple[int, str]] = {}  # vkey -> (seed, "final" | "step_N")
+    reports_by_seed: dict[int, tuple[Path, dict]] = {}
+    relex_snap_paths: dict[int, Path] = {}
+
+    with contextlib.ExitStack() as rollout_stack:
+        if vllm_rollout_engine is not None:
+            rollout_stack.enter_context(vllm_rollout_engine)
+
+        for cur_seed in pending_seeds:
+            torch.manual_seed(cur_seed)
+            random.seed(cur_seed)
+            for ad in lora_ads.values():
+                ad.reset_adapter()
+                ad.scale = 1.0
+            try:
+                opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
+            except (TypeError, RuntimeError):
+                opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+            scheduler = None
+            if args.cosine_lr and args.steps > 1:
+                warmup_steps = max(1, int(round(0.10 * args.steps)))
+
+                def _lr_lambda(cur_step: int, ws: int = warmup_steps) -> float:
+                    if cur_step < ws:
+                        return float(cur_step + 1) / float(ws)
+                    prog = float(cur_step - ws) / float(max(1, args.steps - ws))
+                    return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+
+                scheduler = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
+
+            if args.domain == "code":
+                pool = load_code_train_pool(seed=cur_seed, prompt_mode=args.prompt_mode, tokenizer=tok)
+            else:
+                pool = load_math_train_pool(seed=cur_seed, prompt_mode=args.prompt_mode, tokenizer=tok)
+
+            ckpt_root = Path(args.ckpt_dir) / f"{args.scale}_grpo_{tag_prefix}_s{cur_seed}"
+            ckpt_root.mkdir(parents=True, exist_ok=True)
+            out_file = _out_path(cur_seed)
+            tracker = ComputeTracker(run_id=ckpt_root.name, scale=args.scale, method="grpo", n_gpus=1)
+            use_curve = bool(args.curve_steps and (args.curve_seed is None or int(args.curve_seed) == cur_seed))
+            relex_snaps: list[tuple[int, dict]] = []
+            curve_ckpts: dict[int, dict] = {}
+            step_logs: list[dict] = []
+            pool_idx = 0
+            t_train_start = time.perf_counter()
+
+            with tracker.stage("online_train"):
+                for step in range(1, args.steps + 1):
+                    batch_pairs = [pool[(pool_idx + j) % len(pool)] for j in range(args.prompts_per_step)]
+                    pool_idx += args.prompts_per_step
+                    prompts = [p for p, _ in batch_pairs]
+                    golds = [g for _, g in batch_pairs]
+                    G = args.group_size
+
+                    if vllm_rollout_engine is not None:
+                        if use_vllm_sleep and student_frozen_offload is not None:
+                            student_frozen_offload.offload_to_cpu()
+                            vllm_rollout_engine.wake_up()
+                        try:
+                            rollouts = vllm_rollout_engine.generate_rollouts(
+                                prompts,
+                                lora_ads,
+                                group_size=G,
+                                max_new_tokens=args.max_new_tokens,
+                                temperature=args.temperature,
+                                stop_strings=active_stops,
+                                step_seed=cur_seed + step * 1009,
+                            )
+                        finally:
+                            if use_vllm_sleep and student_frozen_offload is not None:
+                                vllm_rollout_engine.sleep(level=1)
+                                student_frozen_offload.load_to_gpu()
+                    else:
+                        if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_disable"):
+                            student.gradient_checkpointing_disable()
+                        with TemporarilyMergedLoRA(lora_ads, cached_base_cpu=hf_merge_cache):
+                            rollouts = sample_rollouts_hf(
+                                student,
+                                tok,
+                                prompts,
+                                group_size=G,
+                                max_new_tokens=args.max_new_tokens,
+                                max_prompt_length=max_prompt_len,
+                                temperature=args.temperature,
+                                stop_strings=active_stops,
+                                gen_batch_size=gen_bs,
+                            )
+                        if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_enable"):
+                            student.gradient_checkpointing_enable()
+
+                    rew_list = []
+                    if args.domain == "code":
+                        flat_scripts = []
+                        for pi, test_code in enumerate(golds):
+                            for r in rollouts[pi * G : (pi + 1) * G]:
+                                code = extract_python_code(r["text"])
+                                flat_scripts.append(f"{code}\n\n{test_code}\n")
+                        passed = verify_code_scripts_parallel(flat_scripts, timeout_sec=3.0, mem_limit_mb=1024)
+                        for pi in range(len(golds)):
+                            rew_list.append([1.0 if ok else 0.0 for ok in passed[pi * G : (pi + 1) * G]])
+                    else:
+                        for pi, g in enumerate(golds):
+                            grp = rollouts[pi * G : (pi + 1) * G]
+                            rew_list.append([1.0 if math_answers_match(extract_boxed(r["text"]), g) else 0.0 for r in grp])
+                    rewards = torch.tensor(rew_list, dtype=torch.float32)
+                    advs = compute_grpo_advantages(rewards, dr_grpo=True).reshape(-1)
+
+                    skip_ref_pass = bool(step == 1 or float(args.kl_coef) <= 0.0)
+                    if skip_ref_pass:
+                        lp_ref_list = None
+                    else:
+                        _set_lora_scale(lora_ads, 0.0)
+                        lp_ref_list = score_chosen_logprobs_batched(
+                            student, rollouts, shared_vocab=None, pad_token_id=tok.pad_token_id, batch_size=score_bs
+                        )
+                        _set_lora_scale(lora_ads, 1.0)
+
+                    student.train()
+                    _set_use_cache(student, False)
+                    opt.zero_grad(set_to_none=True)
+
+                    active_idxs = (
+                        [i for i in range(len(rollouts)) if abs(float(advs[i].item())) > 1e-6]
+                        if float(args.kl_coef) <= 0.0
+                        else list(range(len(rollouts)))
+                    )
+                    order = sorted(active_idxs, key=lambda i: int(rollouts[i]["ids"].shape[0]))
+                    total_resp_toks = sum(int(rollouts[i]["g_len"]) for i in range(len(rollouts)))
+                    step_loss = 0.0
+                    step_kl = 0.0
+
+                    for mst in range(0, len(order), args.train_micro_batch_size):
+                        sub_idxs = order[mst : mst + args.train_micro_batch_size]
+                        max_l = max(int(rollouts[i]["ids"].shape[0]) for i in sub_idxs)
+                        inp_cpu = torch.full((len(sub_idxs), max_l), tok.pad_token_id, dtype=torch.long)
+                        msk_cpu = torch.zeros((len(sub_idxs), max_l), dtype=torch.long)
+                        for bi, i in enumerate(sub_idxs):
+                            L = int(rollouts[i]["ids"].shape[0])
+                            inp_cpu[bi, :L] = rollouts[i]["ids"]
+                            msk_cpu[bi, :L] = 1
+                        inp = inp_cpu.to("cuda", non_blocking=True)
+                        msk = msk_cpu.to("cuda", non_blocking=True)
+
+                        b_idx, p_idx, g_lens = _build_response_gather_indices(rollouts, sub_idxs, "cuda")
+                        flat_tgt = torch.cat(
+                            [
+                                rollouts[i]["ids"][rollouts[i]["p_len"] : rollouts[i]["p_len"] + rollouts[i]["g_len"]]
+                                for i in sub_idxs
+                            ],
+                            dim=0,
+                        ).to("cuda", non_blocking=True)
+                        lp_cur_flat = forward_selected_chosen_logprobs(
+                            student, inp, msk, b_idx, p_idx, flat_tgt, shared_vocab=None, chunk_size=lm_chunk_sz
+                        )
+                        lp_old_flat = lp_cur_flat.detach()
+                        lp_ref_flat = (
+                            lp_cur_flat.detach()
+                            if lp_ref_list is None
+                            else torch.cat([lp_ref_list[i] for i in sub_idxs], dim=0).to("cuda", non_blocking=True)
+                        )
+                        adv_flat = torch.cat(
+                            [torch.full((gl,), float(advs[i].item())) for i, gl in zip(sub_idxs, g_lens)], dim=0
+                        ).to("cuda", non_blocking=True)
+
+                        mb_toks = int(lp_cur_flat.numel())
+                        w_mb = mb_toks / max(1, total_resp_toks)
+                        rmask = torch.ones_like(lp_cur_flat)
+                        loss_mb, m_mb = compute_grpo_loss(
+                            lp_cur_flat.unsqueeze(0),
+                            lp_old_flat.unsqueeze(0),
+                            lp_ref_flat.unsqueeze(0),
+                            adv_flat.unsqueeze(0),
+                            rmask.unsqueeze(0),
+                            kl_coef=args.kl_coef,
+                        )
+                        scaled = loss_mb * w_mb
+                        scaled.backward()
+                        step_loss += float(scaled.item())
+                        step_kl += float(m_mb["kl_mean"]) * w_mb
+
+                    if order:
+                        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                        opt.step()
+                    if scheduler is not None:
+                        scheduler.step()
+                    step_logs.append(
+                        {
+                            "step": step,
+                            "mean_reward": round(float(rewards.mean().item()), 4),
+                            "loss": round(step_loss, 5),
+                            "kl_ref": round(step_kl, 5),
+                            "elapsed_sec": round(time.perf_counter() - t_train_start, 2),
+                        }
+                    )
+                    if step in args.relex_steps:
+                        relex_snaps.append((step, _snapshot_lora_dict(lora_ads)))
+                    if use_curve and step in args.curve_steps and step < args.steps:
+                        c_dir = ckpt_root / f"step_{step}"
+                        c_dir.mkdir(parents=True, exist_ok=True)
+                        ad_file = c_dir / "lora_adapter.pt"
+                        save_rank_adapters(lora_ads, ad_file, dtype=torch.bfloat16)
+                        elapsed = round(time.perf_counter() - t_train_start, 2)
+                        curve_ckpts[step] = {
+                            "path": str(ad_file),
+                            "is_lora": True,
+                            "train_sec": elapsed,
+                            "total_gpu_sec": round(args.prior_compile_sec + elapsed, 2),
+                        }
+                    print(f"[grpo s{cur_seed} step {step}/{args.steps}] {step_logs[-1]}", flush=True)
+
+            final_train_sec = round(float(tracker.stage_seconds.get("online_train", time.perf_counter() - t_train_start)), 2)
+            final_lora_pt = ckpt_root / "final_lora.pt"
+            save_rank_adapters(lora_ads, final_lora_pt, dtype=torch.bfloat16)
+            if len(relex_snaps) >= 2:
+                snap_file = ckpt_root / "_relex_snaps.pt"
+                torch.save(relex_snaps, snap_file)
+                relex_snap_paths[cur_seed] = snap_file
+                relex_snaps.clear()
+
+            meta_d = dict(vars(args))
+            meta_d["method"] = "grpo"
+            meta_d["seed"] = cur_seed
+            meta_d["output"] = str(out_file)
+            report = {
+                "meta": meta_d,
+                "step_logs": step_logs,
+                "relex_stats": None,
+                "curve_ckpts": curve_ckpts,
+                "final_train_sec": final_train_sec,
+                "final_total_gpu_sec": round(args.prior_compile_sec + final_train_sec, 2),
+                "compute": tracker.summary(),
+                "final_ckpt": None,
+                "final_lora_pt": str(final_lora_pt),
+                "relex_ckpt": None,
+                "curve_evals": {},
+            }
+            tracker.append_ledger()
+            atomic_write_json(out_file, report)
+            reports_by_seed[cur_seed] = (out_file, report)
+
+            if args.eval_curve and curve_ckpts:
+                for st_num in sorted(curve_ckpts.keys()):
+                    vk = f"s{cur_seed}__step_{st_num}"
+                    eval_variants.append((vk, [AdapterSpec(path=curve_ckpts[st_num]["path"], scale=1.0)], cur_seed))
+                    variant_meta[vk] = (cur_seed, f"step_{st_num}")
+            vk_f = f"s{cur_seed}__final"
+            eval_variants.append((vk_f, [AdapterSpec(path=str(final_lora_pt), scale=1.0)], cur_seed))
+            variant_meta[vk_f] = (cur_seed, "final")
+            del opt, scheduler
+
+    hf_merge_cache.clear()
+    del student, lora_ads, student_frozen_offload
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    try:
+        if not args.skip_eval:
+            base_rec_len = recommend_max_model_len(args.suites, args.eval_max_new_tokens, model_id=args.m2_base)
+            eval_max_len = args.max_model_len or (
+                max(3072, base_rec_len) if args.prompt_mode == "math_4shot" else base_rec_len
+            )
+            rec_seqs, rec_batched = recommend_vllm_limits(args.m2_base, eval_max_len, enable_lora=False)
+
+            if eval_variants:
+                def _on_lora_done(vname: str, v_bench: dict) -> None:
+                    s_id, kind = variant_meta[vname]
+                    op, rep = reports_by_seed[s_id]
+                    if kind == "final":
+                        rep["final_eval"] = v_bench
+                    else:
+                        rep["curve_evals"][kind] = v_bench
+                    atomic_write_json(op, rep)
+
+                evaluate_variants_single_vllm_session(
+                    base_model=args.m2_base,
+                    revision=args.m2_revision,
+                    variants=eval_variants,
+                    suites=args.suites,
+                    prompt_mode=args.prompt_mode,
+                    seed=pending_seeds[0],
+                    max_model_len=eval_max_len,
+                    max_num_seqs=rec_seqs,
+                    max_num_batched_tokens=rec_batched,
+                    max_new_tokens_override=args.eval_max_new_tokens,
+                    max_lora_rank=max(32, args.lora_rank),
+                    max_loras=max(1, min(8, len(eval_variants))),
+                    gpu_memory_utilization=args.gpu_mem_util,
+                    on_variant_done=_on_lora_done,
+                    release_gpu_when_generated=(not relex_snap_paths),
+                )
+
+            relex_seeds = [s for s in pending_seeds if s in relex_snap_paths]
+            for r_idx, s_id in enumerate(relex_seeds):
+                snap_file = relex_snap_paths[s_id]
+                relex_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
+                try:
+                    snaps = torch.load(snap_file, map_location="cpu", weights_only=True)
+                    snap_file.unlink(missing_ok=True)
+                    ok_fast, r_stats = extrapolate_relex_lora_to_safetensors_dir(
+                        args.m2_base,
+                        snaps,
+                        target_step=args.relex_target_step,
+                        out_dir=str(relex_dir),
+                        revision=args.m2_revision,
+                    )
+                    if not ok_fast:
+                        base_m = load_text_causal_lm(
+                            args.m2_base, revision=args.m2_revision, device="cuda", dtype=torch.bfloat16,
+                            attn_implementation="auto", drop_vision_tower=False,
+                        )
+                        r_stats = extrapolate_relex_lora_inplace(base_m, snaps, target_step=args.relex_target_step)
+                        _set_use_cache(base_m, True)
+                        base_m.save_pretrained(relex_dir, safe_serialization=True, max_shard_size="8GB")
+                        tok.save_pretrained(relex_dir)
+                        del base_m
+                    del snaps
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+
+                    op, rep = reports_by_seed[s_id]
+                    rep["relex_stats"] = r_stats
+                    atomic_write_json(op, rep)
+
+                    def _on_relex_done(_vn: str, v_bench: dict, _op=op, _rep=rep) -> None:
+                        _rep["relex_eval"] = v_bench
+                        atomic_write_json(_op, _rep)
+
+                    evaluate_variants_single_vllm_session(
+                        base_model=str(relex_dir),
+                        variants=[("relex", [])],
+                        suites=args.suites,
+                        prompt_mode=args.prompt_mode,
+                        seed=s_id,
+                        max_model_len=eval_max_len,
+                        max_num_seqs=rec_seqs,
+                        max_num_batched_tokens=rec_batched,
+                        max_new_tokens_override=args.eval_max_new_tokens,
+                        gpu_memory_utilization=args.gpu_mem_util,
+                        on_variant_done=_on_relex_done,
+                        release_gpu_when_generated=(r_idx == len(relex_seeds) - 1),
+                    )
+                finally:
+                    shutil.rmtree(relex_dir, ignore_errors=True)
+    finally:
+        for sf in relex_snap_paths.values():
+            sf.unlink(missing_ok=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Optimized 100%-budget Online Baselines & Compile->RELEX")
     parser.add_argument("--method", choices=["grpo", "compile_relex", "direct_opd", "s2d_opd"], default=None)
@@ -1027,19 +1528,23 @@ def main() -> None:
     )
     parser.add_argument("--relex-target-step", type=int, default=80)
     parser.add_argument("--curve-steps", nargs="*", type=int, default=[], help="Matched GPU-minute checkpoints to save")
+    parser.add_argument("--curve-seed", type=int, default=None, help="In fused --seeds GRPO mode, record --curve-steps only for this seed")
     parser.add_argument("--prior-compile-sec", type=float, default=0.0, help="Prior offline compile sec for compile_relex")
     parser.add_argument("--eval-curve", action="store_true", help="Evaluate all saved --curve-steps checkpoints")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--seeds", type=int, nargs="+", default=None, help="Fused multi-seed OPD mode")
+    parser.add_argument("--seeds", type=int, nargs="+", default=None, help="Fused multi-seed mode (OPD or GRPO)")
     parser.add_argument("--suites", nargs="+", default=["math500", "amc23"])
     parser.add_argument("--eval-max-new-tokens", type=int, default=None, help="Optional max_new_tokens override for eval suites")
     parser.add_argument("--gpu-mem-util", type=float, default=0.92)
     parser.add_argument("--ckpt-dir", default="artifacts/checkpoints/online")
     parser.add_argument("--output", default=None)
-    parser.add_argument("--out-dir", default=None, help="Output directory for fused --methods/--seeds OPD mode")
+    parser.add_argument("--out-dir", default=None, help="Output directory for fused --methods/--seeds mode")
     parser.add_argument("--skip-eval", action="store_true")
     args = parser.parse_args()
 
+    if args.seeds and args.method == "grpo" and not args.methods:
+        _run_fused_grpo_multirun(args)
+        return
     if args.methods or args.seeds:
         _run_fused_opd_multirun(args)
         return
@@ -1158,12 +1663,15 @@ def main() -> None:
     want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts and args.lora_rank > 0)
     use_vllm_sleep = bool(want_vllm_rollouts and auto_vllm_sleep)
 
-    # Persist warmstart_base ONLY when actually needed (colocated vLLM rollouts or multi-LoRA curve eval)
+    # Persist warmstart_base ONLY when actually needed; prefer /dev/shm FastSafetensorsMerge (~2-4s vs ~25s disk write!)
     lora_eval_base_dir: Path | None = None
     if args.lora_rank > 0 and args.init_adapter and (want_vllm_rollouts or (args.eval_curve and args.curve_steps)):
-        lora_eval_base_dir = ckpt_root / "warmstart_base"
-        student.save_pretrained(lora_eval_base_dir, safe_serialization=True)
-        tok.save_pretrained(lora_eval_base_dir)
+        lora_eval_base_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
+        if not _try_fast_safetensors_merge(
+            args.m2_base, args.m2_revision, [AdapterSpec.parse(args.init_adapter)], str(lora_eval_base_dir)
+        ):
+            student.save_pretrained(lora_eval_base_dir, safe_serialization=True, max_shard_size="8GB")
+            tok.save_pretrained(lora_eval_base_dir)
 
     # Zero-copy reference model when --lora-rank > 0 (toggle scale=0.0 = exact pi_compiled / M2_base!)
     ref_device = "cpu" if args.offload_teachers else "cuda"
@@ -1193,7 +1701,7 @@ def main() -> None:
     need_student_offload = bool(
         args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 50.0
     )
-    score_bs = 16 if gpu_prof.is_80gb_class else 4
+    score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2 and not is_14b_tea_flag) else (16 if gpu_prof.is_80gb_class else 4)
     if need_student_offload:
         opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
     else:

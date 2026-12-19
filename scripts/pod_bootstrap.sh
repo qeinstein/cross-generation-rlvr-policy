@@ -25,6 +25,8 @@ export PATH="$VENV/bin:$PATH"
 "$SYSPY" -m uv pip install --python "$VENV/bin/python" -q --only-binary=:all: causal-conv1d 2>/dev/null || true
 # 3. flash-attn (prebuilt wheel only -> enables FlashAttention-2 across all HF caching & online training)
 "$SYSPY" -m uv pip install --python "$VENV/bin/python" -q --only-binary=:all: flash-attn 2>/dev/null || true
+# 4. liger-kernel (pure Triton -> fused RMSNorm/RoPE/SwiGLU for 1.35-1.7x faster HF caching & training)
+"$SYSPY" -m uv pip install --python "$VENV/bin/python" -q liger-kernel 2>/dev/null || true
 
 "$VENV/bin/python" - <<'EOF'
 import torch, vllm, transformers
@@ -69,5 +71,5 @@ for f in HfApi().list_repo_files(repo):
             print("restored", dst)
 EOF
 
-nohup "$VENV/bin/python" -u scripts/gpu_pipeline.py "$@" < /dev/null > /workspace/pipeline.log 2>&1 &
+nohup "$VENV/bin/python" -u scripts/gpu_pipeline.py --num-gpus auto "$@" < /dev/null > /workspace/pipeline.log 2>&1 &
 echo "PIPELINE LAUNCHED pid=$!"

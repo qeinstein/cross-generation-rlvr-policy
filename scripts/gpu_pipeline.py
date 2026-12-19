@@ -287,6 +287,63 @@ def online_job(
                cleanup_dirs=[f"{ck}/final", f"{ck}/relex_t80", f"{ck}/warmstart_base"], outputs=[out])
 
 
+def fused_grpo_job(
+    name: str,
+    step: int,
+    *,
+    m2: str,
+    scale: str,
+    suites: list[str],
+    domain: str = "math",
+    prompt_mode: str = "base",
+    m2_rev: str | None = None,
+    big: bool = False,
+    max_model_len: int | None = None,
+    eval_max_new_tokens: int | None = None,
+    curve_steps: list[int] | None = None,
+    curve_seed: int | None = 42,
+) -> Job:
+    """Fused 3-seed GRPO + RELEX job (1 student load + 1 colocated vLLM rollout boot across all 3 seeds!)."""
+    tag = f"step{step}"
+    outs = [f"{EVALS}/{tag}_grpo_{scale.lower()}_s{s}.json" for s in SEEDS]
+    argv = _py(
+        "run_online_baselines.py",
+        "--method", "grpo", "--seeds", *map(str, SEEDS),
+        "--m2-base", model_arg(m2), "--scale", scale, "--domain", domain, "--prompt-mode", prompt_mode,
+        "--lora-rank", "64", "--run-tag", tag, "--suites", *suites, "--out-dir", EVALS, "--ckpt-dir", CKPT_ONLINE,
+        "--steps", "80", "--prompts-per-step", "4", "--group-size", "8", "--max-new-tokens", "768",
+        "--lr", "3e-5", "--kl-coef", "0.01", "--relex-steps", *RELEX_OBS_STEPS, "--relex-target-step", "80",
+        "--train-micro-batch-size", "2" if big else "4",
+    )
+    if m2_rev:
+        argv += ["--m2-revision", m2_rev]
+    if max_model_len:
+        argv += ["--max-model-len", str(max_model_len)]
+    if eval_max_new_tokens:
+        argv += ["--eval-max-new-tokens", str(eval_max_new_tokens)]
+    if big:
+        argv += ["--grad-checkpointing"]
+    if curve_steps:
+        argv += ["--curve-steps", *[str(c) for c in curve_steps], "--eval-curve"]
+        if curve_seed is not None:
+            argv += ["--curve-seed", str(curve_seed)]
+    else:
+        argv += ["--curve-steps"]
+    cleanup = [
+        d
+        for s in SEEDS
+        for d in (
+            f"{CKPT_ONLINE}/{scale}_grpo_{tag}_s{s}/final",
+            f"{CKPT_ONLINE}/{scale}_grpo_{tag}_s{s}/relex_t80",
+        )
+    ]
+    return Job(
+        name, step, argv,
+        lambda ps=outs: all(done_has_key(p, "final_eval", "relex_eval")() for p in ps),
+        [(m2, m2_rev)], cleanup_dirs=cleanup, outputs=outs,
+    )
+
+
 # ---- The queue ------------------------------------------------------------------------------
 def build_jobs() -> list[Job]:
     jobs: list[Job] = []
@@ -433,20 +490,23 @@ def build_jobs() -> list[Job]:
             lambda outs=opd_outs: all(done_has_key(p, "final_eval")() for p in outs),
             [(m2, None), (m1b, None), (m1rl, None)], outputs=opd_outs,
         ))
+        # Fused 3-seed GRPO + RELEX (1 student load + 1 colocated vLLM rollout boot across all 3 seeds!)
+        jobs.append(fused_grpo_job(
+            f"15_grpo_{scale}", 15, m2=m2, scale=scale, suites=suites, domain=dom, prompt_mode=pm,
+            big=big, max_model_len=mml, curve_steps=[10, 20, 40] if scale in curve_scales else None,
+            curve_seed=42,
+        ))
         for s in SEEDS:
             c_steps = [10, 20, 40] if (scale in curve_scales and s == 42) else None
             common = dict(m2=m2, scale=scale, seed=s, suites=suites, domain=dom, prompt_mode=pm, big=big,
                           max_model_len=mml)
-            jobs.append(online_job(f"15_grpo_{scale}_s{s}", 15, "grpo", curve_steps=c_steps, **common))
             cj = step5_outputs(cprefix, scale, [s])[0]
             jobs.append(online_job(f"15_compile_relex_{scale}_s{s}", 15, "compile_relex",
                                    init_adapter=adapter_path(scale, s), compile_json=cj,
                                    curve_steps=c_steps, **common))
-    # 14B Standalone RELEX (3 seeds, pre-registered pair) + s42 Compile->RELEX curve (forward-upgrade warm-start)
-    for s in SEEDS:
-        c_steps_14 = [10, 20, 40] if s == 42 else None
-        jobs.append(online_job(f"15_grpo_14B_s{s}", 15, "grpo", m2=Q3_14, scale="14B", seed=s,
-                               suites=MATH_SUITES_HARD, big=True, curve_steps=c_steps_14))
+    # 14B Standalone RELEX (fused 3 seeds, pre-registered pair) + s42 Compile->RELEX curve (forward-upgrade warm-start)
+    jobs.append(fused_grpo_job("15_grpo_14B", 15, m2=Q3_14, scale="14B", suites=MATH_SUITES_HARD,
+                               big=True, curve_steps=[10, 20, 40], curve_seed=42))
     jobs.append(online_job("15_compile_relex_14B_s42", 15, "compile_relex", m2=Q3_14, scale="14B", seed=42,
                            suites=MATH_SUITES_HARD, big=True, init_adapter=adapter_path("14B", 42),
                            compile_json=step5_outputs("step14_default", "14B", [42])[0], curve_steps=[10, 20, 40]))
@@ -460,10 +520,8 @@ def build_jobs() -> list[Job]:
                             m1rl_adapter=OLMO_TEACHER,
                             extra=["--micro-batch-size", "8", "--cache-batch-size", "16", "--grad-checkpointing",
                                    "--eval-max-new-tokens", "4096"]))
-    for s in SEEDS:
-        oc = dict(m2=OLMO, m2_rev=OLMO_S2, scale="olmo3_7b_s1s2", seed=s, suites=MATH_SUITES, big=True,
-                  eval_max_new_tokens=4096)
-        jobs.append(online_job(f"16_grpo_olmo_s{s}", 16, "grpo", **oc))
+    jobs.append(fused_grpo_job("16_grpo_olmo", 16, m2=OLMO, m2_rev=OLMO_S2, scale="olmo3_7b_s1s2",
+                               suites=MATH_SUITES, big=True, eval_max_new_tokens=4096))
 
     # Step 17: same-format multi-domain composition (+ MMLU-500 / ARC-C retention for Step 21)
     # Both OLMo-3 and Qwen3-8B now use strictly Base->Base RLVR teachers (zero Instruct->Base mismatch).
@@ -537,9 +595,8 @@ def build_jobs() -> list[Job]:
             lambda outs=ct_opd_outs: all(done_has_key(p, "variants")() for p in outs),
             [(m1b, m1rev), (m1rl, None), (m2, None)], outputs=ct_opd_outs,
         ))
-        for s in SEEDS:
-            if m2 != Q3_8:  # Qwen3-8B-Base Standalone RELEX is the Step 15 8B GRPO run (same protocol)
-                jobs.append(online_job(f"{step}_grpo_{scale}_s{s}", step, "grpo", m2=m2, scale=scale, seed=s,
+        if m2 != Q3_8:  # Qwen3-8B-Base Standalone RELEX is the Step 15 8B GRPO run (same protocol)
+            jobs.append(fused_grpo_job(f"{step}_grpo_{scale}", step, m2=m2, scale=scale,
                                        suites=CT_SUITES, prompt_mode=pm, big=True))
 
     # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B) — reuse existing Step 5/14 Base math500+amc23 evals!
@@ -682,9 +739,11 @@ def evict_for(future_models: list[list[str]], protect: set[str], need_gb: float)
 
 # ---- Runner ---------------------------------------------------------------------------------
 class Pipeline:
-    def __init__(self, jobs: list[Job], stall_minutes: float, backup: bool):
+    def __init__(self, jobs: list[Job], stall_minutes: float, backup: bool, *, gpu_ids: list[str] | None = None):
         self.jobs = jobs
+        self.gpu_ids = list(gpu_ids) if gpu_ids else []
         self.active: dict | None = None
+        self.active_by_gpu: dict[str, dict] = {}
         self.finisher: dict | None = None
         self.poll_sec = 15.0
         self.stall_sec = stall_minutes * 60.0
@@ -720,6 +779,8 @@ class Pipeline:
         # Always protect both the current job and the immediately next job (self.cur + 1)!
         for c_idx in range(self.cur, min(len(self.jobs), self.cur + 2)):
             protect |= {m for m, _ in self.jobs[c_idx].models}
+        for h in self.active_by_gpu.values():
+            protect |= {m for m, _ in h["job"].models}
         if self.finisher is not None:
             protect |= {m for m, _ in self.finisher["job"].models}
 
@@ -809,13 +870,15 @@ class Pipeline:
     # finishes CPU verification ("finisher"). At most one finisher exists; a job whose `requires` touch
     # the finisher's outputs waits for it. The sandbox CPU cap is machine-wide (flock slots), and
     # RLVR_SANDBOX_SLOTS leaves CPUs for the concurrent GPU job so wall-clock test timeouts stay fair.
-    def _launch(self, job: Job) -> dict:
+    def _launch(self, job: Job, *, cuda_visible_devices: str | None = None) -> dict:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         log_path = LOG_DIR / f"{job.name}.log"
         release = LOG_DIR / f"{job.name}.gpu_released"
         release.unlink(missing_ok=True)
         argv = job.argv() if callable(job.argv) else job.argv
         env = dict(os.environ)
+        if cuda_visible_devices is not None:
+            env["CUDA_VISIBLE_DEVICES"] = str(cuda_visible_devices)
         env.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
         env.setdefault("TOKENIZERS_PARALLELISM", "false")
         env["PYTHONPATH"] = str(REPO)
@@ -928,7 +991,104 @@ class Pipeline:
                 self.active = None
             raise
 
+    def _run_multi_gpu(self, retry_failed: bool) -> None:
+        """Dependency-aware multi-GPU scheduler: dispatches ready jobs across `self.gpu_ids` concurrently."""
+        stop = threading.Event()
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+
+        def _on_sigterm(_signum, _frame):
+            raise SystemExit(143)
+
+        signal.signal(signal.SIGTERM, _on_sigterm)
+        threading.Thread(target=self._prefetch_loop, args=(stop,), daemon=True).start()
+        pending_idxs: list[int] = []
+        for i, job in enumerate(self.jobs):
+            st = self.state["jobs"].get(job.name, {})
+            if job.done():
+                if st.get("status") != "done":
+                    self.state["jobs"][job.name] = {**st, "status": "done"}
+                    self._save()
+                continue
+            if st.get("status") == "failed" and not retry_failed:
+                continue
+            pending_idxs.append(i)
+
+        print(f"[pipeline] Multi-GPU mode ACTIVE on GPUs {self.gpu_ids} ({len(pending_idxs)} pending jobs)", flush=True)
+        try:
+            while pending_idxs or self.active_by_gpu:
+                # 1. Poll running GPU jobs
+                for g_id in list(self.active_by_gpu.keys()):
+                    h = self.active_by_gpu[g_id]
+                    if h["proc"].poll() is not None or self._watchdog(h):
+                        del self.active_by_gpu[g_id]
+                        self._finalize(h)
+
+                # 2. Fill idle GPUs with dependency-ready jobs
+                active_outs: set[str] = set()
+                for h in self.active_by_gpu.values():
+                    active_outs.update(h["job"].outputs)
+                free_gpus = [g for g in self.gpu_ids if g not in self.active_by_gpu]
+                launched_any = False
+                for g_id in free_gpus:
+                    pick_pos: int | None = None
+                    for pos, idx in enumerate(pending_idxs):
+                        job = self.jobs[idx]
+                        if active_outs & (set(job.requires) | set(job.outputs)):
+                            continue
+                        if any(not (REPO / r).exists() for r in job.requires):
+                            continue
+                        pick_pos = pos
+                        break
+                    if pick_pos is None:
+                        break
+                    idx = pending_idxs.pop(pick_pos)
+                    self.cur = idx
+                    job = self.jobs[idx]
+                    if not self._ensure_models(idx, required_for_launch=True):
+                        self.state["jobs"][job.name] = {"status": "blocked", "missing": ["local_snapshot_fetch_failed"]}
+                        self._save()
+                        print(f"[pipeline] SKIP {job.name}: required local snapshot unavailable after retry", flush=True)
+                        continue
+                    print(
+                        f"[pipeline] START {job.name} (step {job.step}) on GPU {g_id} free={_min_storage_free_gb():.0f}GB",
+                        flush=True,
+                    )
+                    self.state["jobs"][job.name] = {"status": "running", "start": time.time(), "gpu": g_id}
+                    self._save()
+                    h = self._launch(job, cuda_visible_devices=g_id)
+                    self.active_by_gpu[g_id] = h
+                    active_outs.update(job.outputs)
+                    launched_any = True
+
+                if not self.active_by_gpu and not launched_any:
+                    # Remaining pending jobs are permanently blocked on missing prerequisites
+                    for idx in pending_idxs:
+                        job = self.jobs[idx]
+                        missing = [r for r in job.requires if not (REPO / r).exists()]
+                        self.state["jobs"][job.name] = {"status": "blocked", "missing": missing}
+                        self._save()
+                        print(f"[pipeline] SKIP {job.name}: missing {missing}", flush=True)
+                    break
+
+                if self.active_by_gpu:
+                    time.sleep(self.poll_sec)
+        finally:
+            stop.set()
+            signal.signal(signal.SIGTERM, prev_sigterm)
+            for h in list(self.active_by_gpu.values()):
+                self._kill_handle(h)
+            self.active_by_gpu.clear()
+        (REPO / "PIPELINE_FINISHED").write_text(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+        if self.backup_thread is not None:
+            self.backup_thread.join()
+        self._backup_async()
+        if self.backup_thread is not None:
+            self.backup_thread.join()
+
     def run(self, retry_failed: bool) -> None:
+        if len(self.gpu_ids) > 1:
+            self._run_multi_gpu(retry_failed)
+            return
         stop = threading.Event()
         prev_sigterm = signal.getsignal(signal.SIGTERM)
 
@@ -1045,12 +1205,35 @@ def partition_jobs_by_shard(jobs: list[Job], shard_idx: int, num_shards: int) ->
     return [j for i, j in enumerate(jobs) if i in selected]
 
 
+def detect_visible_gpu_ids(requested: str = "1") -> list[str]:
+    """Resolve list of CUDA device IDs for multi-GPU dispatch ('1', '2', '4', or 'auto')."""
+    env_vis = [x.strip() for x in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if x.strip()]
+    if requested.strip().lower() == "auto":
+        if env_vis:
+            return env_vis
+        try:
+            out = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"], text=True, timeout=5.0
+            ).strip()
+            ids = [line.strip() for line in out.splitlines() if line.strip()]
+            return ids or ["0"]
+        except Exception:
+            return ["0"]
+    n = max(1, int(requested))
+    if n == 1:
+        return env_vis[:1] if env_vis else ["0"]
+    if env_vis:
+        return env_vis[:n]
+    return [str(i) for i in range(n)]
+
+
 def main() -> None:
     _enable_fast_downloads()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--steps", type=int, nargs="*", default=None)
     ap.add_argument("--only", nargs="*", default=None, help="Run only jobs whose name starts with one of these")
     ap.add_argument("--shard", default=None, help="Dependency-safe multi-pod shard K/N (1-indexed, e.g. 1/2)")
+    ap.add_argument("--num-gpus", default="1", help="Number of GPUs to use concurrently ('1', '2', '4', or 'auto')")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--retry-failed", action="store_true")
     ap.add_argument("--stall-minutes", type=float, default=120.0)
@@ -1072,7 +1255,8 @@ def main() -> None:
             print(f"{'done   ' if j.done() else 'pending'} step {j.step:>2}  {j.name}")
         print(f"{sum(not j.done() for j in jobs)} pending / {len(jobs)} jobs")
         return
-    Pipeline(jobs, args.stall_minutes, backup=not args.no_backup).run(args.retry_failed)
+    gpu_ids = detect_visible_gpu_ids(args.num_gpus)
+    Pipeline(jobs, args.stall_minutes, backup=not args.no_backup, gpu_ids=gpu_ids).run(args.retry_failed)
 
 
 if __name__ == "__main__":

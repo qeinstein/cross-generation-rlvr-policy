@@ -504,6 +504,69 @@ def resolve_text_backbone_and_lm_head(model: nn.Module) -> tuple[nn.Module | Non
     return backbone, lm_head
 
 
+_LIGER_PATCHED_FAMILIES: set[str] = set()
+
+
+def _maybe_apply_liger_kernel(model_id: str) -> None:
+    """Best-effort pure-Triton Liger-Kernel fusion (RMSNorm, RoPE, SwiGLU) for standard HF CausalLMs.
+
+    Mathematically exact (fused_linear_cross_entropy=False so our response-only lm_head path is untouched).
+    Disable anytime via env `RLVR_DISABLE_LIGER=1`.
+    """
+    if os.environ.get("RLVR_DISABLE_LIGER", "").strip().lower() in ("1", "true", "yes"):
+        return
+    if not torch.cuda.is_available() or is_hybrid_or_vlm_model(model_id):
+        return
+    low = model_id.lower()
+    if "qwen3" in low:
+        fam = "qwen3"
+    elif "qwen2" in low:
+        fam = "qwen2"
+    elif "llama" in low:
+        fam = "llama"
+    elif "olmo" in low:
+        fam = "olmo"
+    else:
+        return
+    if fam in _LIGER_PATCHED_FAMILIES:
+        return
+    try:
+        import liger_kernel.transformers as lk  # type: ignore[import-not-found]
+    except Exception:
+        return
+    fn_candidates = {
+        "qwen3": ("apply_liger_kernel_to_qwen3",),
+        "qwen2": ("apply_liger_kernel_to_qwen2",),
+        "llama": ("apply_liger_kernel_to_llama",),
+        "olmo": ("apply_liger_kernel_to_olmo2",),
+    }[fam]
+    for fn_name in fn_candidates:
+        fn = getattr(lk, fn_name, None)
+        if fn is None:
+            continue
+        try:
+            fn(
+                rope=True,
+                rms_norm=True,
+                swiglu=True,
+                cross_entropy=False,
+                fused_linear_cross_entropy=False,
+            )
+            _LIGER_PATCHED_FAMILIES.add(fam)
+            print(f"[liger-kernel] Enabled fused Triton RMSNorm/RoPE/SwiGLU for {fam}", flush=True)
+            return
+        except TypeError:
+            try:
+                fn(rope=True, rms_norm=True, swiglu=True, cross_entropy=False)
+                _LIGER_PATCHED_FAMILIES.add(fam)
+                print(f"[liger-kernel] Enabled fused Triton RMSNorm/RoPE/SwiGLU for {fam}", flush=True)
+                return
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+
 def load_text_causal_lm(
     model_id: str,
     *,
@@ -520,6 +583,8 @@ def load_text_causal_lm(
     standard CausalLMs (~2.5-3x faster 14B loading by avoiding CPU staging + PCIe copy).
     """
     from transformers import AutoModelForCausalLM
+
+    _maybe_apply_liger_kernel(model_id)
 
     eff_attn = best_attn_implementation(model_id, attn_implementation)
     base_kwargs: dict[str, Any] = {

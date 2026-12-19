@@ -186,25 +186,27 @@ def _choose_fast_merge_dir(estimated_bytes: int = 35 * 1024**3, *, model_path: s
     return tempfile.mkdtemp(prefix=prefix)
 
 
-def _try_fast_safetensors_merge(
+def _patch_safetensors_dir(
     base_model: str,
     revision: str | None,
-    adapters: Sequence[AdapterSpec],
+    deltas: dict[str, "torch.Tensor"],
     out_dir: str,
 ) -> bool:
-    """Zero-HF-overhead direct safetensors merge into `out_dir` (5-10x faster, ~4 GB peak RAM).
+    """Symlink unmodified files/shards from `base_model` and patch ONLY shards touched by `deltas`.
 
-    Symlinks all unmodified shards/configs/tokenizer files and patches ONLY the shards containing
-    adapted weights, matching `merge_rank_adapters_into_model` bit-for-bit. Returns False to trigger
-    the standard HF fallback if the base checkpoint is not cached locally or any key name differs.
+    `deltas` maps full safetensors weight key (e.g. `model.layers.0.self_attn.q_proj.weight`) -> fp32/bf16 delta.
+    Peak RAM is ~1 shard (~4 GB even on 14B). Returns False if `base_model` is not locally cached as
+    safetensors or any key in `deltas` is absent from the shard index.
     """
     import json
-    import torch
 
     try:
         from safetensors import safe_open
         from safetensors.torch import save_file
     except ImportError:
+        return False
+
+    if not deltas:
         return False
 
     p = Path(base_model)
@@ -228,28 +230,13 @@ def _try_fast_safetensors_merge(
     else:
         return False
 
-    if not weight_map:
-        return False
-
-    # Accumulate adapter deltas: W_key -> sum_i scale_i * (B_i @ A_i)
-    deltas: dict[str, torch.Tensor] = {}
-    for spec in adapters:
-        state = torch.load(spec.path, map_location="cpu", weights_only=True)
-        for mod_name, tensors in state.items():
-            wkey = mod_name if mod_name.endswith(".weight") else f"{mod_name}.weight"
-            d = (tensors["lora_B"].float() @ tensors["lora_A"].float()) * float(spec.scale)
-            if wkey in deltas:
-                deltas[wkey] = deltas[wkey] + d
-            else:
-                deltas[wkey] = d
-
-    if not deltas or not all(k in weight_map for k in deltas):
+    if not weight_map or not all(k in weight_map for k in deltas):
         return False
 
     modified_shards = {weight_map[k] for k in deltas}
     out_p = Path(out_dir)
+    out_p.mkdir(parents=True, exist_ok=True)
 
-    # Verify every modified shard exists before symlinking
     for shard_name in modified_shards:
         if not (src_dir / shard_name).is_file():
             return False
@@ -265,18 +252,41 @@ def _try_fast_safetensors_merge(
     # Patch only modified shards one at a time (peak RAM = 1 shard ~4 GB even on 14B!)
     for shard_name in sorted(modified_shards):
         shard_src = (src_dir / shard_name).resolve()
-        tensors_out: dict[str, torch.Tensor] = {}
+        tensors_out: dict[str, Any] = {}
         with safe_open(str(shard_src), framework="pt", device="cpu") as f:
             meta = f.metadata() or {}
             for tk in f.keys():
                 t = f.get_tensor(tk)
                 if tk in deltas:
-                    t = t + deltas[tk].to(dtype=t.dtype)
+                    t = (t.float() + deltas[tk].float()).to(dtype=t.dtype)
                 tensors_out[tk] = t
         save_file(tensors_out, str(out_p / shard_name), metadata=meta or None)
         del tensors_out
-    del deltas
     return True
+
+
+def _try_fast_safetensors_merge(
+    base_model: str,
+    revision: str | None,
+    adapters: Sequence[AdapterSpec],
+    out_dir: str,
+) -> bool:
+    """Zero-HF-overhead direct safetensors merge into `out_dir` (5-10x faster, ~4 GB peak RAM)."""
+    import torch
+
+    deltas: dict[str, torch.Tensor] = {}
+    for spec in adapters:
+        state = torch.load(spec.path, map_location="cpu", weights_only=True)
+        for mod_name, tensors in state.items():
+            wkey = mod_name if mod_name.endswith(".weight") else f"{mod_name}.weight"
+            d = (tensors["lora_B"].float() @ tensors["lora_A"].float()) * float(spec.scale)
+            if wkey in deltas:
+                deltas[wkey] = deltas[wkey] + d
+            else:
+                deltas[wkey] = d
+    ok = _patch_safetensors_dir(base_model, revision, deltas, out_dir)
+    del deltas
+    return ok
 
 
 class MergedModelContext:

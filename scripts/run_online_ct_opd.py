@@ -391,6 +391,10 @@ def main() -> None:
             or not is_14b_tea
         )
     )
+    student_frozen_offload: PinnedReadOnlyOffload | None = None
+    if need_student_offload and gpu_prof.host_ram_gb >= 110.0:
+        student_frozen_offload = PinnedReadOnlyOffload(student, device=args.device, frozen_only=True)
+        student_frozen_offload.load_to_gpu()
     if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
         student.enable_input_require_grads()
         student._rlvr_irg = True
@@ -594,7 +598,13 @@ def main() -> None:
                     # 3. Teacher scoring (GPU-resident, Pinned RAM offload ~1s, or disk fallback)
                     if need_student_offload:
                         _move_optimizer_state(opt, "cpu")
-                        student.to("cpu")
+                        if student_frozen_offload is not None:
+                            student_frozen_offload.offload_to_cpu()
+                            for ad in adapters.values():
+                                ad.lora_A.data = ad.lora_A.data.to("cpu")
+                                ad.lora_B.data = ad.lora_B.data.to("cpu")
+                        else:
+                            student.to("cpu")
                         _cleanup_gpu()
                     if teacher_mode == "gpu":
                         lp_m1_base = _score_loaded_teacher_shared_support(
@@ -645,7 +655,13 @@ def main() -> None:
 
                     # 4. Bring student & AdamW back to GPU (if offloaded) and run length-sorted micro-batched CT-OPD update
                     if need_student_offload:
-                        student.to(args.device)
+                        if student_frozen_offload is not None:
+                            student_frozen_offload.load_to_gpu()
+                            for ad in adapters.values():
+                                ad.lora_A.data = ad.lora_A.data.to(args.device, non_blocking=True)
+                                ad.lora_B.data = ad.lora_B.data.to(args.device, non_blocking=True)
+                        else:
+                            student.to(args.device)
                         _move_optimizer_state(opt, args.device)
                     for ad in adapters.values():
                         ad.scale = 1.0
@@ -749,7 +765,7 @@ def main() -> None:
             del opt
 
     hf_merge_cache.clear()
-    del student, adapters, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
+    del student, adapters, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, student_frozen_offload
     _cleanup_gpu()
 
     # 5. Evaluate ALL pending seeds' Online CT-OPD adapters in ONE pipelined vLLM session!

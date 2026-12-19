@@ -164,6 +164,19 @@ def best_kv_cache_dtype(model_id: str, requested: str = "auto", *, profile: GPUP
     return "auto"
 
 
+def best_vllm_quantization(model_id: str, *, profile: GPUProfile | None = None) -> str | None:
+    """Exact BF16 by default (None); explicit opt-in via env `RLVR_VLLM_QUANTIZATION=fp8` on H100+ (SM >= 9)."""
+    import os
+
+    req = os.environ.get("RLVR_VLLM_QUANTIZATION", "").strip().lower()
+    if not req or req in ("none", "bf16", "auto"):
+        return None
+    prof = profile or get_gpu_profile()
+    if req == "fp8" and (not prof.has_cuda or prof.sm_major < 9 or is_hybrid_or_vlm_model(model_id)):
+        return None
+    return req
+
+
 def recommend_vllm_limits(
     model_id: str,
     max_model_len: int,
@@ -182,6 +195,8 @@ def recommend_vllm_limits(
         if is_14b:
             return (512, 32768) if enable_lora else (768, 49152)
         if is_mid_7b_9b_model(model_id):
+            if not enable_lora and max_model_len <= 3072:
+                return 1536, 65536
             return (1024, 32768) if enable_lora else (1024, 65536)
         if max_model_len <= 3072:
             return 2048, 65536
