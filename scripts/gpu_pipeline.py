@@ -54,14 +54,12 @@ MIN_FREE_GB = 110.0  # headroom for merged checkpoints, vLLM merge dirs, logit c
 # Repos that ship duplicate shard sets: served from an index-only local snapshot (same weights).
 LOCAL_SNAPSHOT_REPOS = {
     "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule",
-    "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Base-Rule",
 }
 
 # ---- Models ---------------------------------------------------------------------------------
 Q25_15, Q25_15_RL = "Qwen/Qwen2.5-1.5B", "hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo"
 Q25_7, Q25_7_RL = "Qwen/Qwen2.5-7B", "hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo"
 Q25_14, Q25_14_RL = "Qwen/Qwen2.5-14B", "hkust-nlp/Qwen-2.5-14B-SimpleRL-Zoo"
-CODER_7_BASE, ACECODER_BASE = "Qwen/Qwen2.5-Coder-7B", "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Base-Rule"
 CODER_7, ACECODER = "Qwen/Qwen2.5-Coder-7B-Instruct", "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule"
 Q3_06, Q3_17, Q3_17_INST = "Qwen/Qwen3-0.6B-Base", "Qwen/Qwen3-1.7B-Base", "Qwen/Qwen3-1.7B"
 Q3_4, Q3_8, Q3_14 = "Qwen/Qwen3-4B-Base", "Qwen/Qwen3-8B-Base", "Qwen/Qwen3-14B-Base"
@@ -359,11 +357,11 @@ def build_jobs() -> list[Job]:
                                 suites=CODE_SUITES,
                                 extra=["--domain", "code", "--prompt-mode", pm, "--max-model-len", "3072",
                                        "--micro-batch-size", "8", "--cache-batch-size", "16"]))
-    # Step 13 (code, v2 clean): Base->Base uses Qwen2.5-Coder-7B -> AceCoder-Qwen2.5-Coder-7B-Base-Rule
-    # with balanced MBPP+HumanEval calibration prompts (zero MBPP+ task_id leakage); Instruct->Instruct
-    # re-runs after the Qwen3 <think>->EOS masking fix + harder Alpaca coding prompts.
+    # Step 13 (code, v2 clean): leak-free balanced MBPP+HumanEval calibration prompts (zero MBPP+ task_id leakage);
+    # Instruct->Instruct re-runs after the Qwen3 <think>->EOS masking fix + harder Alpaca coding prompts.
+    # (TIGER-Lab removed AceCoder-Qwen2.5-Coder-7B-Base-Rule from HF; AceCoder-Ins-Rule is the verified HF repo.)
     for nm, m1b, m1rl, m2, pm, scale, prefix in (
-        ("13d_code_base_v2", CODER_7_BASE, ACECODER_BASE, Q3_17, "base", "1.7B_code_base_v2", "step13_code_base_v2"),
+        ("13d_code_base_v2", CODER_7, ACECODER, Q3_17, "base", "1.7B_code_base_v2", "step13_code_base_v2"),
         ("13e_code_inst_v2", CODER_7, ACECODER, Q3_17_INST, "instruct", "1.7B_code_inst_v2", "step13_code_inst_v2"),
     ):
         jobs.append(compile_job(nm, 13, m1b=m1b, m1rl=m1rl, m2=m2, scale=scale, prefix=prefix,
@@ -410,10 +408,10 @@ def build_jobs() -> list[Job]:
     s0_base_v2_out = f"{EVALS}/step13_code_step0_base_v2.json"
     jobs.append(Job(
         "13f_code_step0_base_v2", 13,
-        _py("run_step13_code_step0.py", "--m1-rl", model_arg(ACECODER_BASE),
+        _py("run_step13_code_step0.py", "--m1-rl", model_arg(ACECODER),
             "--pair", f"code_base_v2={s13_base_v2}:base",
             "--suites", *CODE_SUITES, "--max-model-len", "3072", "--output", s0_base_v2_out),
-        done_has_key(s0_base_v2_out, "complete"), [(ACECODER_BASE, None)],
+        done_has_key(s0_base_v2_out, "complete"), [(ACECODER, None)],
         requires=[s13_base_v2], outputs=[s0_base_v2_out],
     ))
 
@@ -448,7 +446,7 @@ def build_jobs() -> list[Job]:
         # scale, m1b, m1rl, m2, domain, prompt_mode, suites, compile json prefix, big, max_model_len
         ("0.6B", Q25_7, Q25_7_RL, Q3_06, "math", "base", MATH_SUITES, "step5_default", False, None),
         ("1.7B", Q25_15, Q25_15_RL, Q3_17, "math", "base", MATH_SUITES, "step5_default", False, None),
-        ("1.7B_code_base_v2", CODER_7_BASE, ACECODER_BASE, Q3_17, "code", "base", CODE_SUITES, "step13_code_base_v2", False, 3072),
+        ("1.7B_code_inst_v2", CODER_7, ACECODER, Q3_17_INST, "code", "instruct", CODE_SUITES, "step13_code_inst_v2", False, 3072),
         ("4B", Q25_14, Q25_14_RL, Q3_4, "math", "base", MATH_SUITES, "step5_default", False, None),
         ("8B", Q25_7, Q25_7_RL, Q3_8, "math", "base", MATH_SUITES_HARD, "step14_default", True, None),
     ]
@@ -529,7 +527,7 @@ def build_jobs() -> list[Job]:
     comp_suites = ["math500", "humaneval_plus", "mbpp_plus", "mmlu_500", "arc_challenge"]
     for scale, m2, mmb, mmr, mcb, mcr in (
         ("olmo3_7b", OLMO, OLMO, OLMO_RLZ_MATH, OLMO, OLMO_RLZ_CODE),
-        ("qwen3_8b", Q3_8, Q25_7, Q25_7_RL, CODER_7_BASE, ACECODER_BASE),
+        ("qwen3_8b", Q3_8, Q25_7, Q25_7_RL, CODER_7, ACECODER),
     ):
         comp_prefix = f"{EVALS}/step17_composition_{scale}"
         comp_outs = [f"{comp_prefix}_s{s}.json" for s in SEEDS]

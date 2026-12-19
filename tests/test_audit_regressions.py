@@ -121,15 +121,15 @@ def test_locked_reviewer_hardening_jobs_in_gpu_pipeline():
 
     jobs = {j.name: j for j in gp.build_jobs()}
 
-    # 1. Code pillar v2 uses Base->Base AceCoder-Base; Step 17 qwen3_8b also uses AceCoder-Base
+    # 1. Code pillar v2 & Step 17 qwen3_8b use verified AceCoder-Ins-Rule (Base-Rule was removed from HF)
     argv_13d2 = jobs["13d_code_base_v2"].argv
-    assert gp.CODER_7_BASE in argv_13d2
-    assert any("AceCoder-Qwen2.5-Coder-7B-Base-Rule" in x for x in argv_13d2)
+    assert gp.CODER_7 in argv_13d2
+    assert any("AceCoder-Qwen2.5-Coder-7B-Ins-Rule" in x for x in argv_13d2)
     assert "13e_code_inst_v2" in jobs
     assert "13f_code_step0_base_v2" in jobs
     argv_17q = jobs["17_qwen3_8b"].argv
-    assert gp.CODER_7_BASE in argv_17q
-    assert any("AceCoder-Qwen2.5-Coder-7B-Base-Rule" in x for x in argv_17q)
+    assert gp.CODER_7 in argv_17q
+    assert any("AceCoder-Qwen2.5-Coder-7B-Ins-Rule" in x for x in argv_17q)
 
     # 2. Step 14 hard-math teacher evals & Step 15 compute-budget curves + 14B compile->RELEX
     assert "14c_teacher_hard_math_7b" in jobs
@@ -157,7 +157,7 @@ def test_locked_reviewer_hardening_jobs_in_gpu_pipeline():
         assert len(jobs[name].requires) == 1
     assert "13_diag_llama31_8b_base" not in jobs
     # Step 15 offline (5 fused) & OPD (5 fused) & Step 18/19 CT-OPD (3 fused) + Step 17/20 base-eval reuse
-    for scale in ("0.6B", "1.7B", "1.7B_code_base_v2", "4B", "8B"):
+    for scale in ("0.6B", "1.7B", "1.7B_code_inst_v2", "4B", "8B"):
         assert f"15_offline_{scale}" in jobs
         assert f"15_offline_{scale}_s42" not in jobs
         assert "--seeds" in jobs[f"15_offline_{scale}"].argv
