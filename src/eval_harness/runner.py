@@ -994,9 +994,14 @@ def evaluate_variants_single_vllm_session(
     rec_seqs, rec_batched = recommend_vllm_limits(base_model, eff_max_len, enable_lora=(has_adapters and not use_merged))
     eff_max_seqs = max_num_seqs if max_num_seqs is not None else rec_seqs
     eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else rec_batched
-    eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(
-        max(float(gpu_memory_utilization), 0.96) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
+    # Hybrid Mamba/DeltaNet (e.g. Qwen3.5-9B) allocates ~2.25 GiB transient FA3/state scratch during decode;
+    # keep 0.88 headroom on hybrid models while using 0.96 on standard Transformers on 80GB GPUs.
+    target_util = (
+        min(float(gpu_memory_utilization), 0.88)
+        if is_hybrid_or_vlm_model(base_model)
+        else (max(float(gpu_memory_utilization), 0.96) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization))
     )
+    eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(target_util)
 
     tmp_root: Path | None = None
     exported_peft: dict[str, Path] = {}
@@ -1472,9 +1477,14 @@ def run_evaluation_job(
 
     eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override, model_id=model)
     eff_max_seqs, eff_max_batched = recommend_vllm_limits(model, eff_max_len, enable_lora=False)
-    eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(
-        max(float(gpu_memory_utilization), 0.96) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
+    # Hybrid Mamba/DeltaNet (e.g. Qwen3.5-9B) allocates ~2.25 GiB transient FA3/state scratch during decode;
+    # keep 0.88 headroom on hybrid models while using 0.96 on standard Transformers on 80GB GPUs.
+    target_util = (
+        min(float(gpu_memory_utilization), 0.88)
+        if is_hybrid_or_vlm_model(model)
+        else (max(float(gpu_memory_utilization), 0.96) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization))
     )
+    eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(target_util)
     assert_no_think = prompt_mode == "instruct"
     ctx = MergedModelContext(model, adapters)
     with ctx as resolved_path:
