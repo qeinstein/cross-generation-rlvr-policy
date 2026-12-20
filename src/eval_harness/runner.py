@@ -1143,7 +1143,7 @@ def _query_gpu_free_frac_no_cuda_init() -> float | None:
         return None
 
 
-def signal_gpu_released(*, min_free_frac: float = 0.90, wait_sec: float = 180.0) -> bool:
+def signal_gpu_released(*, min_free_frac: float = 0.90, wait_sec: float = 15.0) -> bool:
     """Tell the pipeline this process no longer needs the GPU (writes $RLVR_GPU_RELEASE_FILE).
 
     Only signals once the device is actually free (>= min_free_frac of memory, which also covers the vLLM
