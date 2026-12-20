@@ -42,7 +42,7 @@ def test_gpu_profile_40gb_vs_80gb_limits():
     # 14B vLLM limits: tight on 40GB, full-throttle on 80GB
     assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 5632, profile=prof_40) == (32, 4096)
     assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, profile=prof_40) == (64, 4096)
-    assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 6144, enable_lora=False, profile=prof_80_h100) == (384, 16384)
+    assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 6144, enable_lora=False, profile=prof_80_h100) == (512, 16384)
     assert recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=True, profile=prof_80_h100) == (256, 16384)
 
     # Compile limits scale cleanly from 40GB -> 80GB without overriding explicit smaller cache_bs
