@@ -1,0 +1,132 @@
+{
+  "jobs": {
+    "13d_code_base": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 5040.1
+    },
+    "13e_code_inst": {
+      "status": "done",
+      "rc": 1,
+      "wall_sec": 120.0
+    },
+    "13_diag_olmo_rlzero_math": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 2745.1
+    },
+    "13_diag_olmo_main_base": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 1155.0
+    },
+    "13_diag_olmo_s1_base": {
+      "status": "done",
+      "start": 1796937245.3113241
+    },
+    "13_diag_olmo_s1_teacher": {
+      "status": "done"
+    },
+    "13_diag_olmo_s2_base": {
+      "status": "done"
+    },
+    "13f_code_step0": {
+      "status": "done"
+    },
+    "15_grpo_14B": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 15.0
+    },
+    "16_olmo_compile": {
+      "status": "running",
+      "start": 1797742398.4475584,
+      "gpu": "0"
+    },
+    "16_grpo_olmo": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 13369.1
+    },
+    "17_olmo3_7b": {
+      "status": "running",
+      "start": 1797745914.4896402,
+      "gpu": "1"
+    },
+    "19_grpo_qwen35_9b": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 1764.5
+    },
+    "18_ct_opd_olmo_to_qwen3_8b": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 1905.0
+    },
+    "19_ct_opd_qwen35_9b": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 246.4
+    },
+    "14b_14b": {
+      "status": "done",
+      "start": 1797719096.501753,
+      "gpu": "1"
+    },
+    "14c_teacher_hard_math_14b": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 960.0
+    },
+    "15_grpo_8B": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 11580.1
+    },
+    "15_compile_relex_14B_s42": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 9313.1
+    },
+    "21_forgetting_14B": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 211.3
+    },
+    "15_grpo_1.7B": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 15.0
+    },
+    "15_compile_relex_1.7B_s42": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 15.0
+    },
+    "15_compile_relex_1.7B_s123": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 15.0
+    },
+    "15_compile_relex_1.7B_s456": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 15.0
+    },
+    "13d_code_base_v2": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 1677.8
+    },
+    "13f_code_step0_base_v2": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 302.3
+    },
+    "21_forgetting_olmo3_7b_s1s2": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 125.7
+    }
+  }
+}
