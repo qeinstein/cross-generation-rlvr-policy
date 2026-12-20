@@ -975,14 +975,16 @@ def compile_fork_default_multiseed(
         grad_checkpointing=grad_checkpointing, device=device,
         method="fork_compile_default", run_id_prefix="fork_default",
     )
-    (tok_m2, shared_vocab, seeds, spec_by_seed, trackers, prompts_r2_by_seed, seqs_r1_by_seed, m2_cpu,
+    (tok_m2, shared_vocab, seeds, spec_by_seed, trackers, prompts_r2_by_seed, seqs_r1_by_seed,
      gen_stop, vllm_max_num_seqs, eff_cache_bs_m2, eff_cache_bs_m1, eff_softmax_chunk, eff_grad_ckpt,
      eff_micro_bs) = (
         st["tok_m2"], st["shared_vocab"], st["seeds"], st["spec_by_seed"], st["trackers"],
-        st["prompts_r2_by_seed"], st["seqs_r1_by_seed"], st["m2_cpu"], st["gen_stop"], st["vllm_max_num_seqs"],
+        st["prompts_r2_by_seed"], st["seqs_r1_by_seed"], st["gen_stop"], st["vllm_max_num_seqs"],
         st["eff_cache_bs_m2"], st["eff_cache_bs_m1"], st["eff_softmax_chunk"], st["eff_grad_ckpt"],
         st["eff_micro_bs"],
     )
+    m2_cpu = st.pop("m2_cpu", None)
+    del st
 
     # Stage 2: Load M2_base ONCE, attach Rank-1 adapters, and fit Round 1 across all seeds
     if m2_cpu is not None:
@@ -1261,10 +1263,13 @@ def compile_fork_default_multiseed(
                 results_by_seed[s]["round2"] = {"mask_stats": stats_r2, "fit": fit_r2}
     finally:
         shutil.rmtree(r1_tmp_root, ignore_errors=True)
-        del student
+        del student, adapters
         gc.collect()
         if torch.cuda.is_available():
+            torch.cuda.synchronize()
             torch.cuda.empty_cache()
+            if hasattr(torch.cuda, "ipc_collect"):
+                torch.cuda.ipc_collect()
 
     for s in seeds:
         # Align each seed's total_wall_sec / gpu_hours to its true amortized offline_e2e_sec (no 3x inflation!)
@@ -1321,8 +1326,10 @@ def compile_alltok_raw_arm_multiseed(
         method=ALLTOK_RAW_ARM, run_id_prefix=ALLTOK_RAW_ARM,
     )
     seqs_r1_by_seed, trackers, spec_by_seed = st["seqs_r1_by_seed"], st["trackers"], st["spec_by_seed"]
-    if st["m2_cpu"] is not None:
-        student = st["m2_cpu"].to(device)
+    m2_cached = st.pop("m2_cpu", None)
+    if m2_cached is not None:
+        student = m2_cached.to(device)
+        del m2_cached
     else:
         student = load_text_causal_lm(
             m2_base, revision=m2_revision, device=device, dtype=torch.bfloat16, attn_implementation="auto"
@@ -1388,8 +1395,11 @@ def compile_alltok_raw_arm_multiseed(
     finally:
         for ad in adapters.values():
             ad.reset_adapter()
-        del student, adapters
+        del student, adapters, st
         gc.collect()
         if torch.cuda.is_available():
+            torch.cuda.synchronize()
             torch.cuda.empty_cache()
+            if hasattr(torch.cuda, "ipc_collect"):
+                torch.cuda.ipc_collect()
     return out

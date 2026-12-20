@@ -603,10 +603,14 @@ def _run_fused_opd_multirun(args) -> None:
 
     eff_grad_ckpt = bool(args.grad_checkpointing)
     eff_micro_bs = int(args.train_micro_batch_size)
+    is_copacked = bool(os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip())
     if gpu_prof.is_80gb_class:
         if not is_14b_m2 and not is_mid_m2 and not is_hyb_m2:
             eff_grad_ckpt = False
-            eff_micro_bs = max(eff_micro_bs, 16)
+            eff_micro_bs = max(eff_micro_bs, 8 if is_copacked else 16)
+        elif is_mid_m2 and not is_hyb_m2 and not is_copacked and "olmo" not in args.m2_base.lower():
+            eff_grad_ckpt = False
+            eff_micro_bs = max(eff_micro_bs, 4)
         else:
             eff_grad_ckpt = True
             eff_micro_bs = max(eff_micro_bs, 8)
@@ -652,7 +656,7 @@ def _run_fused_opd_multirun(args) -> None:
             student._rlvr_irg = True
 
     is_14b_tea_flag = bool(is_14b_plus_model(args.m1_base))
-    teachers_in_vram = bool(not args.offload_teachers or is_14b_tea_flag)
+    teachers_in_vram = bool(not args.offload_teachers)
     auto_vllm_ok, auto_vllm_util, _ = can_colocate_vllm_rollouts_with_sleep(
         args.m2_base, args.lora_rank, has_teachers_in_vram=teachers_in_vram, profile=gpu_prof
     )
@@ -1055,10 +1059,14 @@ def _run_fused_grpo_multirun(args) -> None:
 
     eff_grad_ckpt = bool(args.grad_checkpointing)
     eff_micro_bs = int(args.train_micro_batch_size)
+    is_copacked = bool(os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip())
     if gpu_prof.is_80gb_class:
         if not is_14b_m2 and not is_mid_m2 and not is_hyb_m2:
             eff_grad_ckpt = False
-            eff_micro_bs = max(eff_micro_bs, 16)
+            eff_micro_bs = max(eff_micro_bs, 8 if is_copacked else 16)
+        elif is_mid_m2 and not is_hyb_m2 and not is_copacked and "olmo" not in args.m2_base.lower():
+            eff_grad_ckpt = False
+            eff_micro_bs = max(eff_micro_bs, 4)
         else:
             eff_grad_ckpt = True
             eff_micro_bs = max(eff_micro_bs, 8)
@@ -1680,10 +1688,14 @@ def main() -> None:
     # Auto-unthrottle micro-batch size & grad checkpointing on 80GB GPUs (zero math change!)
     eff_grad_ckpt = bool(args.grad_checkpointing)
     eff_micro_bs = int(args.train_micro_batch_size)
+    is_copacked = bool(os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip())
     if gpu_prof.is_80gb_class:
         if not is_14b_m2 and not is_mid_m2 and not is_hyb_m2:
             eff_grad_ckpt = False
-            eff_micro_bs = max(eff_micro_bs, 16)
+            eff_micro_bs = max(eff_micro_bs, 8 if is_copacked else 16)
+        elif is_mid_m2 and not is_hyb_m2 and not is_copacked and "olmo" not in args.m2_base.lower():
+            eff_grad_ckpt = False
+            eff_micro_bs = max(eff_micro_bs, 4)
         else:
             eff_grad_ckpt = True
             eff_micro_bs = max(eff_micro_bs, 8)
@@ -1737,7 +1749,7 @@ def main() -> None:
     )
 
     is_14b_tea_flag = bool(args.m1_base and is_14b_plus_model(args.m1_base))
-    teachers_in_vram = bool(args.method in ("direct_opd", "s2d_opd") and (not args.offload_teachers or is_14b_tea_flag))
+    teachers_in_vram = bool(args.method in ("direct_opd", "s2d_opd") and not args.offload_teachers)
     auto_vllm_ok, auto_vllm_util, auto_vllm_sleep = can_colocate_vllm_rollouts_with_sleep(
         args.m2_base, args.lora_rank, has_teachers_in_vram=teachers_in_vram, profile=gpu_prof
     )

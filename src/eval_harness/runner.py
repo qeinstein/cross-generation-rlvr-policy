@@ -353,6 +353,26 @@ class VLLMEvaluator:
         if torch.cuda.is_available() and torch.cuda.is_initialized():
             torch.cuda.empty_cache()
 
+    def reload_merged_weights(self, weights_path: str) -> bool:
+        """Swap merged safetensors weights in-place inside a running vLLM 0.35+ engine (~3s vs ~55s reboot!).
+
+        Always resets the prefix cache afterward so zero KV state leaks across variants.
+        Returns True on success, False if unsupported (caller cleanly falls back to rebooting vLLM).
+        """
+        if self.llm is None or not Path(weights_path).is_dir():
+            return False
+        if not hasattr(self.llm, "collective_rpc") or not hasattr(self.llm, "reset_prefix_cache"):
+            return False
+        try:
+            t0 = time.perf_counter()
+            self.llm.collective_rpc("reload_weights", kwargs={"weights_path": str(weights_path)})
+            self.llm.reset_prefix_cache()
+            print(f"[vLLM] In-place reload_weights succeeded in {time.perf_counter() - t0:.2f}s", flush=True)
+            return True
+        except Exception as e:
+            print(f"[vLLM] In-place reload_weights unavailable ({e}); falling back to fresh engine", flush=True)
+            return False
+
     def _make_lora_request(self, peft_dir: str | None, name: str = "adapter"):
         if not peft_dir:
             return None
@@ -755,7 +775,14 @@ def recommend_max_model_len(
 
 
 def _cap_vllm_gpu_util_to_free_vram(requested: float) -> float:
-    """Cap vLLM gpu_memory_utilization to actual free VRAM when the parent process already initialized CUDA."""
+    """Cap vLLM gpu_memory_utilization to RLVR_VLLM_GPU_UTIL_CAP (co-packing) and actual free VRAM."""
+    eff = float(requested)
+    env_cap = os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip()
+    if env_cap:
+        try:
+            eff = min(eff, max(0.20, float(env_cap)))
+        except ValueError:
+            pass
     try:
         import torch
 
@@ -763,17 +790,17 @@ def _cap_vllm_gpu_util_to_free_vram(requested: float) -> float:
             torch.cuda.empty_cache()
             free_b, total_b = torch.cuda.mem_get_info()
             if total_b > 0:
-                max_safe = max(0.45, (free_b / total_b) - 0.06)
-                if requested > max_safe:
+                max_safe = max(0.25, (free_b / total_b) - 0.04)
+                if eff > max_safe:
                     print(
                         f"[vLLM] Parent holds {(1.0 - free_b / total_b) * 100:.1f}% VRAM; "
-                        f"capping gpu_memory_utilization {requested:.2f} -> {max_safe:.2f}",
+                        f"capping gpu_memory_utilization {eff:.2f} -> {max_safe:.2f}",
                         flush=True,
                     )
                     return round(max_safe, 3)
     except Exception:
         pass
-    return requested
+    return round(eff, 3)
 
 
 def evaluate_variants_single_vllm_session(
@@ -841,7 +868,7 @@ def evaluate_variants_single_vllm_session(
     eff_max_seqs = max_num_seqs if max_num_seqs is not None else rec_seqs
     eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else rec_batched
     eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(
-        max(float(gpu_memory_utilization), 0.95) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
+        max(float(gpu_memory_utilization), 0.96) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
     )
 
     tmp_root: Path | None = None
@@ -1040,6 +1067,8 @@ def evaluate_variants_single_vllm_session(
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as merge_pool, \
          concurrent.futures.ThreadPoolExecutor(max_workers=2) as verify_pool:
+        ev: VLLMEvaluator | None = None
+        allow_inplace_reload = os.environ.get("RLVR_VLLM_INPLACE_RELOAD", "1").strip().lower() not in ("0", "false", "no")
         try:
             for vi, item in enumerate(variants):
                 vname = item[0]
@@ -1057,42 +1086,58 @@ def evaluate_variants_single_vllm_session(
                     if _can_prefetch_next(vi + 1):
                         next_merge_fut = merge_pool.submit(_enter_merged, variants[vi + 1][1])
 
-                    ev = VLLMEvaluator(
-                        resolved_path,
-                        revision=None if ad_specs else revision,
-                        seed=v_seed,
-                        tensor_parallel_size=tensor_parallel_size,
-                        gpu_memory_utilization=eff_gpu_util,
-                        max_model_len=eff_max_len,
-                        max_num_seqs=eff_max_seqs,
-                        max_num_batched_tokens=eff_max_batched,
-                        kv_cache_dtype=kv_cache_dtype,
-                    )
-                    try:
-                        if cached_specs is None:
-                            cached_specs = [
-                                load_benchmark(
-                                    s,
-                                    prompt_mode=prompt_mode,
-                                    tokenizer=ev.tokenizer,
-                                    n_samples_override=n_samples_override,
-                                    max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, s),
-                                )
-                                for s in suites
-                            ]
-                        specs = cached_specs
-                        mc_res = {sp.name: ev.evaluate_suite(sp) for sp in specs if sp.kind == "mc"}
-                        raw_by_suite, gen_sec = ev.generate_suites_megabatch(
-                            [sp for sp in specs if sp.kind != "mc"], seed=v_seed
-                        )
-                    finally:
+                    reloaded = False
+                    if ev is not None and allow_inplace_reload and Path(resolved_path).is_dir():
+                        reloaded = ev.reload_merged_weights(resolved_path)
+                        if reloaded:
+                            ev.seed = v_seed
+                        else:
+                            allow_inplace_reload = False
+                            ev.close()
+                            ev = None
+                    elif ev is not None:
                         ev.close()
+                        ev = None
+
+                    if ev is None:
+                        ev = VLLMEvaluator(
+                            resolved_path,
+                            revision=None if ad_specs else revision,
+                            seed=v_seed,
+                            tensor_parallel_size=tensor_parallel_size,
+                            gpu_memory_utilization=eff_gpu_util,
+                            max_model_len=eff_max_len,
+                            max_num_seqs=eff_max_seqs,
+                            max_num_batched_tokens=eff_max_batched,
+                            kv_cache_dtype=kv_cache_dtype,
+                        )
+
+                    if cached_specs is None:
+                        cached_specs = [
+                            load_benchmark(
+                                s,
+                                prompt_mode=prompt_mode,
+                                tokenizer=ev.tokenizer,
+                                n_samples_override=n_samples_override,
+                                max_new_tokens_override=_resolve_suite_max_new_tokens(max_new_tokens_override, s),
+                            )
+                            for s in suites
+                        ]
+                    specs = cached_specs
+                    mc_res = {sp.name: ev.evaluate_suite(sp) for sp in specs if sp.kind == "mc"}
+                    raw_by_suite, gen_sec = ev.generate_suites_megabatch(
+                        [sp for sp in specs if sp.kind != "mc"], seed=v_seed
+                    )
                 finally:
                     ctx.__exit__(None, None, None)
 
-                # Release GPU as soon as the last variant's vLLM closes (before awaiting CPU verification!)
-                if release_gpu_when_generated and vi == len(variants) - 1:
-                    signal_gpu_released()
+                # Close engine & release GPU as soon as the last variant finishes generating!
+                if vi == len(variants) - 1:
+                    if ev is not None:
+                        ev.close()
+                        ev = None
+                    if release_gpu_when_generated:
+                        signal_gpu_released()
 
                 def _score_one(vn=vname, sp_list=specs, raw=raw_by_suite, mcr=mc_res, gs=gen_sec):
                     vb = _score_raw_suites_cpu(
@@ -1116,6 +1161,9 @@ def evaluate_variants_single_vllm_session(
             for fut in pending_verify:
                 fut.result()
         finally:
+            if ev is not None:
+                ev.close()
+                ev = None
             if next_merge_fut is not None:
                 try:
                     c_left, _ = next_merge_fut.result()
@@ -1233,7 +1281,7 @@ def run_evaluation_job(
     eff_max_len = max_model_len or recommend_max_model_len(pending, max_new_tokens_override, model_id=model)
     eff_max_seqs, eff_max_batched = recommend_vllm_limits(model, eff_max_len, enable_lora=False)
     eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(
-        max(float(gpu_memory_utilization), 0.95) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
+        max(float(gpu_memory_utilization), 0.96) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization)
     )
     assert_no_think = prompt_mode == "instruct"
     ctx = MergedModelContext(model, adapters)

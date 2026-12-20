@@ -49,7 +49,10 @@ from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_
 def _cleanup_gpu() -> None:
     gc.collect()
     if torch.cuda.is_available():
+        torch.cuda.synchronize()
         torch.cuda.empty_cache()
+        if hasattr(torch.cuda, "ipc_collect"):
+            torch.cuda.ipc_collect()
 
 
 def _is_mid_or_large(model_id: str) -> bool:

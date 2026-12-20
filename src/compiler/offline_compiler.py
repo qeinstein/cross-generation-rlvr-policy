@@ -233,15 +233,17 @@ def generate_unlabeled_prefixes_vllm(
 ) -> list[dict[str, Any]]:
     """Fast batched unlabeled prefix generation via vLLM with tight KV-cache sizing."""
     from vllm import LLM, SamplingParams
+    from src.eval_harness.runner import _cap_vllm_gpu_util_to_free_vram
 
     kv_dtype = best_kv_cache_dtype(model_path, "auto")
     max_len = max_new_tokens + 1536
     rec_seqs, rec_batched = recommend_vllm_limits(model_path, max_len)
+    eff_util = _cap_vllm_gpu_util_to_free_vram(gpu_memory_utilization)
     llm_kwargs: dict[str, Any] = {
         "model": model_path,
         "dtype": "bfloat16",
         "kv_cache_dtype": kv_dtype,
-        "gpu_memory_utilization": gpu_memory_utilization,
+        "gpu_memory_utilization": eff_util,
         "max_model_len": max_len,
         "max_num_seqs": min(int(max_num_seqs), int(rec_seqs)),
         "max_num_batched_tokens": int(rec_batched),
@@ -354,16 +356,18 @@ def generate_unlabeled_prefixes_vllm_grouped(
     Eliminates redundant vLLM engine startups & CUDA graph captures across seeds (~3x faster).
     """
     from vllm import LLM, SamplingParams
+    from src.eval_harness.runner import _cap_vllm_gpu_util_to_free_vram
 
     has_loras = any(g.get("lora_path") is not None for g in groups)
     kv_dtype = best_kv_cache_dtype(model_path, "auto")
     max_len = max_new_tokens + 1536
     rec_seqs, rec_batched = recommend_vllm_limits(model_path, max_len)
+    eff_util = _cap_vllm_gpu_util_to_free_vram(gpu_memory_utilization)
     llm_kwargs: dict[str, Any] = {
         "model": model_path,
         "dtype": "bfloat16",
         "kv_cache_dtype": kv_dtype,
-        "gpu_memory_utilization": gpu_memory_utilization,
+        "gpu_memory_utilization": eff_util,
         "max_model_len": max_len,
         "max_num_seqs": min(int(max_num_seqs), int(rec_seqs)),
         "max_num_batched_tokens": int(rec_batched),
@@ -1301,6 +1305,7 @@ def fit_rank_adapter_kl(
                     mb_loss = kl.sum() / float(mb["bucket_total_toks"])
                     mb_loss.backward()
                     bloss_gpu += mb_loss.detach()
+                    del lg_k, lp_stu_k, kl, mb_loss
 
                 torch.nn.utils.clip_grad_norm_(trainable, grad_clip)
                 opt.step()
@@ -1353,6 +1358,12 @@ def fit_rank_adapter_kl(
     if save_path is not None:
         adapter_bytes = save_rank_adapters(adapters, save_path)
 
+    n_trainable = int(sum(p.numel() for p in trainable))
+    packed_buckets.clear()
+    del opt, sched, trainable, backbone, lm_head, init_snap, best_snap
+    if device.startswith("cuda") and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
     return {
         "n_seqs": len(seqs),
         "steps": step_idx,
@@ -1360,6 +1371,6 @@ def fit_rank_adapter_kl(
         "kl_init": round(kl_init, 6) if kl_init is not None else None,
         "first_kl": round(first_loss or 0.0, 6),
         "last_kl": round(last_loss or 0.0, 6),
-        "n_trainable_params": int(sum(p.numel() for p in trainable)),
+        "n_trainable_params": n_trainable,
         "adapter_bytes": adapter_bytes,
     }

@@ -741,7 +741,7 @@ class Pipeline:
         self.jobs = jobs
         self.gpu_ids = list(gpu_ids) if gpu_ids else []
         self.active: dict | None = None
-        self.active_by_gpu: dict[str, dict] = {}
+        self.active_by_gpu: dict[str, list[dict]] = {}
         self.pending_multi_idxs: list[int] | None = None
         self.finisher: dict | None = None
         self.poll_sec = 15.0
@@ -783,8 +783,9 @@ class Pipeline:
                 protect |= {m for m, _ in self.jobs[idx + 1].models}
             for c_idx in range(self.cur, min(len(self.jobs), self.cur + 2)):
                 protect |= {m for m, _ in self.jobs[c_idx].models}
-        for h in list(self.active_by_gpu.values()):
-            protect |= {m for m, _ in h["job"].models}
+        for hs in list(self.active_by_gpu.values()):
+            for h in hs:
+                protect |= {m for m, _ in h["job"].models}
         if self.finisher is not None:
             protect |= {m for m, _ in self.finisher["job"].models}
         return protect
@@ -883,7 +884,13 @@ class Pipeline:
     # finishes CPU verification ("finisher"). At most one finisher exists; a job whose `requires` touch
     # the finisher's outputs waits for it. The sandbox CPU cap is machine-wide (flock slots), and
     # RLVR_SANDBOX_SLOTS leaves CPUs for the concurrent GPU job so wall-clock test timeouts stay fair.
-    def _launch(self, job: Job, *, cuda_visible_devices: str | None = None) -> dict:
+    def _launch(
+        self,
+        job: Job,
+        *,
+        cuda_visible_devices: str | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> dict:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         log_path = LOG_DIR / f"{job.name}.log"
         release = LOG_DIR / f"{job.name}.gpu_released"
@@ -892,6 +899,8 @@ class Pipeline:
         env = dict(os.environ)
         if cuda_visible_devices is not None:
             env["CUDA_VISIBLE_DEVICES"] = str(cuda_visible_devices)
+        if extra_env:
+            env.update(extra_env)
         env.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
         env.setdefault("TOKENIZERS_PARALLELISM", "false")
         env["PYTHONPATH"] = str(REPO)
@@ -1026,6 +1035,33 @@ class Pipeline:
                 continue
             pending_idxs.append(i)
 
+        def _is_small_copackable(job: Job) -> bool:
+            """True when ALL models in `job` are <=4B (<=22GB peak VRAM -> safe 2-per-80GB-H100 co-packing!)."""
+            if not job.models:
+                return False
+            for m, _ in job.models:
+                ml = m.lower()
+                if any(tok in ml for tok in ("7b", "8b", "9b", "14b", "32b", "70b", "olmo", "llama", "qwen3.5", "qwen35", "acecoder")):
+                    return False
+            return True
+
+        def _cached_repos_on_disk() -> set[str]:
+            cached = set()
+            with self.evict_lock:
+                cached |= {r for (r, _) in self.fetched}
+            for repo in LOCAL_SNAPSHOT_REPOS:
+                if _local_snapshot_ready(repo):
+                    cached.add(repo)
+            try:
+                from huggingface_hub import scan_cache_dir
+
+                for r in scan_cache_dir().repos:
+                    if r.repo_type == "model" and r.size_on_disk > 500_000_000:
+                        cached.add(r.repo_id)
+            except Exception:
+                pass
+            return cached
+
         def _multi_gpu_priority(job_idx: int) -> tuple[int, int]:
             """Longest-job-first priority so heavy jobs (14B, OLMo-4096, Qwen3.5) start early (zero idle tail)."""
             nm = self.jobs[job_idx].name.lower()
@@ -1047,54 +1083,88 @@ class Pipeline:
 
         pending_idxs.sort(key=_multi_gpu_priority)
         self.pending_multi_idxs = pending_idxs
-        print(f"[pipeline] Multi-GPU mode ACTIVE on GPUs {self.gpu_ids} ({len(pending_idxs)} pending jobs, LJF)", flush=True)
+        print(
+            f"[pipeline] Multi-GPU mode ACTIVE on GPUs {self.gpu_ids} "
+            f"({len(pending_idxs)} pending jobs, LJF + cache-affinity + 2x small-job co-packing)",
+            flush=True,
+        )
         try:
-            while pending_idxs or self.active_by_gpu:
-                # 1. Poll running GPU jobs
+            while pending_idxs or any(self.active_by_gpu.values()):
+                # 1. Poll running GPU jobs across all slots
                 for g_id in list(self.active_by_gpu.keys()):
-                    h = self.active_by_gpu[g_id]
-                    if h["proc"].poll() is not None or self._watchdog(h):
+                    still_running: list[dict] = []
+                    for h in self.active_by_gpu[g_id]:
+                        if h["proc"].poll() is not None or self._watchdog(h):
+                            self._finalize(h)
+                        else:
+                            still_running.append(h)
+                    if still_running:
+                        self.active_by_gpu[g_id] = still_running
+                    else:
                         del self.active_by_gpu[g_id]
-                        self._finalize(h)
 
-                # 2. Fill idle GPUs with dependency-ready jobs
+                # 2. Fill idle GPUs (or 2nd slot on GPUs running 1 co-packable <=4B job) with cache-affinity!
                 active_outs: set[str] = set()
-                for h in self.active_by_gpu.values():
-                    active_outs.update(h["job"].outputs)
-                free_gpus = [g for g in self.gpu_ids if g not in self.active_by_gpu]
-                launched_any = False
-                for g_id in free_gpus:
-                    pick_pos: int | None = None
-                    for pos, idx in enumerate(pending_idxs):
-                        job = self.jobs[idx]
-                        if active_outs & (set(job.requires) | set(job.outputs)):
-                            continue
-                        if any(not (REPO / r).exists() for r in job.requires):
-                            continue
-                        pick_pos = pos
-                        break
-                    if pick_pos is None:
-                        break
-                    idx = pending_idxs.pop(pick_pos)
-                    self.cur = idx
-                    job = self.jobs[idx]
-                    if not self._ensure_models(idx, required_for_launch=True):
-                        self.state["jobs"][job.name] = {"status": "blocked", "missing": ["local_snapshot_fetch_failed"]}
-                        self._save()
-                        print(f"[pipeline] SKIP {job.name}: required local snapshot unavailable after retry", flush=True)
-                        continue
-                    print(
-                        f"[pipeline] START {job.name} (step {job.step}) on GPU {g_id} free={_min_storage_free_gb():.0f}GB",
-                        flush=True,
-                    )
-                    self.state["jobs"][job.name] = {"status": "running", "start": time.time(), "gpu": g_id}
-                    self._save()
-                    h = self._launch(job, cuda_visible_devices=g_id)
-                    self.active_by_gpu[g_id] = h
-                    active_outs.update(job.outputs)
-                    launched_any = True
+                for hs in self.active_by_gpu.values():
+                    for h in hs:
+                        active_outs.update(h["job"].outputs)
 
-                if not self.active_by_gpu and not launched_any:
+                cached_repos = _cached_repos_on_disk()
+                launched_any = False
+                for g_id in self.gpu_ids:
+                    while True:
+                        running_on_g = self.active_by_gpu.get(g_id, [])
+                        if not running_on_g:
+                            only_small = False
+                        elif len(running_on_g) == 1 and running_on_g[0].get("copackable", False):
+                            only_small = True
+                        else:
+                            break
+
+                        # Prefer dependency-ready jobs whose models are ALREADY cached on disk (0s download stall!)
+                        pick_pos: int | None = None
+                        pick_cached: int | None = None
+                        for pos, idx in enumerate(pending_idxs):
+                            job = self.jobs[idx]
+                            if only_small and not _is_small_copackable(job):
+                                continue
+                            if active_outs & (set(job.requires) | set(job.outputs)):
+                                continue
+                            if any(not (REPO / r).exists() for r in job.requires):
+                                continue
+                            if pick_pos is None:
+                                pick_pos = pos
+                            if job.models and all(m in cached_repos for m, _ in job.models):
+                                pick_cached = pos
+                                break
+                        chosen_pos = pick_cached if pick_cached is not None else pick_pos
+                        if chosen_pos is None:
+                            break
+                        idx = pending_idxs.pop(chosen_pos)
+                        self.cur = idx
+                        job = self.jobs[idx]
+                        if not self._ensure_models(idx, required_for_launch=True):
+                            self.state["jobs"][job.name] = {"status": "blocked", "missing": ["local_snapshot_fetch_failed"]}
+                            self._save()
+                            print(f"[pipeline] SKIP {job.name}: required local snapshot unavailable after retry", flush=True)
+                            continue
+                        is_small = _is_small_copackable(job)
+                        extra_env = {"RLVR_VLLM_GPU_UTIL_CAP": "0.43"} if is_small else None
+                        slot_tag = f"GPU {g_id} (co-pack slot {len(running_on_g) + 1}/2)" if is_small else f"GPU {g_id}"
+                        print(
+                            f"[pipeline] START {job.name} (step {job.step}) on {slot_tag} free={_min_storage_free_gb():.0f}GB",
+                            flush=True,
+                        )
+                        self.state["jobs"][job.name] = {"status": "running", "start": time.time(), "gpu": g_id}
+                        self._save()
+                        h = self._launch(job, cuda_visible_devices=g_id, extra_env=extra_env)
+                        h["copackable"] = is_small
+                        self.active_by_gpu.setdefault(g_id, []).append(h)
+                        active_outs.update(job.outputs)
+                        cached_repos.update(m for m, _ in job.models)
+                        launched_any = True
+
+                if not any(self.active_by_gpu.values()) and not launched_any:
                     # Remaining pending jobs are permanently blocked on missing prerequisites
                     for idx in pending_idxs:
                         job = self.jobs[idx]
@@ -1104,13 +1174,14 @@ class Pipeline:
                         print(f"[pipeline] SKIP {job.name}: missing {missing}", flush=True)
                     break
 
-                if self.active_by_gpu:
+                if any(self.active_by_gpu.values()):
                     time.sleep(self.poll_sec)
         finally:
             stop.set()
             signal.signal(signal.SIGTERM, prev_sigterm)
-            for h in list(self.active_by_gpu.values()):
-                self._kill_handle(h)
+            for hs in list(self.active_by_gpu.values()):
+                for h in hs:
+                    self._kill_handle(h)
             self.active_by_gpu.clear()
         (REPO / "PIPELINE_FINISHED").write_text(time.strftime("%Y-%m-%d %H:%M:%S\n"))
         if self.backup_thread is not None:
