@@ -908,6 +908,7 @@ def _run_fused_opd_multirun(args) -> None:
                         scaled.backward()
                         step_loss += float(scaled.item())
                         step_base_kl += float(m_mb["base_kl"]) * w_mb
+                        del inp, msk, b_idx, p_idx, flat_tidx, lg_k, lp_m2_f, lp_1b_f, lp_1r_f, rmask, loss_mb, scaled
 
                     if order:
                         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
@@ -953,10 +954,15 @@ def _run_fused_opd_multirun(args) -> None:
             del opt, scheduler
 
     hf_merge_cache.clear()
-    del student, lora_ads, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload
+    del student, lora_ads, trainable, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, vllm_rollout_engine
     gc.collect()
     if torch.cuda.is_available():
+        torch.cuda.synchronize()
         torch.cuda.empty_cache()
+        if hasattr(torch.cuda, "ipc_collect"):
+            torch.cuda.ipc_collect()
+        _free_b, _tot_b = torch.cuda.mem_get_info()
+        print(f"[fused_opd {args.scale}] Pre-eval free VRAM: {_free_b / 1024**3:.2f} / {_tot_b / 1024**3:.2f} GiB", flush=True)
 
     if not args.skip_eval and eval_variants:
         base_rec_len = recommend_max_model_len(args.suites, args.eval_max_new_tokens, model_id=args.m2_base)
@@ -1060,32 +1066,35 @@ def _run_fused_grpo_multirun(args) -> None:
     lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 256
     score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2) else (16 if gpu_prof.is_80gb_class else 4)
 
-    student = load_text_causal_lm(
-        args.m2_base,
-        revision=args.m2_revision,
-        device="cuda",
-        dtype=torch.bfloat16,
-        attn_implementation="auto",
-        drop_vision_tower=False,
-    )
-    for p in student.parameters():
-        p.requires_grad = False
-    lora_ads = attach_rank_adapters(student, rank=args.lora_rank)
-    trainable = [p for ad in lora_ads.values() for p in (ad.lora_A, ad.lora_B)]
+    # Pre-scan pending seeds so pure-eval resumes skip loading student + vLLM rollout engine (0 MiB parent VRAM!)
+    need_any_train = False
+    for cur_seed in pending_seeds:
+        ckpt_root = Path(args.ckpt_dir) / f"{args.scale}_grpo_{tag_prefix}_s{cur_seed}"
+        out_file = _out_path(cur_seed)
+        final_lora_pt = ckpt_root / "final_lora.pt"
+        snap_file = ckpt_root / "_relex_snaps.pt"
+        existing_rep = None
+        if out_file.exists() and final_lora_pt.exists():
+            try:
+                cand_rep = json.loads(out_file.read_text(encoding="utf-8"))
+                if len(cand_rep.get("step_logs", [])) >= args.steps:
+                    existing_rep = cand_rep
+            except Exception:
+                existing_rep = None
+        if existing_rep is None:
+            need_any_train = True
+            break
+        if need_relex and not existing_rep.get("relex_eval") and not snap_file.exists():
+            need_any_train = True
+            break
 
-    if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_enable"):
-        student.gradient_checkpointing_enable()
-        if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
-            student.enable_input_require_grads()
-            student._rlvr_irg = True
-
-    auto_vllm_ok, auto_vllm_util, auto_vllm_sleep = can_colocate_vllm_rollouts_with_sleep(
-        args.m2_base, args.lora_rank, has_teachers_in_vram=False, profile=gpu_prof
-    )
-    want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts)
-    use_vllm_sleep = bool(want_vllm_rollouts and auto_vllm_sleep)
+    student = None
+    lora_ads = None
+    trainable = None
+    vllm_rollout_engine: ColocatedVLLMRolloutEngine | None = None
+    student_frozen_offload: PinnedReadOnlyOffload | None = None
+    use_vllm_sleep = False
     max_prompt_len = 1536 if args.prompt_mode == "math_4shot" else 1024
-
     m2_low = args.m2_base.lower()
     if gpu_prof.is_80gb_class:
         gen_bs = 16 if any(x in m2_low for x in ("14b", "32b", "70b")) else 32
@@ -1096,40 +1105,66 @@ def _run_fused_grpo_multirun(args) -> None:
     else:
         gen_bs = 32
 
-    vllm_rollout_engine: ColocatedVLLMRolloutEngine | None = None
-    student_frozen_offload: PinnedReadOnlyOffload | None = None
-    if want_vllm_rollouts:
-        if use_vllm_sleep:
-            student_frozen_offload = PinnedReadOnlyOffload(student, device="cuda", frozen_only=True)
-            student_frozen_offload.offload_to_cpu()
-        try:
-            vllm_rollout_engine = ColocatedVLLMRolloutEngine(
-                args.m2_base,
-                revision=args.m2_revision,
-                max_lora_rank=args.lora_rank,
-                max_prompt_len=max_prompt_len,
-                max_new_tokens=args.max_new_tokens,
-                gpu_memory_utilization=auto_vllm_util if auto_vllm_util > 0 else 0.30,
-                seed=pending_seeds[0],
-                enable_sleep_mode=use_vllm_sleep,
-            )
+    if need_any_train:
+        student = load_text_causal_lm(
+            args.m2_base,
+            revision=args.m2_revision,
+            device="cuda",
+            dtype=torch.bfloat16,
+            attn_implementation="auto",
+            drop_vision_tower=False,
+        )
+        for p in student.parameters():
+            p.requires_grad = False
+        lora_ads = attach_rank_adapters(student, rank=args.lora_rank)
+        trainable = [p for ad in lora_ads.values() for p in (ad.lora_A, ad.lora_B)]
+
+        if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_enable"):
+            student.gradient_checkpointing_enable()
+            if not getattr(student, "_rlvr_irg", False) and hasattr(student, "enable_input_require_grads"):
+                student.enable_input_require_grads()
+                student._rlvr_irg = True
+
+        auto_vllm_ok, auto_vllm_util, auto_vllm_sleep = can_colocate_vllm_rollouts_with_sleep(
+            args.m2_base, args.lora_rank, has_teachers_in_vram=False, profile=gpu_prof
+        )
+        want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts)
+        use_vllm_sleep = bool(want_vllm_rollouts and auto_vllm_sleep)
+
+        if want_vllm_rollouts:
             if use_vllm_sleep:
-                vllm_rollout_engine.sleep(level=1)
-                student_frozen_offload.load_to_gpu()
-            print(
-                f"[fused_grpo {args.scale}] Colocated vLLM LoRA rollout engine ACTIVE "
-                f"(util={auto_vllm_util or 0.30:.2f}, sleep_mode={use_vllm_sleep})",
-                flush=True,
-            )
-        except Exception as e:
-            print(f"[fused_grpo {args.scale}] Colocated vLLM fallback to HF generate ({e})", flush=True)
-            if vllm_rollout_engine is not None:
-                vllm_rollout_engine.close()
-            vllm_rollout_engine = None
-            if student_frozen_offload is not None:
-                student_frozen_offload.load_to_gpu()
-                student_frozen_offload = None
-                use_vllm_sleep = False
+                student_frozen_offload = PinnedReadOnlyOffload(student, device="cuda", frozen_only=True)
+                student_frozen_offload.offload_to_cpu()
+            try:
+                vllm_rollout_engine = ColocatedVLLMRolloutEngine(
+                    args.m2_base,
+                    revision=args.m2_revision,
+                    max_lora_rank=args.lora_rank,
+                    max_prompt_len=max_prompt_len,
+                    max_new_tokens=args.max_new_tokens,
+                    gpu_memory_utilization=auto_vllm_util if auto_vllm_util > 0 else 0.30,
+                    seed=pending_seeds[0],
+                    enable_sleep_mode=use_vllm_sleep,
+                )
+                if use_vllm_sleep:
+                    vllm_rollout_engine.sleep(level=1)
+                    student_frozen_offload.load_to_gpu()
+                print(
+                    f"[fused_grpo {args.scale}] Colocated vLLM LoRA rollout engine ACTIVE "
+                    f"(util={auto_vllm_util or 0.30:.2f}, sleep_mode={use_vllm_sleep})",
+                    flush=True,
+                )
+            except Exception as e:
+                print(f"[fused_grpo {args.scale}] Colocated vLLM fallback to HF generate ({e})", flush=True)
+                if vllm_rollout_engine is not None:
+                    vllm_rollout_engine.close()
+                vllm_rollout_engine = None
+                if student_frozen_offload is not None:
+                    student_frozen_offload.load_to_gpu()
+                    student_frozen_offload = None
+                    use_vllm_sleep = False
+    else:
+        print(f"[fused_grpo {args.scale}] Pure-eval resume: skipping student & rollout engine load (0 training steps)", flush=True)
 
     active_stops = (
         (BASE_CODE_STOPS if args.prompt_mode == "base" else [])
@@ -1178,24 +1213,26 @@ def _run_fused_grpo_multirun(args) -> None:
 
             torch.manual_seed(cur_seed)
             random.seed(cur_seed)
-            for ad in lora_ads.values():
-                ad.reset_adapter()
-                ad.scale = 1.0
-            try:
-                opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
-            except (TypeError, RuntimeError):
-                opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+            opt = None
             scheduler = None
-            if args.cosine_lr and args.steps > 1:
-                warmup_steps = max(1, int(round(0.10 * args.steps)))
+            if steps_to_run > 0:
+                for ad in lora_ads.values():
+                    ad.reset_adapter()
+                    ad.scale = 1.0
+                try:
+                    opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0, fused=True)
+                except (TypeError, RuntimeError):
+                    opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+                if args.cosine_lr and args.steps > 1:
+                    warmup_steps = max(1, int(round(0.10 * args.steps)))
 
-                def _lr_lambda(cur_step: int, ws: int = warmup_steps) -> float:
-                    if cur_step < ws:
-                        return float(cur_step + 1) / float(ws)
-                    prog = float(cur_step - ws) / float(max(1, args.steps - ws))
-                    return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+                    def _lr_lambda(cur_step: int, ws: int = warmup_steps) -> float:
+                        if cur_step < ws:
+                            return float(cur_step + 1) / float(ws)
+                        prog = float(cur_step - ws) / float(max(1, args.steps - ws))
+                        return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
 
-                scheduler = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
+                    scheduler = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
 
             if steps_to_run > 0:
                 if args.domain == "code":
@@ -1350,6 +1387,7 @@ def _run_fused_grpo_multirun(args) -> None:
                         scaled.backward()
                         step_loss += float(scaled.item())
                         step_kl += float(m_mb["kl_mean"]) * w_mb
+                        del inp, msk, b_idx, p_idx, flat_tgt, lp_cur_flat, lp_old_flat, lp_ref_flat, adv_flat, rmask, loss_mb, scaled
 
                     if order:
                         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
@@ -1427,10 +1465,15 @@ def _run_fused_grpo_multirun(args) -> None:
             del opt, scheduler
 
     hf_merge_cache.clear()
-    del student, lora_ads, student_frozen_offload
+    del student, lora_ads, trainable, student_frozen_offload, vllm_rollout_engine
     gc.collect()
     if torch.cuda.is_available():
+        torch.cuda.synchronize()
         torch.cuda.empty_cache()
+        if hasattr(torch.cuda, "ipc_collect"):
+            torch.cuda.ipc_collect()
+        _free_b, _tot_b = torch.cuda.mem_get_info()
+        print(f"[fused_grpo {args.scale}] Pre-eval free VRAM: {_free_b / 1024**3:.2f} / {_tot_b / 1024**3:.2f} GiB", flush=True)
 
     try:
         if not args.skip_eval:
@@ -2018,6 +2061,7 @@ def main() -> None:
                     scaled.backward()
                     step_loss += float(scaled.item())
                     step_kl += float(m_mb["kl_mean"]) * w_mb
+                    del inp, msk, b_idx, p_idx, flat_tgt, lp_cur_flat, lp_old_flat, lp_ref_flat, adv_flat, rmask, loss_mb, scaled
 
                 if order:
                     torch.nn.utils.clip_grad_norm_(trainable, 1.0)
@@ -2180,6 +2224,7 @@ def main() -> None:
                     scaled.backward()
                     step_loss += float(scaled.item())
                     step_base_kl += float(m_mb["base_kl"]) * w_mb
+                    del inp, msk, b_idx, p_idx, flat_tidx, lg_k, lp_m2_f, lp_1b_f, lp_1r_f, rmask, loss_mb, scaled
 
                 if order:
                     torch.nn.utils.clip_grad_norm_(trainable, 1.0)
@@ -2286,9 +2331,15 @@ def main() -> None:
             student.save_pretrained(relex_dir, safe_serialization=True, max_shard_size="8GB")
             tok.save_pretrained(relex_dir)
 
-    del student, ref_model, base_sd_cpu
+    del student, ref_model, base_sd_cpu, lora_ads, trainable, vllm_rollout_engine
     gc.collect()
-    torch.cuda.empty_cache()
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        torch.cuda.empty_cache()
+        if hasattr(torch.cuda, "ipc_collect"):
+            torch.cuda.ipc_collect()
+        _free_b, _tot_b = torch.cuda.mem_get_info()
+        print(f"[{args.method}] Pre-eval free VRAM: {_free_b / 1024**3:.2f} / {_tot_b / 1024**3:.2f} GiB", flush=True)
 
     report = {
         "meta": vars(args),

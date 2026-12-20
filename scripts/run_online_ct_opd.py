@@ -784,7 +784,7 @@ def main() -> None:
             del opt
 
     hf_merge_cache.clear()
-    del student, backbone, lm_head, adapters, trainable, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, student_frozen_offload
+    del student, backbone, lm_head, adapters, trainable, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, student_frozen_offload, vllm_rollout_engine
     _cleanup_gpu()
 
     # 5. Evaluate ALL pending seeds' Online CT-OPD adapters in ONE pipelined vLLM session!
