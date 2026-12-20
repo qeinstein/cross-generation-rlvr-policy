@@ -224,12 +224,19 @@ def recommend_vllm_limits(
             return 1536, 16384
         return (1024, 16384) if enable_lora else (1024, 16384)
 
-    # 40GB A100 / 24GB L4 safe caps
+    # 24GB L4 / 40GB A100 safe caps (avoid vLLM 32k batched-token transient reserve OOM on 24GB!)
     if is_14b:
         return (32 if max_model_len >= 4096 else 64), 4096
     if is_hybrid:
-        return 256, 16384
-    return 1024, 32768
+        return (128 if prof.gpu_total_gb < 30.0 else 256), (8192 if prof.gpu_total_gb < 30.0 else 16384)
+    if prof.gpu_total_gb < 30.0:
+        if is_mid_7b_9b_model(model_id) or is_mha_high_kv_model(model_id):
+            # 7B BF16 weights = ~14.3 GiB on 22.5 GiB L4; 4096 batched tokens keeps transient reserve ~1 GiB
+            return 64, 4096
+        return (128 if max_model_len >= 4096 else 256), 8192
+    if is_mid_7b_9b_model(model_id) or is_mha_high_kv_model(model_id):
+        return (128 if max_model_len >= 4096 else 256), 8192
+    return 512, 16384
 
 
 def recommend_compile_limits(
