@@ -662,19 +662,34 @@ def _run_fused_opd_multirun(args) -> None:
             student._rlvr_irg = True
 
     is_14b_tea_flag = bool(is_14b_plus_model(args.m1_base))
+    is_mid_tea_flag = bool(is_mid_7b_9b_model(args.m1_base) or "olmo" in args.m1_base.lower())
     teachers_in_vram = bool(not args.offload_teachers)
-    auto_vllm_ok, auto_vllm_util, _ = can_colocate_vllm_rollouts_with_sleep(
+    auto_vllm_ok, auto_vllm_util, auto_vllm_sleep = can_colocate_vllm_rollouts_with_sleep(
         args.m2_base, args.lora_rank, has_teachers_in_vram=teachers_in_vram, profile=gpu_prof
     )
     want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts)
-    need_student_offload = bool(args.offload_teachers and gpu_total_gb < 50.0)
-    score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2 and not is_14b_tea_flag) else (16 if gpu_prof.is_80gb_class else 4)
+    need_student_offload = bool(
+        args.offload_teachers
+        and gpu_total_gb < 50.0
+        and (_est_model_gb(args.m2_base) + _est_model_gb(args.m1_base) + 6.0 > gpu_total_gb)
+    )
+    use_vllm_sleep = bool(want_vllm_rollouts and (auto_vllm_sleep or (args.offload_teachers and gpu_total_gb < 50.0)))
+    score_bs = (
+        32
+        if (gpu_prof.is_80gb_class and not is_14b_m2 and not is_14b_tea_flag)
+        else (
+            16
+            if (gpu_prof.is_80gb_class or (not is_14b_m2 and not is_14b_tea_flag and not is_mid_m2 and not is_mid_tea_flag))
+            else (8 if not is_14b_tea_flag else 4)
+        )
+    )
     ref_device = "cpu" if args.offload_teachers else "cuda"
 
     m1_base_mdl, m1_rl_mdl = None, None
     m1_base_offload, m1_rl_offload = None, None
     stream_teachers_from_disk = False
-    can_pin_teachers = (not args.offload_teachers) or (gpu_prof.host_ram_gb >= (95.0 if is_14b_tea_flag else 55.0))
+    need_pin_ram = 95.0 if is_14b_tea_flag else (40.0 if is_mid_tea_flag else 16.0)
+    can_pin_teachers = (not args.offload_teachers) or (gpu_prof.host_ram_gb >= need_pin_ram)
     if can_pin_teachers:
         m1_base_mdl = load_text_causal_lm(
             args.m1_base, revision=args.m1_revision, device=ref_device, dtype=torch.bfloat16, attn_implementation="auto"
@@ -703,7 +718,11 @@ def _run_fused_opd_multirun(args) -> None:
     gen_bs = (16 if is_14b_m2 else 32) if gpu_prof.is_80gb_class else (8 if (is_14b_m2 or is_hyb_m2 or "olmo" in m2_low) else (16 if is_mid_m2 else 32))
 
     vllm_rollout_engine: ColocatedVLLMRolloutEngine | None = None
+    student_frozen_offload: PinnedReadOnlyOffload | None = None
     if want_vllm_rollouts:
+        if use_vllm_sleep:
+            student_frozen_offload = PinnedReadOnlyOffload(student, device="cuda", frozen_only=True)
+            student_frozen_offload.offload_to_cpu()
         try:
             vllm_rollout_engine = ColocatedVLLMRolloutEngine(
                 args.m2_base,
@@ -713,13 +732,25 @@ def _run_fused_opd_multirun(args) -> None:
                 max_new_tokens=args.max_new_tokens,
                 gpu_memory_utilization=auto_vllm_util if auto_vllm_util > 0 else 0.30,
                 seed=seeds[0],
+                enable_sleep_mode=use_vllm_sleep,
             )
-            print(f"[fused_opd {args.scale}] Colocated vLLM LoRA rollout engine ACTIVE (util={auto_vllm_util or 0.30:.2f})", flush=True)
+            if use_vllm_sleep:
+                vllm_rollout_engine.sleep(level=1)
+                student_frozen_offload.load_to_gpu()
+            print(
+                f"[fused_opd {args.scale}] Colocated vLLM LoRA rollout engine ACTIVE "
+                f"(util={auto_vllm_util or 0.30:.2f}, sleep_mode={use_vllm_sleep})",
+                flush=True,
+            )
         except Exception as e:
             print(f"[fused_opd {args.scale}] Colocated vLLM fallback to HF generate ({e})", flush=True)
             if vllm_rollout_engine is not None:
                 vllm_rollout_engine.close()
             vllm_rollout_engine = None
+            if student_frozen_offload is not None:
+                student_frozen_offload.load_to_gpu()
+                student_frozen_offload = None
+                use_vllm_sleep = False
 
     hf_merge_cache: dict[str, torch.Tensor] = {}
     pool_cache: dict[int, list[tuple[str, str]]] = {}
@@ -737,7 +768,7 @@ def _run_fused_opd_multirun(args) -> None:
                 ad.reset_adapter()
                 ad.scale = 1.0
 
-            if need_student_offload:
+            if need_student_offload and student_frozen_offload is None:
                 opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
             else:
                 try:
@@ -783,11 +814,19 @@ def _run_fused_opd_multirun(args) -> None:
                     prompts = [p for p, _ in batch_pairs]
                     G = 2
                     if vllm_rollout_engine is not None:
-                        rollouts = vllm_rollout_engine.generate_rollouts(
-                            prompts, lora_ads, group_size=G, max_new_tokens=args.max_new_tokens,
-                            temperature=args.temperature, stop_strings=active_stops,
-                            step_seed=cur_seed + step * 1009,
-                        )
+                        if use_vllm_sleep and student_frozen_offload is not None:
+                            student_frozen_offload.offload_to_cpu()
+                            vllm_rollout_engine.wake_up()
+                        try:
+                            rollouts = vllm_rollout_engine.generate_rollouts(
+                                prompts, lora_ads, group_size=G, max_new_tokens=args.max_new_tokens,
+                                temperature=args.temperature, stop_strings=active_stops,
+                                step_seed=cur_seed + step * 1009,
+                            )
+                        finally:
+                            if use_vllm_sleep and student_frozen_offload is not None:
+                                vllm_rollout_engine.sleep(level=1)
+                                student_frozen_offload.load_to_gpu()
                     else:
                         if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_disable"):
                             student.gradient_checkpointing_disable()
@@ -809,8 +848,11 @@ def _run_fused_opd_multirun(args) -> None:
                     _set_lora_scale(lora_ads, 1.0)
 
                     if need_student_offload:
-                        student.to("cpu")
-                        _move_optimizer_state(opt, "cpu")
+                        if student_frozen_offload is not None:
+                            student_frozen_offload.offload_to_cpu()
+                        else:
+                            student.to("cpu")
+                            _move_optimizer_state(opt, "cpu")
                         torch.cuda.empty_cache()
 
                     if stream_teachers_from_disk:
@@ -868,8 +910,11 @@ def _run_fused_opd_multirun(args) -> None:
                             )
 
                     if need_student_offload:
-                        student.to("cuda")
-                        _move_optimizer_state(opt, "cuda")
+                        if student_frozen_offload is not None:
+                            student_frozen_offload.load_to_gpu()
+                        else:
+                            student.to("cuda")
+                            _move_optimizer_state(opt, "cuda")
 
                     student.train()
                     _set_use_cache(student, False)
@@ -964,7 +1009,7 @@ def _run_fused_opd_multirun(args) -> None:
             del opt, scheduler
 
     hf_merge_cache.clear()
-    del student, lora_ads, trainable, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, vllm_rollout_engine
+    del student, lora_ads, trainable, student_frozen_offload, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, vllm_rollout_engine
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.synchronize()
@@ -1077,8 +1122,8 @@ def _run_fused_grpo_multirun(args) -> None:
             eff_grad_ckpt = True
             eff_micro_bs = max(eff_micro_bs, 8)
     args.train_micro_batch_size = eff_micro_bs
-    lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 256
-    score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2) else (16 if gpu_prof.is_80gb_class else 4)
+    lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 512
+    score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2) else (16 if (gpu_prof.is_80gb_class or (not is_14b_m2 and not is_mid_m2)) else 4)
 
     # Pre-scan pending seeds so pure-eval resumes skip loading student + vLLM rollout engine (0 MiB parent VRAM!)
     need_any_train = False
@@ -1111,10 +1156,10 @@ def _run_fused_grpo_multirun(args) -> None:
     max_prompt_len = 1536 if args.prompt_mode == "math_4shot" else 1024
     m2_low = args.m2_base.lower()
     if gpu_prof.is_80gb_class:
-        gen_bs = 16 if any(x in m2_low for x in ("14b", "32b", "70b")) else 32
-    elif any(x in m2_low for x in ("14b", "32b", "70b", "olmo", "qwen3.5", "qwen3_5", "qwen35")) or args.prompt_mode == "math_4shot":
+        gen_bs = 16 if is_14b_m2 else 32
+    elif is_14b_m2 or is_hyb_m2 or "olmo" in m2_low or args.prompt_mode == "math_4shot":
         gen_bs = 8
-    elif any(x in m2_low for x in ("7b", "8b", "9b")):
+    elif is_mid_m2:
         gen_bs = 16
     else:
         gen_bs = 32
@@ -1808,12 +1853,16 @@ def main() -> None:
     )
 
     is_14b_tea_flag = bool(args.m1_base and is_14b_plus_model(args.m1_base))
+    is_mid_tea_flag = bool(args.m1_base and (is_mid_7b_9b_model(args.m1_base) or "olmo" in args.m1_base.lower()))
     teachers_in_vram = bool(args.method in ("direct_opd", "s2d_opd") and not args.offload_teachers)
     auto_vllm_ok, auto_vllm_util, auto_vllm_sleep = can_colocate_vllm_rollouts_with_sleep(
         args.m2_base, args.lora_rank, has_teachers_in_vram=teachers_in_vram, profile=gpu_prof
     )
     want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts and args.lora_rank > 0)
-    use_vllm_sleep = bool(want_vllm_rollouts and auto_vllm_sleep)
+    use_vllm_sleep = bool(
+        want_vllm_rollouts
+        and (auto_vllm_sleep or (args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 50.0))
+    )
 
     # Persist warmstart_base ONLY when actually needed; prefer /dev/shm FastSafetensorsMerge (~2-4s vs ~25s disk write!)
     lora_eval_base_dir: Path | None = None
@@ -1851,9 +1900,20 @@ def main() -> None:
 
     # On <=48GB GPUs (L4 / A100-40GB) with offloaded 7B-14B teachers, offload student+opt during teacher scoring
     need_student_offload = bool(
-        args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 50.0
+        args.offload_teachers
+        and args.method in ("direct_opd", "s2d_opd")
+        and gpu_total_gb < 50.0
+        and (_est_model_gb(args.m2_base) + _est_model_gb(args.m1_base) + 6.0 > gpu_total_gb)
     )
-    score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2 and not is_14b_tea_flag) else (16 if gpu_prof.is_80gb_class else 4)
+    score_bs = (
+        32
+        if (gpu_prof.is_80gb_class and not is_14b_m2 and not is_14b_tea_flag)
+        else (
+            16
+            if (gpu_prof.is_80gb_class or (not is_14b_m2 and not is_14b_tea_flag and not is_mid_m2 and not is_mid_tea_flag))
+            else (8 if not is_14b_tea_flag else 4)
+        )
+    )
     if need_student_offload:
         opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
     else:
@@ -1878,8 +1938,9 @@ def main() -> None:
     m1_base_offload, m1_rl_offload = None, None
     stream_teachers_from_disk = False
     if args.method in ("direct_opd", "s2d_opd"):
-        is_14b_tea = any(x in args.m1_base.lower() for x in ("14b", "32b", "70b"))
-        can_pin_teachers = (not args.offload_teachers) or (gpu_prof.host_ram_gb >= (95.0 if is_14b_tea else 55.0))
+        is_14b_tea = is_14b_plus_model(args.m1_base)
+        need_pin_ram = 95.0 if is_14b_tea else (40.0 if is_mid_tea_flag else 16.0)
+        can_pin_teachers = (not args.offload_teachers) or (gpu_prof.host_ram_gb >= need_pin_ram)
         if can_pin_teachers:
             m1_base_mdl = load_text_causal_lm(
                 args.m1_base, revision=args.m1_revision, device=ref_device, dtype=torch.bfloat16, attn_implementation="auto"
@@ -1925,14 +1986,14 @@ def main() -> None:
 
     m2_low = args.m2_base.lower()
     if gpu_prof.is_80gb_class:
-        if any(x in m2_low for x in ("14b", "32b", "70b")):
+        if is_14b_m2:
             gen_bs = 16
         else:
             # Includes Qwen3.5-9B (32 rollouts = ~24 GB < 80 GB -> 1 decode pass instead of 2!)
             gen_bs = 32
-    elif any(x in m2_low for x in ("14b", "32b", "70b", "olmo", "qwen3.5", "qwen3_5", "qwen35")) or args.prompt_mode == "math_4shot":
+    elif is_14b_m2 or is_hyb_m2 or "olmo" in m2_low or args.prompt_mode == "math_4shot":
         gen_bs = 8
-    elif any(x in m2_low for x in ("7b", "8b", "9b")):
+    elif is_mid_m2:
         gen_bs = 16
     else:
         gen_bs = 32
@@ -2169,8 +2230,11 @@ def main() -> None:
                         torch.cuda.empty_cache()
 
                 if need_student_offload:
-                    student.to("cpu")
-                    _move_optimizer_state(opt, "cpu")
+                    if student_frozen_offload is not None:
+                        student_frozen_offload.offload_to_cpu()
+                    else:
+                        student.to("cpu")
+                        _move_optimizer_state(opt, "cpu")
                     torch.cuda.empty_cache()
 
                 if stream_teachers_from_disk:
@@ -2233,8 +2297,11 @@ def main() -> None:
                         )
 
                 if need_student_offload:
-                    student.to("cuda")
-                    _move_optimizer_state(opt, "cuda")
+                    if student_frozen_offload is not None:
+                        student_frozen_offload.load_to_gpu()
+                    else:
+                        student.to("cuda")
+                        _move_optimizer_state(opt, "cuda")
 
                 student.train()
                 _set_use_cache(student, False)

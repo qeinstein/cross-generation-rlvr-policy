@@ -293,6 +293,16 @@ def can_keep_student_on_gpu_during_teacher(
     return not (is_14b_plus_model(m1_id) and is_14b_plus_model(m2_id))
 
 
+def _is_small_2b_or_less_model(model_id: str) -> bool:
+    """True for <=2B standard models (e.g. Qwen3-0.6B, Qwen2.5-1.5B, Qwen3-1.7B)."""
+    if is_14b_plus_model(model_id) or is_mid_7b_9b_model(model_id) or is_hybrid_or_vlm_model(model_id):
+        return False
+    low = model_id.lower()
+    if any(tok in low for tok in ("4b", "3b", "olmo")):
+        return False
+    return True
+
+
 def can_colocate_vllm_rollouts(
     model_id: str,
     lora_rank: int,
@@ -303,28 +313,37 @@ def can_colocate_vllm_rollouts(
     """Decide whether a persistent colocated vLLM LoRA rollout engine fits beside the trainer.
 
     Returns (enabled, vllm_gpu_memory_utilization).
-    Only enabled on >=70GB GPUs with LoRA training on standard CausalLM architectures <=9B.
+    Enabled on >=70GB GPUs for <=9B CausalLMs, on 40GB-class GPUs for <=4B, and on 24GB-class
+    GPUs (e.g. L4) for <=2B models (0.6B/1.7B) when teachers are not pinned in VRAM.
     """
     prof = profile or get_gpu_profile()
-    if not prof.is_80gb_class or lora_rank <= 0:
+    if lora_rank <= 0 or is_14b_plus_model(model_id) or is_hybrid_or_vlm_model(model_id):
         return False, 0.0
-    if is_14b_plus_model(model_id) or is_hybrid_or_vlm_model(model_id):
-        return False, 0.0
-    if is_mid_7b_9b_model(model_id):
-        if has_teachers_in_vram:
-            return False, 0.0
-        # 8B weights (~16 GB) + ~12 GB KV cache = 28 GB (0.35 of 80 GB), leaving ~50 GB for PyTorch trainer
-        return True, 0.35
-    # <=4B models (~8 GB weights) fit comfortably with 0.25 of 80 GB (~20 GB); cap to 0.20 when co-packed
-    import os
+    if prof.is_80gb_class:
+        if is_mid_7b_9b_model(model_id):
+            if has_teachers_in_vram:
+                return False, 0.0
+            # 8B weights (~16 GB) + ~12 GB KV cache = 28 GB (0.35 of 80 GB), leaving ~50 GB for PyTorch trainer
+            return True, 0.35
+        # <=4B models (~8 GB weights) fit comfortably with 0.25 of 80 GB (~20 GB); cap to 0.20 when co-packed
+        import os
 
-    cap = os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip()
-    if cap:
-        try:
-            return True, min(0.20, max(0.14, float(cap) * 0.45))
-        except ValueError:
-            pass
-    return True, 0.25
+        cap = os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip()
+        if cap:
+            try:
+                return True, min(0.20, max(0.14, float(cap) * 0.45))
+            except ValueError:
+                pass
+        return True, 0.25
+    if has_teachers_in_vram:
+        return False, 0.0
+    # 40GB A100: <=4B (~8 GB weights) fits comfortably with 0.35 (~14 GB), leaving ~26 GB for trainer
+    if prof.gpu_total_gb >= 38.0 and not is_mid_7b_9b_model(model_id):
+        return True, 0.35
+    # 24GB L4: <=2B (0.6B=1.2GB, 1.7B=3.4GB) fits cleanly with 0.30-0.35 (~6.7-7.9 GB), leaving ~14-16 GB for trainer
+    if prof.gpu_total_gb >= 20.0 and _is_small_2b_or_less_model(model_id):
+        return True, (0.30 if "0.6b" in model_id.lower() else 0.35)
+    return False, 0.0
 
 
 def can_colocate_vllm_rollouts_with_sleep(
@@ -336,10 +355,10 @@ def can_colocate_vllm_rollouts_with_sleep(
 ) -> tuple[bool, float, bool]:
     """Extended colocation check returning (enabled, vllm_gpu_memory_utilization, use_sleep_mode).
 
-    For standard <=9B models, returns the normal colocated setting with use_sleep_mode=False.
-    For 14B+ standard CausalLMs on >=70GB GPUs with >=90GB host RAM (and no teachers in VRAM),
-    enables vLLM sleep mode (level=1) so the 14B trainer streams frozen base weights via pinned
-    CPU offload while vLLM generates 32 rollouts in ~3-4s instead of ~50s HF generate().
+    Enables level-1 vLLM sleep + pinned CPU student offload for:
+      - 14B+ standard CausalLMs on >=70GB GPUs with >=90GB host RAM
+      - 7B-9B standard CausalLMs on 40GB-class GPUs with >=48GB host RAM
+      - 3B-4B standard CausalLMs on 24GB-class GPUs (L4) with >=40GB host RAM
     """
     prof = profile or get_gpu_profile()
     ok, util = can_colocate_vllm_rollouts(
@@ -347,13 +366,18 @@ def can_colocate_vllm_rollouts_with_sleep(
     )
     if ok:
         return True, util, False
-    if (
-        prof.is_80gb_class
-        and lora_rank > 0
-        and is_14b_plus_model(model_id)
-        and not is_hybrid_or_vlm_model(model_id)
-        and not has_teachers_in_vram
-        and prof.host_ram_gb >= 90.0
-    ):
+    if lora_rank <= 0 or is_hybrid_or_vlm_model(model_id) or has_teachers_in_vram:
+        return False, 0.0, False
+    if prof.is_80gb_class and is_14b_plus_model(model_id) and prof.host_ram_gb >= 90.0:
         return True, 0.52, True
+    if prof.gpu_total_gb >= 38.0 and not prof.is_80gb_class and is_mid_7b_9b_model(model_id) and prof.host_ram_gb >= 48.0:
+        return True, 0.55, True
+    if (
+        20.0 <= prof.gpu_total_gb < 38.0
+        and not is_14b_plus_model(model_id)
+        and not is_mid_7b_9b_model(model_id)
+        and any(tok in model_id.lower() for tok in ("4b", "3b"))
+        and prof.host_ram_gb >= 40.0
+    ):
+        return True, 0.55, True
     return False, 0.0, False

@@ -65,7 +65,7 @@ def test_gpu_profile_40gb_vs_80gb_limits():
     assert not can_keep_student_on_gpu_during_teacher("Qwen/Qwen2.5-14B", "Qwen/Qwen3-14B-Base", profile=prof_80_h100)
     assert can_keep_student_on_gpu_during_teacher("Qwen/Qwen2.5-14B", "Qwen/Qwen3-8B-Base", profile=prof_80_h100)
 
-    # Colocated vLLM rollouts: off on 40GB / 14B / Qwen3.5 / full-param; ON for <=8B LoRA on 80GB
+    # Colocated vLLM rollouts: off on 40GB-8B (non-sleep) / 14B / Qwen3.5 / full-param; ON for <=8B LoRA on 80GB
     assert can_colocate_vllm_rollouts("Qwen/Qwen3-8B-Base", 64, profile=prof_40) == (False, 0.0)
     assert can_colocate_vllm_rollouts("Qwen/Qwen3-14B-Base", 64, profile=prof_80_h100) == (False, 0.0)
     assert can_colocate_vllm_rollouts("Qwen/Qwen3.5-9B-Base", 64, profile=prof_80_h100) == (False, 0.0)
@@ -73,6 +73,18 @@ def test_gpu_profile_40gb_vs_80gb_limits():
     assert can_colocate_vllm_rollouts("Qwen/Qwen3-8B-Base", 64, has_teachers_in_vram=True, profile=prof_80_h100) == (False, 0.0)
     assert can_colocate_vllm_rollouts("Qwen/Qwen3-8B-Base", 64, has_teachers_in_vram=False, profile=prof_80_h100) == (True, 0.35)
     assert can_colocate_vllm_rollouts("Qwen/Qwen3-1.7B-Base", 64, has_teachers_in_vram=True, profile=prof_80_h100) == (True, 0.25)
+
+    # 24GB L4 & 40GB A100 colocated vLLM rollouts + sleep-mode tiers
+    from src.eval_harness.gpu_profile import can_colocate_vllm_rollouts_with_sleep
+
+    prof_24 = GPUProfile(has_cuda=True, gpu_total_gb=22.5, host_ram_gb=52.0, sm_major=8, sm_minor=9, has_flash_attn=False)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-0.6B-Base", 64, profile=prof_24) == (True, 0.30, False)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-1.7B-Base", 64, profile=prof_24) == (True, 0.35, False)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-4B-Base", 64, profile=prof_24) == (True, 0.55, True)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-8B-Base", 64, profile=prof_24) == (False, 0.0, False)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-4B-Base", 64, profile=prof_40) == (True, 0.35, False)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-8B-Base", 64, profile=prof_40) == (True, 0.55, True)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-14B-Base", 64, profile=prof_80_h100) == (True, 0.52, True)
 
 
 def test_batch_stop_strings_criteria_per_row_cadence():
