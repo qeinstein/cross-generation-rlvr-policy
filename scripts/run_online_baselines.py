@@ -635,7 +635,7 @@ def _run_fused_opd_multirun(args) -> None:
         return 3.5
 
     eff_offload_teachers = bool(args.offload_teachers)
-    if gpu_prof.is_80gb_class and eff_offload_teachers:
+    if gpu_prof.is_80gb_class and eff_offload_teachers and not is_copacked:
         can_vllm_off, vllm_util_off = can_colocate_vllm_rollouts(
             args.m2_base, args.lora_rank, has_teachers_in_vram=False, profile=gpu_prof
         )
@@ -1774,7 +1774,7 @@ def main() -> None:
         return 3.5
 
     eff_offload_teachers = bool(args.offload_teachers)
-    if gpu_prof.is_80gb_class and eff_offload_teachers and args.method in ("direct_opd", "s2d_opd"):
+    if gpu_prof.is_80gb_class and eff_offload_teachers and not is_copacked and args.method in ("direct_opd", "s2d_opd"):
         # Reserve VRAM for colocated vLLM rollouts too so we NEVER disable 10x-faster vLLM rollouts just to
         # pin teachers in VRAM (e.g. on 8B OPD, colocated vLLM + pinned RAM teachers is ~4x faster than HF generate!).
         can_vllm_off, vllm_util_off = can_colocate_vllm_rollouts(

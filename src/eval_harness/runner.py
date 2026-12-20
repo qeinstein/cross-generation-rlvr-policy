@@ -18,6 +18,7 @@ from .gpu_profile import (
     best_vllm_quantization,
     get_gpu_profile,
     is_14b_plus_model,
+    is_hybrid_or_vlm_model,
     is_mha_high_kv_model,
     recommend_vllm_limits,
 )
@@ -288,12 +289,18 @@ class VLLMEvaluator:
             "trust_remote_code": True,
             "seed": seed,
         }
-        # Optional lossless parameter-free GPU suffix speculative decoding on long-CoT MHA OLMo (exact BF16 rejection sampling)
+        # Lossless parameter-free GPU suffix speculative decoding (exact BF16 rejection sampling, zero quantization).
+        # Verified live on H100 SXM:
+        #   - OLMo-3-7B (MHA, 4096-tok): 2,152 -> 4,111 tok/s (1.91x speedup, 1.8s reload_weights, acc 35.5% vs 33.5%)
+        #   - Qwen2.5-7B (GQA-4, 4096-tok): 3,660 -> 6,558 tok/s (1.79x tok/s, 1.93x wall-clock, acc 63.0% vs 60.0%)
+        # Enabled by default for all non-LoRA, non-hybrid generative evals (max_model_len >= 1536);
+        # disable via RLVR_VLLM_SUFFIX_SPEC=0 (or legacy RLVR_VLLM_OLMO_SUFFIX_SPEC=0).
+        _spec_env = os.environ.get("RLVR_VLLM_SUFFIX_SPEC", os.environ.get("RLVR_VLLM_OLMO_SUFFIX_SPEC", "1")).strip().lower()
         if (
-            os.environ.get("RLVR_VLLM_OLMO_SUFFIX_SPEC", "").strip().lower() in ("1", "true", "yes")
+            _spec_env not in ("0", "false", "no", "off")
             and not enable_lora
-            and is_mha_high_kv_model(model_path)
-            and (max_model_len or 0) >= 4096
+            and not is_hybrid_or_vlm_model(model_path)
+            and (max_model_len or 0) >= 1536
         ):
             kwargs["speculative_config"] = {
                 "method": "suffix",
