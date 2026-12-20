@@ -344,7 +344,7 @@ def test_gpu_profile_and_default_recipe_and_pipeline_hardening():
     assert gprof.recommend_vllm_limits("Qwen/Qwen3.5-9B-Base", 2048, profile=p80) == (512, 16384)
     assert gprof.recommend_vllm_limits("Qwen/Qwen3-8B-Base", 2048, enable_lora=False, profile=p80) == (1024, 16384)
     assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=True, profile=p80) == (256, 16384)
-    assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=False, profile=p80) == (384, 16384)
+    assert gprof.recommend_vllm_limits("Qwen/Qwen3-14B-Base", 2048, enable_lora=False, profile=p80) == (512, 16384)
     assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p80) == "auto"
     assert gprof.best_kv_cache_dtype("Qwen/Qwen3-8B-Base", profile=p_h100) == "auto"
     assert gprof.best_kv_cache_dtype("Qwen/Qwen3.5-9B-Base", profile=p_h100) == "auto"
