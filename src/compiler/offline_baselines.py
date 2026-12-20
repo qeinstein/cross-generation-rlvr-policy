@@ -141,7 +141,7 @@ def fit_rank1_offline_sft(
     student.train()
     _set_use_cache(student, False)
 
-    lm_chunk = 1024 if (device.startswith("cuda") and torch.cuda.is_available() and torch.cuda.get_device_properties(0).total_memory >= 70e9) else 512
+    lm_chunk = 2048 if (device.startswith("cuda") and torch.cuda.is_available() and torch.cuda.get_device_properties(0).total_memory >= 70e9) else 512
     t0 = time.time()
     epoch_losses: list[float] = []
     order = list(range(n))
@@ -234,7 +234,7 @@ def fit_rank1_offline_dpo(
     student.eval()
     _set_use_cache(student, False)
 
-    lm_chunk = 1024 if (device.startswith("cuda") and torch.cuda.is_available() and torch.cuda.get_device_properties(0).total_memory >= 70e9) else 512
+    lm_chunk = 2048 if (device.startswith("cuda") and torch.cuda.is_available() and torch.cuda.get_device_properties(0).total_memory >= 70e9) else 512
     ref_lp_w = torch.empty(n, dtype=torch.float32, device=device)
     ref_lp_l = torch.empty(n, dtype=torch.float32, device=device)
     ref_bs = max(4, micro_batch_size * 2)

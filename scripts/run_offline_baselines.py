@@ -253,8 +253,10 @@ def main() -> None:
             chosen_by_seed[s] = retok_chosen
 
     # 2. Generate (or load cached) rejected rollouts y_l ~ M2_base across all uncached seeds in ONE vLLM boot
+    # Reuse identical Round-1 prefix cache from ForkCompile-Default when present (exact same prompts, seed, max_new_tokens=640, temp=1.0)!
     rejected_by_seed: dict[int, list[dict[str, Any]]] = {}
     uncached_rejected: list[int] = []
+    default_r1_dir = Path("results/adapters/default_v1")
     for s in pending_seeds:
         rf = cache_dir / f"rejected_m2base_{tags_by_seed[s]}_{cfg_sig}.pt"
         if rf.exists():
@@ -263,8 +265,28 @@ def main() -> None:
             gsec = float(obj.get("gen_sec", 0.0)) if isinstance(obj, dict) else 0.0
             if gsec > 0.0:
                 trackers_dpo[s].record_stage("prefix_gen", gsec)
-        else:
-            uncached_rejected.append(s)
+            continue
+        reused_r1 = None
+        if args.n_prefixes == 256 and args.max_new_tokens == 640:
+            for cand_name in (f"cache_r1_{args.scale}_s{s}.pt", f"cache_r1_{args.scale.lower()}_s{s}.pt"):
+                cand_f = default_r1_dir / cand_name
+                if cand_f.exists():
+                    reused_r1 = cand_f
+                    break
+        if reused_r1 is not None:
+            obj = torch.load(reused_r1, map_location="cpu", weights_only=False)
+            raw_seqs = obj.get("seqs", []) if isinstance(obj, dict) else []
+            if len(raw_seqs) >= 128:
+                rejected_by_seed[s] = [
+                    {k: seq[k] for k in ("ids", "p_len", "g_len", "prompt_idx") if k in seq}
+                    for seq in raw_seqs
+                ]
+                gsec = float((obj.get("timing") or {}).get("prefix_gen_sec", 0.0))
+                if gsec > 0.0:
+                    trackers_dpo[s].record_stage("prefix_gen", gsec)
+                print(f"[Step 15 s{s}] Reused M2_base rejected prefixes from {reused_r1} ({len(rejected_by_seed[s])} seqs)", flush=True)
+                continue
+        uncached_rejected.append(s)
 
     if uncached_rejected:
         t0 = _time.perf_counter()
@@ -286,8 +308,8 @@ def main() -> None:
     prof = get_gpu_profile()
     use_grad_ckpt = bool(args.grad_checkpointing or _is_large_model(args.m2_base) or (not prof.is_80gb_class and _is_mid_or_large_model(args.m2_base)))
     if prof.is_80gb_class:
-        sft_mb = 4 if _is_large_model(args.m2_base) else (8 if _is_mid_or_large_model(args.m2_base) else 16)
-        dpo_mb = 2 if _is_large_model(args.m2_base) else (4 if _is_mid_or_large_model(args.m2_base) else 8)
+        sft_mb = 4 if _is_large_model(args.m2_base) else 16
+        dpo_mb = 2 if _is_large_model(args.m2_base) else 8
     else:
         sft_mb = min(args.micro_batch_size, 2) if _is_large_model(args.m2_base) else args.micro_batch_size
         dpo_mb = 1 if _is_large_model(args.m2_base) else max(1, args.micro_batch_size // 2)
@@ -356,26 +378,44 @@ def main() -> None:
         trackers_sft[s].append_ledger(args.ledger)
         trackers_dpo[s].append_ledger(args.ledger)
 
-    # 4. Evaluate ALL seeds' SFT & DPO Rank-1 baselines in ONE single-session multi-LoRA vLLM call
+    # 4. Evaluate ALL seeds' SFT & DPO Rank-1 baselines in ONE single-session vLLM call (with crash-safe incremental save!)
+    partial_path = (
+        Path(f"{args.out_prefix}.partial_variants.json")
+        if args.out_prefix
+        else Path(args.output).with_suffix(".partial_variants.json")
+    )
+    eval_res: dict[str, dict[str, Any]] = {}
+    if partial_path.exists():
+        try:
+            eval_res = json.loads(partial_path.read_text(encoding="utf-8"))
+        except Exception:
+            eval_res = {}
     variants: list[tuple[str, list[AdapterSpec], int]] = []
     for s in pending_seeds:
-        variants.append((f"s{s}__rank1_offline_sft", [AdapterSpec(path=str(sft_pts[s]), scale=1.0)], s))
-        variants.append((f"s{s}__rank1_offline_dpo", [AdapterSpec(path=str(dpo_pts[s]), scale=1.0)], s))
+        for vk, pt_f in ((f"s{s}__rank1_offline_sft", sft_pts[s]), (f"s{s}__rank1_offline_dpo", dpo_pts[s])):
+            if vk not in eval_res or any(b not in eval_res[vk] for b in args.suites):
+                variants.append((vk, [AdapterSpec(path=str(pt_f), scale=1.0)], s))
     eval_max_len = args.max_model_len or (
         max(3072, recommend_max_model_len(args.suites, model_id=args.m2_base)) if args.prompt_mode == "math_4shot" else None
     )
-    eval_res = evaluate_variants_single_vllm_session(
-        base_model=args.m2_base,
-        revision=args.m2_revision,
-        variants=variants,
-        suites=args.suites,
-        prompt_mode=args.prompt_mode,
-        seed=pending_seeds[0],
-        max_model_len=eval_max_len,
-        max_lora_rank=8,
-        max_loras=max(6, min(16, len(variants))),
-        release_gpu_when_generated=True,
-    )
+    if variants:
+        def _on_off_done(vn: str, vb: dict[str, Any]) -> None:
+            eval_res[vn] = vb
+            atomic_write_json(partial_path, eval_res)
+
+        evaluate_variants_single_vllm_session(
+            base_model=args.m2_base,
+            revision=args.m2_revision,
+            variants=variants,
+            suites=args.suites,
+            prompt_mode=args.prompt_mode,
+            seed=pending_seeds[0],
+            max_model_len=eval_max_len,
+            max_lora_rank=8,
+            max_loras=max(6, min(16, len(variants))),
+            on_variant_done=_on_off_done,
+            release_gpu_when_generated=True,
+        )
 
     for s in pending_seeds:
         payload: dict[str, Any] = {

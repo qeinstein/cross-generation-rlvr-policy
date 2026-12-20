@@ -517,6 +517,101 @@ def _syntax_valid(code: str) -> bool:
         return False
 
 
+_FORK_SANDBOX_READY = False
+
+
+def _ensure_fork_sandbox_preimports() -> None:
+    """Pre-import numpy & stdlib ONCE in a CUDA-free spawned verifier worker so os.fork() inherits them (~0.8ms!)."""
+    global _FORK_SANDBOX_READY
+    if _FORK_SANDBOX_READY:
+        return
+    for k, v in (
+        ("OPENBLAS_NUM_THREADS", "1"),
+        ("OMP_NUM_THREADS", "1"),
+        ("MKL_NUM_THREADS", "1"),
+        ("NUMEXPR_NUM_THREADS", "1"),
+    ):
+        os.environ[k] = v
+    for mod_name in ("numpy", "math", "re", "collections", "itertools", "heapq", "bisect", "functools", "typing", "runpy", "resource"):
+        try:
+            __import__(mod_name)
+        except Exception:
+            pass
+    _FORK_SANDBOX_READY = True
+
+
+def _run_py_file_fork_isolated(
+    tmp_path: str,
+    *,
+    timeout_sec: float = 3.0,
+    mem_limit_mb: int = 1024,
+) -> tuple[bool, str]:
+    """Ultra-fast (~0.8ms) fork-based sandbox for dedicated CUDA-free verifier workers (no stdin needed)."""
+    import resource
+    import runpy
+    import time as _time
+
+    _ensure_fork_sandbox_preimports()
+    cpu_sec = max(1, int(math.ceil(timeout_sec)) + 1)
+    mem_bytes = int(mem_limit_mb) * 1024 * 1024 if mem_limit_mb > 0 else 0
+
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.setsid()
+            devnull = os.open(os.devnull, os.O_RDWR)
+            os.dup2(devnull, 0)
+            os.dup2(devnull, 1)
+            os.dup2(devnull, 2)
+            if devnull > 2:
+                os.close(devnull)
+            try:
+                resource.setrlimit(resource.RLIMIT_CPU, (cpu_sec, cpu_sec))
+            except (ValueError, OSError):
+                pass
+            if mem_bytes > 0:
+                try:
+                    resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
+                except (ValueError, OSError):
+                    pass
+            sys.argv = [tmp_path]
+            runpy.run_path(tmp_path, run_name="__main__")
+            os._exit(0)
+        except SystemExit as se:
+            code = se.code if isinstance(se.code, int) else (0 if se.code is None else 1)
+            os._exit(0 if code == 0 else 1)
+        except BaseException:
+            os._exit(1)
+
+    deadline = _time.monotonic() + float(timeout_sec)
+    try:
+        while True:
+            wpid, status = os.waitpid(pid, os.WNOHANG)
+            if wpid == pid:
+                return (os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0), ""
+            if _time.monotonic() >= deadline:
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    os.waitpid(pid, 0)
+                except ChildProcessError:
+                    pass
+                return False, ""
+            _time.sleep(0.004)
+    except BaseException:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+        raise
+
+
 def _run_py_file_isolated(
     tmp_path: str,
     *,
@@ -524,6 +619,15 @@ def _run_py_file_isolated(
     mem_limit_mb: int = 1024,
     stdin_data: str | None = None,
 ) -> tuple[bool, str]:
+    import threading as _threading
+
+    if (
+        stdin_data is None
+        and os.environ.get("RLVR_FAST_FORK_SANDBOX") == "1"
+        and hasattr(os, "fork")
+        and _threading.active_count() == 1
+    ):
+        return _run_py_file_fork_isolated(tmp_path, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
     cpu_sec = max(1, int(math.ceil(timeout_sec)) + 1)
     mem_bytes = int(mem_limit_mb) * 1024 * 1024 if mem_limit_mb > 0 else 0
     proc = None
@@ -607,6 +711,15 @@ def run_code_test_isolated(
                 pass
 
 
+def _fork_worker_eval_script(args_tuple: tuple[str, float, int]) -> bool:
+    """Top-level worker entry for ProcessPoolExecutor(fork) inside a CUDA-free spawned verifier process."""
+    s, timeout_sec, mem_limit_mb = args_tuple
+    if not _syntax_valid(s):
+        return False
+    ok, _ = run_code_test_isolated(s, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
+    return ok
+
+
 def verify_code_scripts_parallel(
     scripts: Sequence[str],
     *,
@@ -618,15 +731,63 @@ def verify_code_scripts_parallel(
     """Execute a batch of unit-test Python scripts concurrently in isolated subprocesses.
 
     Byte-identical scripts (within a variant AND across variants in the same process) are executed once.
+    When running inside our dedicated CUDA-free verifier helper process (RLVR_FAST_FORK_SANDBOX=1),
+    pre-imports numpy ONCE and dispatches via single-threaded forked workers (~10-15x faster, zero GIL contention).
     """
     import hashlib
+    import multiprocessing as mp
+    import threading as _threading
+    import time as _time
 
     if not scripts:
         return []
     uniq: dict[str, int] = {}
-    order = [uniq.setdefault(s, len(uniq)) for s in scripts]
+    order = [uniq.setdefault(s.replace("\r\n", "\n").strip(), len(uniq)) for s in scripts]
     uniq_list = list(uniq)
-    workers = max_workers or min(32, max(4, effective_cpu_count()))
+    workers = max_workers or min(64, max(4, effective_cpu_count() // 2))
+
+    # Fast path: single-threaded CUDA-free verifier helper -> pre-import numpy & fork worker pool!
+    if (
+        os.environ.get("RLVR_FAST_FORK_SANDBOX") == "1"
+        and hasattr(os, "fork")
+        and _threading.active_count() == 1
+        and len(uniq_list) >= 8
+    ):
+        _ensure_fork_sandbox_preimports()
+        verdicts: list[bool | None] = [None] * len(uniq_list)
+        to_run_idx: list[int] = []
+        to_run_keys: list[tuple] = []
+        to_run_args: list[tuple[str, float, int]] = []
+        for idx, s in enumerate(uniq_list):
+            if not _syntax_valid(s):
+                verdicts[idx] = False
+                continue
+            ck = ("exec", hashlib.sha256(s.encode("utf-8", errors="ignore")).digest(), float(timeout_sec), int(mem_limit_mb))
+            hit = _CODE_VERDICT_CACHE.get(ck)
+            if hit is not None:
+                verdicts[idx] = hit
+                continue
+            to_run_idx.append(idx)
+            to_run_keys.append(ck)
+            to_run_args.append((s, float(timeout_sec), int(mem_limit_mb)))
+
+        if to_run_args:
+            t0 = _time.time()
+            fork_ctx = mp.get_context("fork")
+            n_proc = min(workers, len(to_run_args))
+            with fork_ctx.Pool(processes=n_proc) as pool:
+                res_list = pool.map(_fork_worker_eval_script, to_run_args, chunksize=max(1, len(to_run_args) // (n_proc * 4)))
+            for idx, ck, ok in zip(to_run_idx, to_run_keys, res_list):
+                verdicts[idx] = bool(ok)
+                if len(_CODE_VERDICT_CACHE) < _CODE_VERDICT_CACHE_MAX:
+                    _CODE_VERDICT_CACHE[ck] = bool(ok)
+            if progress_label:
+                print(
+                    f"[verify-fork {progress_label}] {len(to_run_args)}/{len(uniq_list)} uncached programs "
+                    f"in {(_time.time() - t0):.1f}s ({n_proc} procs)",
+                    flush=True,
+                )
+        return [bool(verdicts[i]) for i in order]
 
     def _run_one(s: str) -> bool:
         if not _syntax_valid(s):
@@ -640,8 +801,8 @@ def verify_code_scripts_parallel(
             _CODE_VERDICT_CACHE[ck] = ok
         return ok
 
-    verdicts = run_parallel_with_progress(_run_one, uniq_list, workers=workers, label=progress_label)
-    return [verdicts[i] for i in order]
+    verdicts_t = run_parallel_with_progress(_run_one, uniq_list, workers=workers, label=progress_label)
+    return [verdicts_t[i] for i in order]
 
 
 def run_parallel_with_progress(fn, items: Sequence[Any], *, workers: int, label: str | None = None,

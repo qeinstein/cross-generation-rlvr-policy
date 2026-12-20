@@ -136,6 +136,21 @@ def is_mid_7b_9b_model(model_id: str) -> bool:
     return False
 
 
+def is_mha_high_kv_model(model_id: str) -> bool:
+    """True for full-MHA models (num_key_value_heads >= 24, e.g. OLMo-3-7B = 0.50 MiB/tok BF16 KV)."""
+    if "olmo" in model_id.lower():
+        return True
+    cfg = _read_local_config(model_id)
+    if cfg is not None:
+        if "olmo" in str(cfg.get("_name_or_path", "")).lower():
+            return True
+        tcfg = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+        n_kv = int(tcfg.get("num_key_value_heads", 0) or 0)
+        if n_kv >= 24:
+            return True
+    return False
+
+
 def best_attn_implementation(model_id: str, requested: str = "auto", *, profile: GPUProfile | None = None) -> str:
     """Choose flash_attention_2 when importable and safe; otherwise sdpa."""
     if requested != "auto":
@@ -191,13 +206,19 @@ def recommend_vllm_limits(
     if prof.is_80gb_class:
         if is_hybrid:
             return 512, 16384
+        if is_mha_high_kv_model(model_id) and max_model_len >= 4096:
+            # OLMo-3-7B full-MHA (32 KV heads = 0.50 MiB/tok -> ~116k BF16 KV tokens on 80GB H100).
+            # Capping max_num_seqs=128 prevents V1 RECOMPUTE preemption thrashing & reclaims ~2.5GB KV cache!
+            return (96, 8192) if enable_lora else (128, 8192)
         if is_14b:
             # Keep max_num_batched_tokens<=16384 on 14B (151k vocab) to limit transient activation reserve
-            # (~2.8GB), leaving ~48GB pure BF16 KV cache on H100 so 512 concurrent seqs run smoothly.
-            return (256, 16384) if enable_lora else (512, 16384)
+            # (~2.8GB), leaving ~48GB pure BF16 KV cache on H100. Cap 4096+ to 384 to save ~1.5GB graph VRAM.
+            if enable_lora:
+                return 256, 16384
+            return (384, 16384) if max_model_len >= 4096 else (512, 16384)
         if is_mid_7b_9b_model(model_id):
             # 16384 batched tokens cuts vLLM 0.35 transient activation reserve from ~9GB -> ~2.5GB,
-            # giving +6GB directly to pure-BF16 KV cache (+20% decode concurrency on 8B/OLMo-7B!).
+            # giving +6GB directly to pure-BF16 KV cache (+20% decode concurrency on 8B/Llama!).
             return (768, 16384) if enable_lora else (1024, 16384)
         if max_model_len <= 3072:
             return 1536, 16384
@@ -228,13 +249,17 @@ def recommend_compile_limits(
 
     if prof.is_80gb_class:
         is_hyb_m2 = is_hybrid_or_vlm_model(m2_id)
+        grad_ckpt_eff = bool(is_14b_m2 or is_hyb_m2 or (is_mid_m2 and requested_grad_ckpt))
         return {
             "vllm_max_num_seqs": 512 if is_14b_m2 else 1024,
             "cache_bs_m2": max(requested_cache_bs, 20) if is_14b_m2 else max(requested_cache_bs, 24),
             "cache_bs_m1": max(requested_cache_bs, 20) if is_14b_m1 else max(requested_cache_bs, 24),
             "softmax_chunk": 2048 if (is_14b_m2 or is_14b_m1 or is_hyb_m2) else 4096,
-            "grad_ckpt": bool(is_14b_m2 or is_hyb_m2 or (is_mid_m2 and requested_grad_ckpt)),
-            "micro_bs": min(max(requested_micro_bs, 8), 8 if is_14b_m2 else (12 if is_mid_m2 else 16)),
+            "grad_ckpt": grad_ckpt_eff,
+            "micro_bs": min(
+                max(requested_micro_bs, 8),
+                8 if is_14b_m2 else (16 if (is_mid_m2 and grad_ckpt_eff) else (12 if is_mid_m2 else 16)),
+            ),
         }
 
     return {

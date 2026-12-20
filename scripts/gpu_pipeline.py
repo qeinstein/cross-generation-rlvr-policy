@@ -364,10 +364,12 @@ def build_jobs() -> list[Job]:
         ("13d_code_base_v2", CODER_7, ACECODER, Q3_17, "base", "1.7B_code_base_v2", "step13_code_base_v2"),
         ("13e_code_inst_v2", CODER_7, ACECODER, Q3_17_INST, "instruct", "1.7B_code_inst_v2", "step13_code_inst_v2"),
     ):
+        extra_v2 = ["--domain", "code", "--prompt-mode", pm, "--max-model-len", "3072",
+                    "--micro-batch-size", "8", "--cache-batch-size", "16"]
+        if nm == "13e_code_inst_v2":
+            extra_v2 += ["--reuse-base-eval-json", f"{EVALS}/step13_code_inst_1.7b_code_inst_s42.json"]
         jobs.append(compile_job(nm, 13, m1b=m1b, m1rl=m1rl, m2=m2, scale=scale, prefix=prefix,
-                                suites=CODE_SUITES,
-                                extra=["--domain", "code", "--prompt-mode", pm, "--max-model-len", "3072",
-                                       "--micro-batch-size", "8", "--cache-batch-size", "16"]))
+                                suites=CODE_SUITES, extra=extra_v2))
     # Step 13 (diagnostic): is a low MATH-500 score real or an evaluation-format artifact? Feeds the
     # Gate B (Llama 0-shot) withdrawal and the OLMo pre-registered gamma audit. One job per model so each
     # vLLM engine is torn down by process exit.
@@ -535,14 +537,20 @@ def build_jobs() -> list[Job]:
                    "--m1-math-rl", model_arg(mmr), "--m1-code-base", model_arg(mcb), "--m1-code-rl",
                    model_arg(mcr), "--scale", scale, "--seeds", *map(str, SEEDS), "--grad-checkpointing",
                    "--suites", *comp_suites, "--out-prefix", comp_prefix)
+        req_17: list[str] = []
         if scale == "olmo3_7b":
             argv += ["--eval-math-max-new-tokens", "4096"]
         elif scale == "qwen3_8b":
-            argv += ["--reuse-base-eval-json", f"{EVALS}/step14_default_8b_s42.json"]
+            argv += [
+                "--reuse-base-eval-json", f"{EVALS}/step14_default_8b_s42.json",
+                "--reuse-math-from", f"results/adapters/default_v1:8B:{EVALS}/step14_default_8b",
+            ]
+            req_17 = step5_outputs("step14_default", "8B", SEEDS)
         jobs.append(Job(
             f"17_{scale}", 17, argv,
             lambda outs=comp_outs: all(done_has_key(p, "variants")() for p in outs),
-            [(m2, None), (mmb, None), (mmr, None), (mcb, None), (mcr, None)], outputs=comp_outs,
+            [(m2, None), (mmb, None), (mmr, None), (mcb, None), (mcr, None)],
+            requires=req_17, outputs=comp_outs,
         ))
 
     # Steps 18 / 19: cross-tokenizer (+ cross-architecture) offline compile, RELEX, online CT-OPD
@@ -558,9 +566,14 @@ def build_jobs() -> list[Job]:
                    "--suites", *CT_SUITES, "--out-prefix", prefix, "--grad-checkpointing")
         if m1rev:
             argv += ["--m1-revision", m1rev]
+        ct_req: list[str] = []
+        if scale == "olmo_to_qwen3_8b":
+            argv += ["--reuse-base-eval-json", f"{EVALS}/step14_default_8b_s42.json"]
+            ct_req = [f"{EVALS}/step14_default_8b_s42.json"]
         jobs.append(Job(f"{step}_ct_compile_{scale}", step, argv,
                         done_eval_keys([f"{EVALS}/{prefix}_s{s}.json" for s in SEEDS], CT_SUITES),
                         [(m1b, m1rev), (m1rl, None), (m2, None)],
+                        requires=ct_req,
                         outputs=[f"{EVALS}/{prefix}_s{s}.json" for s in SEEDS]))
         # 1-seed AllTok cross-tokenizer ablation (fork_frac=1.0, 1R) on Llama-3.1-8B & Qwen3.5-9B.
         # Placed right after ct_compile so it reuses s42 R1 prefixes, lp_m2, 20% teacher logits & base_eval!
@@ -597,17 +610,24 @@ def build_jobs() -> list[Job]:
             jobs.append(fused_grpo_job(f"{step}_grpo_{scale}", step, m2=m2, scale=scale,
                                        suites=CT_SUITES, prompt_mode=pm, big=True))
 
-    # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B) — reuse existing Step 5/14 Base math500+amc23 evals!
-    for scale, m1b, m1rl, m2, base_ref in (
-        ("4B", Q25_14, Q25_14_RL, Q3_4, f"{EVALS}/step5_default_4b_s42.json"),
-        ("8B", Q25_7, Q25_7_RL, Q3_8, f"{EVALS}/step14_default_8b_s42.json"),
+    # Step 20: rank + prefix-budget mechanism sweeps (4B, 8B) — reuse existing Step 5/14/17 Base evals!
+    for scale, m1b, m1rl, m2, base_refs, s20_req in (
+        ("4B", Q25_14, Q25_14_RL, Q3_4, [f"{EVALS}/step5_default_4b_s42.json"], []),
+        (
+            "8B",
+            Q25_7,
+            Q25_7_RL,
+            Q3_8,
+            [f"{EVALS}/step14_default_8b_s42.json", f"{EVALS}/step17_composition_qwen3_8b_s42.json"],
+            [f"{EVALS}/step14_default_8b_s42.json"],
+        ),
     ):
         out = f"{EVALS}/step20_sweeps_{scale.lower()}.json"
         argv = _py("run_step20_mechanism_sweeps.py", "--m1-base", m1b, "--m1-rl", m1rl, "--m2-base", m2,
                    "--scale", scale, "--run-rank-sweep", "--run-prefix-sweep", "--grad-checkpointing",
-                   "--reuse-base-eval-json", base_ref, "--output", out)
+                   "--reuse-base-eval-json", *base_refs, "--output", out)
         jobs.append(Job(f"20_sweeps_{scale}", 20, argv, done_has_key(out, "variants"),
-                        [(m1b, None), (m1rl, None), (m2, None)], outputs=[out]))
+                        [(m1b, None), (m1rl, None), (m2, None)], requires=s20_req, outputs=[out]))
 
     # Step 21: non-domain forgetting (ForkCompile-Default + AllTok-raw in one vLLM session;
     # composed adapters are covered by Step 17's MMLU/ARC suites)
@@ -794,7 +814,7 @@ class Pipeline:
         job = self.jobs[idx]
         all_local_ok = True
         total_disk_gb = shutil.disk_usage(REPO).total / 1024**3
-        evict_target_gb = min(MIN_FREE_GB + 35.0, 90.0) if total_disk_gb < 300.0 else (MIN_FREE_GB + 35.0)
+        evict_target_gb = 50.0 if total_disk_gb < 300.0 else (MIN_FREE_GB + 35.0)
         for repo, rev in job.models:
             with self.evict_lock:
                 already_fetched = (repo, rev) in self.fetched
@@ -890,12 +910,16 @@ class Pipeline:
         *,
         cuda_visible_devices: str | None = None,
         extra_env: dict[str, str] | None = None,
+        extra_argv: list[str] | None = None,
+        log_suffix: str = "",
     ) -> dict:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
-        log_path = LOG_DIR / f"{job.name}.log"
-        release = LOG_DIR / f"{job.name}.gpu_released"
+        log_path = LOG_DIR / f"{job.name}{log_suffix}.log"
+        release = LOG_DIR / f"{job.name}{log_suffix}.gpu_released"
         release.unlink(missing_ok=True)
-        argv = job.argv() if callable(job.argv) else job.argv
+        argv = list(job.argv() if callable(job.argv) else job.argv)
+        if extra_argv:
+            argv.extend(extra_argv)
         env = dict(os.environ)
         if cuda_visible_devices is not None:
             env["CUDA_VISIBLE_DEVICES"] = str(cuda_visible_devices)
@@ -1035,15 +1059,49 @@ class Pipeline:
                 continue
             pending_idxs.append(i)
 
-        def _is_small_copackable(job: Job) -> bool:
-            """True when ALL models in `job` are <=4B (<=22GB peak VRAM -> safe 2-per-80GB-H100 co-packing!)."""
+        def _job_vram_weight(job: Job) -> float:
+            """Weighted H100 80GB VRAM fraction for 3-way (0.28) and 2-way (0.42) small-job co-packing!"""
             if not job.models:
-                return False
-            for m, _ in job.models:
-                ml = m.lower()
-                if any(tok in ml for tok in ("7b", "8b", "9b", "14b", "32b", "70b", "olmo", "llama", "qwen3.5", "qwen35", "acecoder")):
-                    return False
-            return True
+                return 1.0
+            nm = job.name.lower()
+            has_14b = any(any(t in m.lower() for t in ("14b", "32b", "70b")) for m, _ in job.models)
+            has_mid = any(any(t in m.lower() for t in ("7b", "8b", "9b", "olmo", "llama", "qwen3.5", "qwen35", "acecoder")) for m, _ in job.models)
+            has_4b = any(any(t in m.lower() for t in ("4b", "3b")) for m, _ in job.models)
+            if has_14b:
+                return 1.0
+            if has_mid:
+                # 0.6B/1.7B student with a 7B teacher (13e_code_inst_v2, 13g_alltok_0.6B, 15_offline/opd 0.6B & 1.7B_code)
+                if ("0.6b" in nm or "1.7b" in nm) and not any(t in nm for t in ("7b", "8b", "9b", "olmo", "llama")):
+                    return 0.42
+                return 1.0
+            if has_4b:
+                return 0.42
+            # Strictly 0.6B / 1.5B / 1.7B models: <=18GB peak VRAM -> 3 concurrent per 80GB H100!
+            return 0.28
+
+        def _is_pure_eval_shardable(job: Job) -> bool:
+            """True when a heavy multi-variant job already has all adapters saved on disk & supports --variant-shard."""
+            nm = job.name
+            if nm == "16_olmo_compile":
+                ad_d = REPO / "results/adapters/default_v1"
+                return all((ad_d / f"{p}_olmo3_7b_s1s2_s{s}.pt").exists() for p in ("fork_default", "alltok_raw") for s in SEEDS)
+            if nm in ("17_olmo3_7b", "17_qwen3_8b"):
+                sc = nm.split("_", 1)[1]
+                ad_d = REPO / "results/adapters/step17_comp"
+                p3_ok = (ad_d / f".{sc}_prop3_cache.json").exists()
+                ads_ok = all(
+                    (ad_d / f"{sc}_s{s}" / f"{k}.pt").exists()
+                    for s in SEEDS
+                    for k in ("fork_math", "fork_code", "alltok_math", "alltok_code")
+                )
+                return p3_ok and ads_ok
+            if nm == "15_grpo_14B":
+                return all(
+                    (REPO / CKPT_ONLINE / f"14B_grpo_step15_s{s}/final_lora.pt").exists()
+                    and (REPO / CKPT_ONLINE / f"14B_grpo_step15_s{s}/_relex_snaps.pt").exists()
+                    for s in SEEDS
+                )
+            return False
 
         def _cached_repos_on_disk() -> set[str]:
             cached = set()
@@ -1063,13 +1121,15 @@ class Pipeline:
             return cached
 
         def _multi_gpu_priority(job_idx: int) -> tuple[int, int]:
-            """Longest-job-first priority so heavy jobs (14B, OLMo-4096, Qwen3.5) start early (zero idle tail)."""
+            """Longest-job-first priority so heavy jobs & prerequisite Step-14 jobs start early (zero idle tail)."""
             nm = self.jobs[job_idx].name.lower()
             score = 10
-            if "14b" in nm:
-                score += 60
+            if nm == "14a_8b":
+                score += 75  # Unlocks exact reuse for 17_qwen3_8b, 18_ct_compile_olmo_to_qwen3_8b, and 20_sweeps_8B!
+            elif "14b" in nm:
+                score += 65
             elif "olmo" in nm or "qwen35" in nm:
-                score += 50
+                score += 55
             elif "8b" in nm or "llama" in nm:
                 score += 35
             elif "4b" in nm:
@@ -1083,19 +1143,67 @@ class Pipeline:
 
         pending_idxs.sort(key=_multi_gpu_priority)
         self.pending_multi_idxs = pending_idxs
+        multi_finishers: list[dict] = []
+        shard_groups: dict[str, dict[str, Any]] = {}  # job_name -> {"job": Job, "total": N, "done_handles": list[dict]}
         print(
             f"[pipeline] Multi-GPU mode ACTIVE on GPUs {self.gpu_ids} "
-            f"({len(pending_idxs)} pending jobs, LJF + cache-affinity + 2x small-job co-packing)",
+            f"({len(pending_idxs)} pending jobs, LJF + cache-affinity + 3x weighted co-packing + 2-GPU eval sharding)",
             flush=True,
         )
+
+        def _complete_handle(h: dict) -> None:
+            sg_key = h.get("shard_group")
+            if not sg_key:
+                self._finalize(h)
+                return
+            h["lf"].close()
+            sg = shard_groups[sg_key]
+            sg["done_handles"].append(h)
+            if len(sg["done_handles"]) < sg["total"]:
+                rc_part = -9 if h.get("killed") else int(h["proc"].returncode)
+                print(
+                    f"[pipeline] SHARD DONE {sg_key} ({len(sg['done_handles'])}/{sg['total']}) rc={rc_part} "
+                    f"wall={(time.time() - h['t0']) / 60:.1f}min",
+                    flush=True,
+                )
+                return
+            job = sg["job"]
+            rcs = [-9 if x.get("killed") else int(x["proc"].returncode) for x in sg["done_handles"]]
+            rc = 0 if all(r == 0 for r in rcs) else next(r for r in rcs if r != 0)
+            ok = rc == 0 and job.done()
+            wall = round(time.time() - min(x["t0"] for x in sg["done_handles"]), 1)
+            self.state["jobs"][job.name] = {"status": "done" if ok else "failed", "rc": rc, "wall_sec": wall}
+            self._save()
+            print(f"[pipeline] {'DONE' if ok else 'FAILED'} {job.name} (2-GPU sharded) rc={rc} wall={wall / 60:.1f}min", flush=True)
+            for d in job.cleanup_dirs:
+                shutil.rmtree(REPO / d, ignore_errors=True)
+            if ok:
+                self._backup_async()
+            del shard_groups[sg_key]
+
         try:
-            while pending_idxs or any(self.active_by_gpu.values()):
-                # 1. Poll running GPU jobs across all slots
+            while pending_idxs or any(self.active_by_gpu.values()) or multi_finishers:
+                # 1. Poll background CPU finishers (released GPU early!)
+                still_fin: list[dict] = []
+                for fh in multi_finishers:
+                    if fh["proc"].poll() is not None or self._watchdog(fh):
+                        _complete_handle(fh)
+                    else:
+                        still_fin.append(fh)
+                multi_finishers = still_fin
+
+                # 2. Poll running GPU jobs across all slots (including GPU-release early handoff!)
                 for g_id in list(self.active_by_gpu.keys()):
                     still_running: list[dict] = []
                     for h in self.active_by_gpu[g_id]:
                         if h["proc"].poll() is not None or self._watchdog(h):
-                            self._finalize(h)
+                            _complete_handle(h)
+                        elif h["release"].exists():
+                            print(
+                                f"[pipeline] GPU {g_id} released by {h['job'].name}; finishing CPU verify in background",
+                                flush=True,
+                            )
+                            multi_finishers.append(h)
                         else:
                             still_running.append(h)
                     if still_running:
@@ -1103,30 +1211,77 @@ class Pipeline:
                     else:
                         del self.active_by_gpu[g_id]
 
-                # 2. Fill idle GPUs (or 2nd slot on GPUs running 1 co-packable <=4B job) with cache-affinity!
+                # 3. Fill idle GPUs (2-GPU pure-eval sharding when all GPUs idle, else weighted 3x co-packing + cache-affinity!)
                 active_outs: set[str] = set()
                 for hs in self.active_by_gpu.values():
                     for h in hs:
                         active_outs.update(h["job"].outputs)
+                for fh in multi_finishers:
+                    active_outs.update(fh["job"].outputs)
 
                 cached_repos = _cached_repos_on_disk()
                 launched_any = False
+
+                # 3a. If ALL GPUs (>=2) are completely idle, check for a heavy pure-eval-ready job to 2-GPU shard!
+                if len(self.gpu_ids) >= 2 and not any(self.active_by_gpu.values()):
+                    shard_pos: int | None = None
+                    for pos, idx in enumerate(pending_idxs):
+                        job = self.jobs[idx]
+                        if not _is_pure_eval_shardable(job):
+                            continue
+                        if active_outs & (set(job.requires) | set(job.outputs)):
+                            continue
+                        if any(not (REPO / r).exists() for r in job.requires):
+                            continue
+                        shard_pos = pos
+                        break
+                    if shard_pos is not None:
+                        idx = pending_idxs.pop(shard_pos)
+                        self.cur = idx
+                        job = self.jobs[idx]
+                        if self._ensure_models(idx, required_for_launch=True):
+                            n_sh = len(self.gpu_ids)
+                            shard_groups[job.name] = {"job": job, "total": n_sh, "done_handles": []}
+                            self.state["jobs"][job.name] = {"status": "running", "start": time.time(), "gpu": ",".join(self.gpu_ids)}
+                            self._save()
+                            for s_i, g_id in enumerate(self.gpu_ids, 1):
+                                print(
+                                    f"[pipeline] START {job.name} (step {job.step}) shard {s_i}/{n_sh} on GPU {g_id} "
+                                    f"free={_min_storage_free_gb():.0f}GB",
+                                    flush=True,
+                                )
+                                h = self._launch(
+                                    job,
+                                    cuda_visible_devices=g_id,
+                                    extra_argv=["--variant-shard", f"{s_i}/{n_sh}"],
+                                    log_suffix=f"_shard{s_i}",
+                                )
+                                h["vram_weight"] = 1.0
+                                h["shard_group"] = job.name
+                                self.active_by_gpu.setdefault(g_id, []).append(h)
+                            active_outs.update(job.outputs)
+                            cached_repos.update(m for m, _ in job.models)
+                            launched_any = True
+                        else:
+                            self.state["jobs"][job.name] = {"status": "blocked", "missing": ["local_snapshot_fetch_failed"]}
+                            self._save()
+                            print(f"[pipeline] SKIP {job.name}: required local snapshot unavailable after retry", flush=True)
+
+                # 3b. Fill every GPU with weighted co-packing (up to 0.90 total weight -> 3x small / 2x medium / 1x large)
                 for g_id in self.gpu_ids:
                     while True:
                         running_on_g = self.active_by_gpu.get(g_id, [])
-                        if not running_on_g:
-                            only_small = False
-                        elif len(running_on_g) == 1 and running_on_g[0].get("copackable", False):
-                            only_small = True
-                        else:
+                        used_w = sum(float(h.get("vram_weight", 1.0)) for h in running_on_g)
+                        if used_w >= 0.72:
                             break
+                        rem_w = 0.90 - used_w if running_on_g else 1.0
 
-                        # Prefer dependency-ready jobs whose models are ALREADY cached on disk (0s download stall!)
                         pick_pos: int | None = None
                         pick_cached: int | None = None
                         for pos, idx in enumerate(pending_idxs):
                             job = self.jobs[idx]
-                            if only_small and not _is_small_copackable(job):
+                            jw = _job_vram_weight(job)
+                            if jw > rem_w + 1e-6:
                                 continue
                             if active_outs & (set(job.requires) | set(job.outputs)):
                                 continue
@@ -1148,9 +1303,16 @@ class Pipeline:
                             self._save()
                             print(f"[pipeline] SKIP {job.name}: required local snapshot unavailable after retry", flush=True)
                             continue
-                        is_small = _is_small_copackable(job)
-                        extra_env = {"RLVR_VLLM_GPU_UTIL_CAP": "0.43"} if is_small else None
-                        slot_tag = f"GPU {g_id} (co-pack slot {len(running_on_g) + 1}/2)" if is_small else f"GPU {g_id}"
+                        jw = _job_vram_weight(job)
+                        if jw <= 0.30:
+                            extra_env = {"RLVR_VLLM_GPU_UTIL_CAP": "0.27"}
+                            slot_tag = f"GPU {g_id} (3-way slot w={jw:.2f}, used={used_w + jw:.2f})"
+                        elif jw <= 0.50:
+                            extra_env = {"RLVR_VLLM_GPU_UTIL_CAP": "0.41"}
+                            slot_tag = f"GPU {g_id} (2-way slot w={jw:.2f}, used={used_w + jw:.2f})"
+                        else:
+                            extra_env = None
+                            slot_tag = f"GPU {g_id}"
                         print(
                             f"[pipeline] START {job.name} (step {job.step}) on {slot_tag} free={_min_storage_free_gb():.0f}GB",
                             flush=True,
@@ -1158,13 +1320,13 @@ class Pipeline:
                         self.state["jobs"][job.name] = {"status": "running", "start": time.time(), "gpu": g_id}
                         self._save()
                         h = self._launch(job, cuda_visible_devices=g_id, extra_env=extra_env)
-                        h["copackable"] = is_small
+                        h["vram_weight"] = jw
                         self.active_by_gpu.setdefault(g_id, []).append(h)
                         active_outs.update(job.outputs)
                         cached_repos.update(m for m, _ in job.models)
                         launched_any = True
 
-                if not any(self.active_by_gpu.values()) and not launched_any:
+                if not any(self.active_by_gpu.values()) and not multi_finishers and not launched_any:
                     # Remaining pending jobs are permanently blocked on missing prerequisites
                     for idx in pending_idxs:
                         job = self.jobs[idx]
@@ -1174,7 +1336,7 @@ class Pipeline:
                         print(f"[pipeline] SKIP {job.name}: missing {missing}", flush=True)
                     break
 
-                if any(self.active_by_gpu.values()):
+                if any(self.active_by_gpu.values()) or multi_finishers:
                     time.sleep(self.poll_sec)
         finally:
             stop.set()
@@ -1182,6 +1344,8 @@ class Pipeline:
             for hs in list(self.active_by_gpu.values()):
                 for h in hs:
                     self._kill_handle(h)
+            for fh in multi_finishers:
+                self._kill_handle(fh)
             self.active_by_gpu.clear()
         (REPO / "PIPELINE_FINISHED").write_text(time.strftime("%Y-%m-%d %H:%M:%S\n"))
         if self.backup_thread is not None:

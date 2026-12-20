@@ -351,9 +351,9 @@ def main() -> None:
     gpu_prof = get_gpu_profile()
     is_14b_tea = any(x in args.m1_base.lower() for x in ("14b", "32b", "70b"))
     tea_bs = (12 if is_14b_tea else 16) if gpu_prof.is_80gb_class else (4 if is_14b_tea else 8)
-    tea_chunk = 1024 if (gpu_prof.is_80gb_class and len(tok_tea) <= 160000) else (512 if gpu_prof.is_80gb_class else 256)
+    tea_chunk = 2048 if (gpu_prof.is_80gb_class and len(tok_tea) <= 160000) else (512 if gpu_prof.is_80gb_class else 256)
     gen_chunk = 32 if gpu_prof.is_80gb_class else 8
-    micro_bs = 8 if gpu_prof.is_80gb_class else 2
+    micro_bs = 16 if gpu_prof.is_80gb_class else 2
     max_prompt_len = 1280 if args.prompt_mode == "math_4shot" else 768
 
     # On 80GB GPUs with <=8B teachers + >=55GB RAM, prefer ram_offload + colocated vLLM rollouts (~4x faster
@@ -387,6 +387,10 @@ def main() -> None:
     auto_vllm_ok, auto_vllm_util = can_colocate_vllm_rollouts(
         args.m2_base, args.lora_rank, has_teachers_in_vram=(teacher_mode == "gpu"), profile=gpu_prof
     )
+    if auto_vllm_ok and is_14b_tea and gpu_prof.is_80gb_class:
+        # 32 rollouts x 512 tok only needs ~2GB KV; capping to 0.26 (~20.8GB) leaves 59GB so 8B student (16GB)
+        # + 14B teacher (29GB) fit simultaneously with ZERO per-step student CPU offload across all 60 steps!
+        auto_vllm_util = min(auto_vllm_util, 0.26)
     if seeds_needing_train and auto_vllm_ok:
         try:
             vllm_rollout_engine = ColocatedVLLMRolloutEngine(
@@ -402,16 +406,8 @@ def main() -> None:
             print(f"[Online CT-OPD] Colocated vLLM fallback to HF generate ({e})", flush=True)
             vllm_rollout_engine = None
 
-    # On 80GB: student (18GB) + opt (2GB) + one teacher (15-29GB) + activations (5GB) <= 55GB when vLLM is not
-    # colocated, AND <= 66GB when vLLM (28GB) is colocated with <=8B teachers — so skip student offload!
-    need_student_offload = not (
-        gpu_prof.is_80gb_class
-        and (
-            teacher_mode == "gpu"
-            or vllm_rollout_engine is None
-            or not is_14b_tea
-        )
-    )
+    # On 80GB: with vLLM capped to 0.26 (21GB) when is_14b_tea=True, student (16GB) + 14B teacher (29GB) + vLLM (21GB) = 66GB < 80GB!
+    need_student_offload = not gpu_prof.is_80gb_class
     student_frozen_offload: PinnedReadOnlyOffload | None = None
     if student is not None and need_student_offload and gpu_prof.host_ram_gb >= 110.0:
         student_frozen_offload = PinnedReadOnlyOffload(student, device=args.device, frozen_only=True)
@@ -787,23 +783,14 @@ def main() -> None:
     del student, backbone, lm_head, adapters, trainable, m1_base_mdl, m1_rl_mdl, m1_base_offload, m1_rl_offload, student_frozen_offload, vllm_rollout_engine
     _cleanup_gpu()
 
-    # 5. Evaluate ALL pending seeds' Online CT-OPD adapters in ONE pipelined vLLM session!
+    # 5. Evaluate ALL pending seeds' Online CT-OPD adapters in ONE pipelined vLLM session (crash-safe save per seed!)
     base_rec_len = recommend_max_model_len(args.suites, model_id=args.m2_base)
     eval_max_len = max(3072, base_rec_len) if args.prompt_mode == "math_4shot" else base_rec_len
     eval_variants = [(f"s{s}__online_ct_opd", [AdapterSpec(path=str(ad_pts_by_seed[s]), scale=1.0)], s) for s in pending_seeds]
-    eval_res = evaluate_variants_single_vllm_session(
-        base_model=args.m2_base,
-        variants=eval_variants,
-        suites=args.suites,
-        prompt_mode=args.prompt_mode,
-        seed=pending_seeds[0],
-        max_model_len=eval_max_len,
-        max_lora_rank=max(64, args.lora_rank),
-        max_loras=max(1, len(eval_variants)),
-        release_gpu_when_generated=True,
-    )
+    seed_by_vn = {f"s{s}__online_ct_opd": s for s in pending_seeds}
 
-    for s in pending_seeds:
+    def _on_ct_done(vn: str, vb: dict[str, Any]) -> None:
+        s = seed_by_vn[vn]
         payload = {
             "method": "online_ct_opd",
             "scale": args.scale,
@@ -817,11 +804,24 @@ def main() -> None:
             "adapter_path": str(ad_pts_by_seed[s]),
             "step_logs": step_logs_by_seed[s],
             "compute": compute_by_seed[s],
-            "variants": {"online_ct_opd": eval_res[f"s{s}__online_ct_opd"]},
+            "variants": {"online_ct_opd": vb},
         }
         op = _out_path_for(s)
         atomic_write_json(op, payload)
         print(f"[Online CT-OPD s{s}] Saved results -> {op}", flush=True)
+
+    evaluate_variants_single_vllm_session(
+        base_model=args.m2_base,
+        variants=eval_variants,
+        suites=args.suites,
+        prompt_mode=args.prompt_mode,
+        seed=pending_seeds[0],
+        max_model_len=eval_max_len,
+        max_lora_rank=max(64, args.lora_rank),
+        max_loras=max(1, len(eval_variants)),
+        on_variant_done=_on_ct_done,
+        release_gpu_when_generated=True,
+    )
 
 
 if __name__ == "__main__":

@@ -43,7 +43,12 @@ from src.compiler.rank_adapter import attach_rank_adapters
 from src.compiler.targets import build_target_probs
 from src.eval_harness.gpu_profile import get_gpu_profile, is_14b_plus_model, is_mid_7b_9b_model
 from src.eval_harness.model_loader import AdapterSpec
-from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
+from src.eval_harness.runner import (
+    atomic_update_json,
+    atomic_write_json,
+    evaluate_variants_single_vllm_session,
+    slice_variant_shard,
+)
 
 
 def _cleanup_gpu() -> None:
@@ -184,7 +189,7 @@ def measure_all_prop3_interferences_single_load(
     """Run all 4 Proposition 3 functional interference audits in ONE single student model load (~3.5x faster)."""
     gpu_prof = get_gpu_profile()
     batch_size = (16 if gpu_prof.is_80gb_class else 4) if _is_14b_or_larger(m2_base) else (24 if gpu_prof.is_80gb_class else 8)
-    eff_chunk = 512 if gpu_prof.is_80gb_class else max(256, int(logit_chunk_tokens))
+    eff_chunk = 2048 if gpu_prof.is_80gb_class else max(256, int(logit_chunk_tokens))
     if device.startswith("cuda") and torch.cuda.is_available():
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.set_float32_matmul_precision("high")
@@ -354,6 +359,13 @@ def main() -> None:
     )
     parser.add_argument("--adapter-dir", default="results/adapters/step17_comp")
     parser.add_argument("--reuse-base-eval-json", default=None, help="Optional existing eval JSON whose base_eval suites are reused")
+    parser.add_argument(
+        "--reuse-math-from",
+        default=None,
+        help="Optional 'ADAPTER_DIR:SCALE:EVAL_PREFIX' (e.g. results/adapters/default_v1:8B:results/evals/step14_default_8b) "
+        "to reuse identical Math fork/alltok adapters, R1 caches, and math500 evals with zero duplicate work",
+    )
+    parser.add_argument("--variant-shard", default=None, help="Optional 'K/N' (1-indexed) shard of pending eval variants for 2-GPU data parallelism")
     parser.add_argument("--output", default=None)
     parser.add_argument("--out-prefix", default=None, help="Output prefix for --seeds mode: <out-prefix>_s{seed}.json")
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
@@ -420,6 +432,37 @@ def main() -> None:
             "cache_code_r2": ad_dir / "cache_code_r2.pt",
         }
 
+    # Optional exact Math artifact reuse (e.g. 17_qwen3_8b reuses 14a_8b's identical Math adapters, R1 caches & math500 evals!)
+    reused_var_suites: dict[str, dict[str, Any]] = {}
+    if args.reuse_math_from:
+        import shutil as _shutil
+
+        try:
+            r_adir_s, r_scale, r_eprefix = args.reuse_math_from.split(":", 2)
+            r_adir = Path(r_adir_s)
+            for s in pending_seeds:
+                for src_p, dst_k in (
+                    (r_adir / f"fork_default_{r_scale.lower()}_s{s}.pt", "fork_math"),
+                    (r_adir / f"alltok_raw_{r_scale.lower()}_s{s}.pt", "alltok_math"),
+                    (r_adir / f"cache_r1_{r_scale}_s{s}.pt", "cache_math_r1"),
+                    (r_adir / f"cache_r1_{r_scale.lower()}_s{s}.pt", "cache_math_r1"),
+                ):
+                    if src_p.exists() and not paths[s][dst_k].exists():
+                        _shutil.copy2(src_p, paths[s][dst_k])
+                ev_p = Path(f"{r_eprefix}_s{s}.json")
+                if ev_p.exists():
+                    rdoc = json.loads(ev_p.read_text(encoding="utf-8"))
+                    if rdoc.get("meta", {}).get("m2_base") == args.m2_base and rdoc.get("meta", {}).get("prompt_mode", "base") == "base":
+                        for r_src_k, v_dst_k in (("eval", f"s{s}__fork_math"), ("alltok_raw_eval", f"s{s}__alltok_math")):
+                            cand_e = rdoc.get(r_src_k, {})
+                            for b in args.suites:
+                                if b in cand_e:
+                                    reused_var_suites.setdefault(v_dst_k, {})[b] = cand_e[b]
+            if reused_var_suites:
+                print(f"[Step 17 {args.scale}] Reusing Math adapters/evals from {args.reuse_math_from} ({len(reused_var_suites)} variants)", flush=True)
+        except Exception as e:
+            print(f"[Step 17 {args.scale}] Ignoring --reuse-math-from ({e})", flush=True)
+
     # 1. Batched multi-seed ForkCompile-Default Math & Code compiles (1 M1/M2 load per domain!)
     comp_math_by_seed: dict[int, dict[str, Any]] = {}
     math_specs = []
@@ -465,64 +508,85 @@ def main() -> None:
             )
         )
 
-    # 2. Fit ALL AllTok + raw Delta_RL Math & Code adapters in ONE student load!
+    # 2 + 3. Fit ALL AllTok adapters AND run Proposition 3 audit in ONE single student model load!
     alltok_math_fits: dict[int, dict[str, Any]] = {}
     alltok_code_fits: dict[int, dict[str, Any]] = {}
     need_alltok = any(not (paths[s]["alltok_math"].exists() and paths[s]["alltok_code"].exists()) for s in pending_seeds)
-    if need_alltok:
+    prop3_cache_path = Path(args.adapter_dir) / f".{args.scale.lower()}_prop3_cache.json"
+    prop3_by_seed: dict[int, dict[str, Any]] = {}
+    if prop3_cache_path.exists():
+        try:
+            loaded_p3 = json.loads(prop3_cache_path.read_text(encoding="utf-8"))
+            for s in pending_seeds:
+                if str(s) in loaded_p3:
+                    prop3_by_seed[s] = loaded_p3[str(s)]
+        except Exception:
+            pass
+    need_prop3 = any(s not in prop3_by_seed for s in pending_seeds)
+
+    if need_alltok or need_prop3:
         student = load_text_causal_lm(args.m2_base, revision=args.m2_revision, device=args.device, dtype=torch.bfloat16)
         for p in student.parameters():
             p.requires_grad = False
         adapters = attach_rank_adapters(student, rank=DEFAULT_CONFIG.rank)
-        for s in pending_seeds:
-            for dom, pt_key, ck_key, sv_val, fits_map in (
-                ("math", "alltok_math", "cache_math_r1", int(comp_math_by_seed[s].get("shared_vocab", sv_math)), alltok_math_fits),
-                ("code", "alltok_code", "cache_code_r1", int(comp_code_by_seed[s].get("shared_vocab", sv_code)), alltok_code_fits),
-            ):
-                if paths[s][pt_key].exists():
-                    fits_map[s] = {"reused": str(paths[s][pt_key])}
-                    continue
-                seqs = torch.load(paths[s][ck_key], map_location="cpu", weights_only=False)["seqs"]
-                targets, mstats = build_target_probs(
-                    seqs, shift_mode="raw_rl", mask_mode="alltok", fork_frac=DEFAULT_CONFIG.fork_frac,
-                    clip_val=DEFAULT_CONFIG.clip_val, seed=s,
-                )
-                fit = fit_rank_adapter_kl(
-                    student, adapters, seqs, targets, shared_vocab=sv_val, pad_token_id=pad_id,
-                    epochs=DEFAULT_CONFIG.epochs_r1, batch_size=DEFAULT_CONFIG.batch_size,
-                    micro_batch_size=eff_mbs, lr=DEFAULT_CONFIG.base_lr, eta_min=DEFAULT_CONFIG.eta_min,
-                    grad_clip=DEFAULT_CONFIG.grad_clip, grad_checkpointing=use_grad_ckpt, seed=s,
-                    device=args.device, save_path=paths[s][pt_key], warm_start=False, auto_lr=True,
-                    ref_key="lp_m2", warmup_frac=DEFAULT_CONFIG.warmup_frac, restore_best_epoch=True,
-                )
-                fits_map[s] = {"mask_stats": mstats, "fit": fit}
-                print(f"[Step 17 {args.scale} s{s}] alltok_{dom} fit done", flush=True)
-        del student, adapters
-        _cleanup_gpu()
+        try:
+            if need_alltok:
+                for s in pending_seeds:
+                    for dom, pt_key, ck_key, sv_val, fits_map in (
+                        ("math", "alltok_math", "cache_math_r1", int(comp_math_by_seed[s].get("shared_vocab", sv_math)), alltok_math_fits),
+                        ("code", "alltok_code", "cache_code_r1", int(comp_code_by_seed[s].get("shared_vocab", sv_code)), alltok_code_fits),
+                    ):
+                        if paths[s][pt_key].exists():
+                            fits_map[s] = {"reused": str(paths[s][pt_key])}
+                            continue
+                        seqs = torch.load(paths[s][ck_key], map_location="cpu", weights_only=False)["seqs"]
+                        targets, mstats = build_target_probs(
+                            seqs, shift_mode="raw_rl", mask_mode="alltok", fork_frac=DEFAULT_CONFIG.fork_frac,
+                            clip_val=DEFAULT_CONFIG.clip_val, seed=s,
+                        )
+                        fit = fit_rank_adapter_kl(
+                            student, adapters, seqs, targets, shared_vocab=sv_val, pad_token_id=pad_id,
+                            epochs=DEFAULT_CONFIG.epochs_r1, batch_size=DEFAULT_CONFIG.batch_size,
+                            micro_batch_size=eff_mbs, lr=DEFAULT_CONFIG.base_lr, eta_min=DEFAULT_CONFIG.eta_min,
+                            grad_clip=DEFAULT_CONFIG.grad_clip, grad_checkpointing=use_grad_ckpt, seed=s,
+                            device=args.device, save_path=paths[s][pt_key], warm_start=False, auto_lr=True,
+                            ref_key="lp_m2", warmup_frac=DEFAULT_CONFIG.warmup_frac, restore_best_epoch=True,
+                        )
+                        fits_map[s] = {"mask_stats": mstats, "fit": fit}
+                        print(f"[Step 17 {args.scale} s{s}] alltok_{dom} fit done", flush=True)
+            else:
+                for s in pending_seeds:
+                    alltok_math_fits[s] = {"reused": str(paths[s]["alltok_math"])}
+                    alltok_code_fits[s] = {"reused": str(paths[s]["alltok_code"])}
+
+            if need_prop3:
+                for ad in adapters.values():
+                    ad.reset_adapter()
+                    ad.scale = 0.0
+                p3_base_cpu = {name: mod.base.weight.detach().cpu().clone() for name, mod in adapters.items()}
+                try:
+                    for s in pending_seeds:
+                        if s in prop3_by_seed:
+                            continue
+                        math_seqs = torch.load(paths[s]["cache_math_r1"], map_location="cpu", weights_only=False)["seqs"]
+                        code_seqs = torch.load(paths[s]["cache_code_r1"], map_location="cpu", weights_only=False)["seqs"]
+                        prop3_by_seed[s] = measure_all_prop3_interferences_single_load(
+                            m2_base=args.m2_base, m2_revision=args.m2_revision, math_seqs=math_seqs, code_seqs=code_seqs,
+                            pad_token_id=pad_id, fork_math_pt=paths[s]["fork_math"], fork_code_pt=paths[s]["fork_code"],
+                            alltok_math_pt=paths[s]["alltok_math"], alltok_code_pt=paths[s]["alltok_code"], device=args.device,
+                            preloaded_state=(student, adapters, p3_base_cpu),
+                        )
+                        atomic_update_json(prop3_cache_path, lambda cur, _s=str(s), _v=prop3_by_seed[s]: {**cur, _s: _v})
+                        print(f"[Step 17 {args.scale} s{s}] Prop 3 audit done", flush=True)
+                finally:
+                    del p3_base_cpu
+        finally:
+            del student, adapters
+            _cleanup_gpu()
     else:
         for s in pending_seeds:
             alltok_math_fits[s] = {"reused": str(paths[s]["alltok_math"])}
             alltok_code_fits[s] = {"reused": str(paths[s]["alltok_code"])}
-
-    # 3. Proposition 3 functional interference audit across ALL seeds in ONE student model load!
-    prop3_by_seed: dict[int, dict[str, Any]] = {}
-    p3_mdl = load_text_causal_lm(args.m2_base, revision=args.m2_revision, device=args.device, dtype=torch.bfloat16)
-    p3_ads = attach_rank_adapters(p3_mdl, rank=1)
-    p3_base_cpu = {name: mod.base.weight.detach().cpu().clone() for name, mod in p3_ads.items()}
-    try:
-        for s in pending_seeds:
-            math_seqs = torch.load(paths[s]["cache_math_r1"], map_location="cpu", weights_only=False)["seqs"]
-            code_seqs = torch.load(paths[s]["cache_code_r1"], map_location="cpu", weights_only=False)["seqs"]
-            prop3_by_seed[s] = measure_all_prop3_interferences_single_load(
-                m2_base=args.m2_base, m2_revision=args.m2_revision, math_seqs=math_seqs, code_seqs=code_seqs,
-                pad_token_id=pad_id, fork_math_pt=paths[s]["fork_math"], fork_code_pt=paths[s]["fork_code"],
-                alltok_math_pt=paths[s]["alltok_math"], alltok_code_pt=paths[s]["alltok_code"], device=args.device,
-                preloaded_state=(p3_mdl, p3_ads, p3_base_cpu),
-            )
-            print(f"[Step 17 {args.scale} s{s}] Prop 3 audit done", flush=True)
-    finally:
-        del p3_mdl, p3_ads, p3_base_cpu
-        _cleanup_gpu()
 
     # 4. Evaluate Base ONCE (reusing any already-completed base suites) + ALL seeds' 6 variants!
     reused_base: dict[str, Any] = {}
@@ -540,11 +604,27 @@ def main() -> None:
         except Exception as e:
             print(f"[Step 17 {args.scale}] Ignoring --reuse-base-eval-json ({e})", flush=True)
 
-    missing_base_suites = [b for b in args.suites if b not in reused_base]
-    variants: list[tuple[str, list[AdapterSpec], int]] = [] if reused_base else [("base", [], pending_seeds[0])]
+    # Crash-safe incremental variant cache (safe for restarts & 2-GPU --variant-shard!)
+    partial_path = (
+        Path(f"{args.out_prefix}.partial_variants.json")
+        if args.out_prefix
+        else Path(args.output).with_suffix(".partial_variants.json")
+    )
+    eval_res: dict[str, dict[str, Any]] = {}
+    if partial_path.exists():
+        try:
+            eval_res = json.loads(partial_path.read_text(encoding="utf-8"))
+        except Exception:
+            eval_res = {}
+    if reused_base:
+        eval_res.setdefault("base", {}).update(reused_base)
+    for vk, sdict in reused_var_suites.items():
+        eval_res.setdefault(vk, {}).update(sdict)
+
+    all_variants: list[tuple[str, list[AdapterSpec], int]] = [("base", [], pending_seeds[0])]
     for s in pending_seeds:
         p = paths[s]
-        variants.extend([
+        all_variants.extend([
             (f"s{s}__fork_math", [AdapterSpec(path=str(p["fork_math"]), scale=1.0)], s),
             (f"s{s}__fork_code", [AdapterSpec(path=str(p["fork_code"]), scale=1.0)], s),
             (f"s{s}__fork_composed", [AdapterSpec(path=str(p["fork_math"]), scale=1.0), AdapterSpec(path=str(p["fork_code"]), scale=1.0)], s),
@@ -552,6 +632,15 @@ def main() -> None:
             (f"s{s}__alltok_code", [AdapterSpec(path=str(p["alltok_code"]), scale=1.0)], s),
             (f"s{s}__alltok_composed", [AdapterSpec(path=str(p["alltok_math"]), scale=1.0), AdapterSpec(path=str(p["alltok_code"]), scale=1.0)], s),
         ])
+
+    # Group pending variants by their exact missing suites (so reused math500 or partial resumes skip zero-work suites!)
+    pending_by_suites: dict[tuple[str, ...], list[tuple[str, list[AdapterSpec], int]]] = {}
+    for vn, ads, vs in all_variants:
+        done_s = eval_res.get(vn, {})
+        miss = tuple(b for b in args.suites if b not in done_s)
+        if miss:
+            pending_by_suites.setdefault(miss, []).append((vn, ads, vs))
+
     math_suite_names = {"math500", "math500_hard_p32", "gsm8k", "amc23", "aime_24_26", "olympiadbench"}
     eval_override: dict[str, int] | None = None
     eval_max_len: int | None = None
@@ -559,37 +648,51 @@ def main() -> None:
         eval_override = {s_nm: int(args.eval_math_max_new_tokens) for s_nm in args.suites if s_nm in math_suite_names}
         if eval_override:
             eval_max_len = int(args.eval_math_max_new_tokens) + 1536
-    eval_res = evaluate_variants_single_vllm_session(
-        base_model=args.m2_base,
-        revision=args.m2_revision,
-        variants=variants,
-        suites=args.suites,
-        prompt_mode="base",
-        seed=pending_seeds[0],
-        max_model_len=eval_max_len,
-        max_new_tokens_override=eval_override,
-        max_lora_rank=8,
-        max_loras=max(6, min(24, len(variants))),
-        release_gpu_when_generated=(not (reused_base and missing_base_suites)),
-    )
+
+    def _on_var_done(vn: str, vb: dict[str, Any]) -> None:
+        def _upd(cur: dict) -> dict:
+            cur.setdefault(vn, {}).update(vb)
+            return cur
+        merged = atomic_update_json(partial_path, _upd)
+        eval_res[vn] = merged[vn]
+
+    groups = list(pending_by_suites.items())
+    for gi, (suite_tuple, group_vars) in enumerate(groups):
+        sharded_vars = slice_variant_shard(group_vars, args.variant_shard)
+        if not sharded_vars:
+            continue
+        grp_max_len = eval_max_len if any(b in math_suite_names for b in suite_tuple) else None
+        grp_override = eval_override if any(b in math_suite_names for b in suite_tuple) else None
+        evaluate_variants_single_vllm_session(
+            base_model=args.m2_base,
+            revision=args.m2_revision,
+            variants=sharded_vars,
+            suites=list(suite_tuple),
+            prompt_mode="base",
+            seed=pending_seeds[0],
+            max_model_len=grp_max_len,
+            max_new_tokens_override=grp_override,
+            max_lora_rank=8,
+            max_loras=max(6, min(24, len(sharded_vars))),
+            on_variant_done=_on_var_done,
+            release_gpu_when_generated=(gi == len(groups) - 1),
+        )
+
+    # Reload full partial_variants under flock so multi-GPU shards assemble final JSONs ONLY when all variants are present!
+    if partial_path.exists():
+        eval_res = json.loads(partial_path.read_text(encoding="utf-8"))
     if reused_base:
-        base_res = dict(reused_base)
-        if missing_base_suites:
-            extra_base = evaluate_variants_single_vllm_session(
-                base_model=args.m2_base,
-                revision=args.m2_revision,
-                variants=[("base", [], pending_seeds[0])],
-                suites=missing_base_suites,
-                prompt_mode="base",
-                seed=pending_seeds[0],
-                max_model_len=eval_max_len,
-                max_new_tokens_override=eval_override,
-                release_gpu_when_generated=True,
-            )["base"]
-            base_res.update(extra_base)
-        eval_res["base"] = base_res
+        eval_res.setdefault("base", {}).update(reused_base)
+    for vk, sdict in reused_var_suites.items():
+        eval_res.setdefault(vk, {}).update(sdict)
 
     for s in pending_seeds:
+        req_vnames = [
+            "base", f"s{s}__fork_math", f"s{s}__fork_code", f"s{s}__fork_composed",
+            f"s{s}__alltok_math", f"s{s}__alltok_code", f"s{s}__alltok_composed",
+        ]
+        if not all(vn in eval_res and all(b in eval_res[vn] for b in args.suites) for vn in req_vnames):
+            continue
         out_p = _out_path_for(s)
         out_p.parent.mkdir(parents=True, exist_ok=True)
         payload = {

@@ -522,9 +522,9 @@ def _maybe_apply_liger_kernel(model_id: str) -> None:
     if not torch.cuda.is_available() or is_hybrid_or_vlm_model(model_id):
         return
     low = model_id.lower()
-    if "qwen3" in low:
+    if "qwen3" in low or "qwen-3" in low:
         fam = "qwen3"
-    elif "qwen2" in low:
+    elif "qwen2" in low or "qwen-2" in low:
         fam = "qwen2"
     elif "llama" in low:
         fam = "llama"
@@ -542,7 +542,7 @@ def _maybe_apply_liger_kernel(model_id: str) -> None:
         "qwen3": ("apply_liger_kernel_to_qwen3",),
         "qwen2": ("apply_liger_kernel_to_qwen2",),
         "llama": ("apply_liger_kernel_to_llama",),
-        "olmo": ("apply_liger_kernel_to_olmo2",),
+        "olmo": ("apply_liger_kernel_to_olmo3", "apply_liger_kernel_to_olmo2"),
     }[fam]
     for fn_name in fn_candidates:
         fn = getattr(lk, fn_name, None)
@@ -736,13 +736,15 @@ def _forward_selected_topk_logits(
     return lg_resp.gather(-1, flat_tidx)
 
 
+_LIGER_FLCE_OK: bool | None = None
+
+
 class _ChunkedChosenLogProbFn(torch.autograd.Function):
     """Exact chunked chosen-token log-prob backward on frozen lm_head (20-40x less VRAM!).
 
     Computes `log_softmax(F.linear(h_sel, weight, bias).float(), dim=-1)[row, target_ids[row]]`
     without ever materializing the full `(N_resp, vocab_size)` fp32 logit graph in autograd.
-    Requires `weight` (and optional `bias`) to be frozen (`requires_grad=False`), as in LoRA/Rank-k
-    adaptation where only the backbone adapters are trainable.
+    Caches `log_z` (4*N bytes) from forward so backward skips `F.softmax` max+logsumexp reductions (~30% faster).
     """
 
     @staticmethod
@@ -754,21 +756,25 @@ class _ChunkedChosenLogProbFn(torch.autograd.Function):
         bias: torch.Tensor | None,
         chunk_size: int = 256,
     ) -> torch.Tensor:
-        ctx.save_for_backward(h_sel, target_ids, weight, bias if bias is not None else torch.empty(0))
-        ctx.has_bias = bias is not None
-        ctx.chunk_size = int(chunk_size)
         n = int(h_sel.shape[0])
         out = torch.empty(n, dtype=torch.float32, device=h_sel.device)
+        log_z = torch.empty(n, dtype=torch.float32, device=h_sel.device)
+        cs_sz = int(chunk_size)
         with torch.no_grad():
-            for cs in range(0, n, ctx.chunk_size):
-                ce = min(cs + ctx.chunk_size, n)
+            for cs in range(0, n, cs_sz):
+                ce = min(cs + cs_sz, n)
                 lg = F.linear(h_sel[cs:ce], weight, bias).float()
-                out[cs:ce] = lg.gather(-1, target_ids[cs:ce].unsqueeze(-1)).squeeze(-1) - torch.logsumexp(lg, dim=-1)
+                lz = torch.logsumexp(lg, dim=-1)
+                log_z[cs:ce] = lz
+                out[cs:ce] = lg.gather(-1, target_ids[cs:ce].unsqueeze(-1)).squeeze(-1) - lz
+        ctx.save_for_backward(h_sel, target_ids, weight, bias if bias is not None else torch.empty(0), log_z)
+        ctx.has_bias = bias is not None
+        ctx.chunk_size = cs_sz
         return out
 
     @staticmethod
     def backward(ctx, grad_out: torch.Tensor):
-        h_sel, target_ids, weight, bias_saved = ctx.saved_tensors
+        h_sel, target_ids, weight, bias_saved, log_z = ctx.saved_tensors
         bias = bias_saved if ctx.has_bias else None
         n, cs_sz = int(h_sel.shape[0]), ctx.chunk_size
         grad_h = torch.empty_like(h_sel)
@@ -777,7 +783,7 @@ class _ChunkedChosenLogProbFn(torch.autograd.Function):
             for cs in range(0, n, cs_sz):
                 ce = min(cs + cs_sz, n)
                 lg = F.linear(h_sel[cs:ce], weight, bias).float()
-                probs = F.softmax(lg, dim=-1)
+                probs = torch.exp(lg - log_z[cs:ce].unsqueeze(-1))
                 rows = torch.arange(ce - cs, device=h_sel.device)
                 probs[rows, target_ids[cs:ce]] -= 1.0
                 # d(log p_t)/dz = one_hot(t) - probs = -probs
@@ -798,6 +804,7 @@ def forward_selected_chosen_logprobs(
     chunk_size: int = 256,
 ) -> torch.Tensor:
     """Exact chosen-token log-probs at selected positions with 20-40x lower autograd VRAM when lm_head is frozen."""
+    global _LIGER_FLCE_OK
     backbone, lm_head = resolve_text_backbone_and_lm_head(model)
     if (
         backbone is not None
@@ -816,6 +823,25 @@ def forward_selected_chosen_logprobs(
         )
         t_safe = target_ids.long().clamp(0, int(w.shape[0]) - 1)
         if torch.is_grad_enabled() and h_sel.requires_grad:
+            # Prefer single-pass Triton LigerFusedLinearCrossEntropyFunction on CUDA (eliminates double 152k GEMM!)
+            if (
+                h_sel.is_cuda
+                and _LIGER_FLCE_OK is not False
+                and os.environ.get("RLVR_DISABLE_LIGER", "").strip().lower() not in ("1", "true", "yes")
+            ):
+                try:
+                    from liger_kernel.ops.fused_linear_cross_entropy import LigerFusedLinearCrossEntropyFunction
+
+                    res = LigerFusedLinearCrossEntropyFunction.apply(
+                        h_sel.contiguous(), w, t_safe.contiguous(), b, None, -100, 0.0, 0.0, "none"
+                    )
+                    loss_vec = res[0] if isinstance(res, tuple) else res
+                    if loss_vec.shape == t_safe.shape:
+                        _LIGER_FLCE_OK = True
+                        return -loss_vec.float()
+                    _LIGER_FLCE_OK = False
+                except Exception:
+                    _LIGER_FLCE_OK = False
             return _ChunkedChosenLogProbFn.apply(h_sel, t_safe, w, b, chunk_size)
         n = int(h_sel.shape[0])
         out = torch.empty(n, dtype=torch.float32, device=h_sel.device)

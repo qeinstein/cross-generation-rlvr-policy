@@ -13,9 +13,16 @@ import numpy as np
 
 from .accounting import ComputeTracker
 from .benchmarks import BenchmarkSpec, load_benchmark
-from .gpu_profile import best_kv_cache_dtype, best_vllm_quantization, get_gpu_profile, is_14b_plus_model, recommend_vllm_limits
+from .gpu_profile import (
+    best_kv_cache_dtype,
+    best_vllm_quantization,
+    get_gpu_profile,
+    is_14b_plus_model,
+    is_mha_high_kv_model,
+    recommend_vllm_limits,
+)
 from .metrics import aggregate_problem_outcomes
-from .model_loader import AdapterSpec, MergedModelContext, export_adapters_as_peft_dir
+from .model_loader import AdapterSpec, MergedModelContext, PreMergedDir, export_adapters_as_peft_dir
 from .verifiers import (
     effective_cpu_count,
     extract_boxed,
@@ -35,6 +42,24 @@ def atomic_write_json(path: str | Path, payload: dict[str, Any]) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     os.replace(tmp, target)
+
+
+def atomic_update_json(path: str | Path, update_fn) -> dict[str, Any]:
+    """Process-safe read-modify-write under flock (safe for 2-GPU data-parallel variant shards)."""
+    import fcntl
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = target.with_name(f".{target.name}.lock")
+    with open(lock_path, "a+", encoding="utf-8") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            cur = json.loads(target.read_text(encoding="utf-8")) if target.exists() else {}
+            updated = update_fn(cur)
+            atomic_write_json(target, updated)
+            return updated
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
 
 def score_math_generations(
@@ -193,7 +218,7 @@ def score_code_stdio_generations(
             f"enable_thinking=False violated: detected {think_violations} '<think>' emissions on {spec.name}"
         )
 
-    workers = max_workers or min(32, max(4, effective_cpu_count()))
+    workers = max_workers or min(64, max(4, effective_cpu_count() // 2))
 
     # Identical code for the same problem (same test cases) is verified once; verdict is shared.
     n_per = spec.n_samples
@@ -245,6 +270,7 @@ class VLLMEvaluator:
     ):
         from vllm import LLM
 
+        os.environ.setdefault("VLLM_RELOAD_MODE", "direct")
         eff_kv = best_kv_cache_dtype(model_path, kv_cache_dtype)
         eff_quant = best_vllm_quantization(model_path)
         kwargs: dict[str, Any] = {
@@ -257,10 +283,23 @@ class VLLMEvaluator:
             "max_num_batched_tokens": max_num_batched_tokens,
             "enable_prefix_caching": enable_prefix_caching,
             "enable_chunked_prefill": True,
+            "performance_mode": "throughput",
             "disable_log_stats": True,
             "trust_remote_code": True,
             "seed": seed,
         }
+        # Optional lossless parameter-free GPU suffix speculative decoding on long-CoT MHA OLMo (exact BF16 rejection sampling)
+        if (
+            os.environ.get("RLVR_VLLM_OLMO_SUFFIX_SPEC", "").strip().lower() in ("1", "true", "yes")
+            and not enable_lora
+            and is_mha_high_kv_model(model_path)
+            and (max_model_len or 0) >= 4096
+        ):
+            kwargs["speculative_config"] = {
+                "method": "suffix",
+                "num_speculative_tokens": int(os.environ.get("RLVR_VLLM_SUFFIX_SPEC_K", "6")),
+                "suffix_decoding_max_tree_depth": 24,
+            }
         if eff_quant is not None and not enable_lora:
             kwargs["quantization"] = eff_quant
         if revision is not None:
@@ -286,30 +325,42 @@ class VLLMEvaluator:
         except Exception:
             pass
         def _init_llm(kw: dict[str, Any]):
-            try:
-                return LLM(**kw)
-            except TypeError:
-                kw2 = dict(kw)
-                if "disable_log_stats" in kw2:
-                    kw2.pop("disable_log_stats")
-                    try:
-                        return LLM(**kw2)
-                    except TypeError:
-                        pass
-                if "language_model_only" in kw2:
-                    kw2.pop("language_model_only")
-                    kw2["limit_mm_per_prompt"] = {"image": 0, "video": 0}
-                    try:
-                        return LLM(**kw2)
-                    except TypeError:
-                        kw2.pop("limit_mm_per_prompt", None)
-                        return LLM(**kw2)
-                raise
+            cur_kw = dict(kw)
+            for _ in range(5):
+                try:
+                    return LLM(**cur_kw)
+                except TypeError as te:
+                    msg = str(te)
+                    dropped = False
+                    for opt_k in ("performance_mode", "disable_log_stats", "speculative_config"):
+                        if opt_k in cur_kw and (opt_k in msg or "unexpected keyword" in msg):
+                            cur_kw.pop(opt_k, None)
+                            dropped = True
+                            break
+                    if dropped:
+                        continue
+                    if "language_model_only" in cur_kw:
+                        cur_kw.pop("language_model_only")
+                        cur_kw["limit_mm_per_prompt"] = {"image": 0, "video": 0}
+                        continue
+                    if "limit_mm_per_prompt" in cur_kw:
+                        cur_kw.pop("limit_mm_per_prompt", None)
+                        continue
+                    raise
+            return LLM(**cur_kw)
 
         try:
             self.llm = _init_llm(kwargs)
         except Exception as e:
-            if "quantization" in kwargs:
+            if "speculative_config" in kwargs:
+                print(f"[vLLM] speculative_config unsupported ({e}); falling back to standard decode", flush=True)
+                kwargs.pop("speculative_config", None)
+                self.llm = _init_llm(kwargs)
+            elif "performance_mode" in kwargs:
+                print(f"[vLLM] performance_mode unsupported ({e}); retrying without it", flush=True)
+                kwargs.pop("performance_mode", None)
+                self.llm = _init_llm(kwargs)
+            elif "quantization" in kwargs:
                 print(f"[vLLM] quantization={kwargs['quantization']} unsupported ({e}); falling back to BF16", flush=True)
                 kwargs.pop("quantization", None)
                 self.llm = _init_llm(kwargs)
@@ -365,7 +416,13 @@ class VLLMEvaluator:
             return False
         try:
             t0 = time.perf_counter()
-            self.llm.collective_rpc("reload_weights", kwargs={"weights_path": str(weights_path)})
+            try:
+                self.llm.collective_rpc(
+                    "reload_weights",
+                    kwargs={"weights_path": str(weights_path), "is_checkpoint_format": True},
+                )
+            except TypeError:
+                self.llm.collective_rpc("reload_weights", kwargs={"weights_path": str(weights_path)})
             self.llm.reset_prefix_cache()
             print(f"[vLLM] In-place reload_weights succeeded in {time.perf_counter() - t0:.2f}s", flush=True)
             return True
@@ -654,11 +711,13 @@ def _score_raw_suites_cpu(
     later scoring change can be re-applied without regenerating on the GPU.
     """
     out: dict[str, Any] = dict(mc_results)
+    save_math = os.environ.get("RLVR_SAVE_MATH_GENERATIONS", "").strip().lower() in ("1", "true", "yes")
     for spec in specs:
         if spec.kind == "mc":
             continue
         gens, tok_lens = raw_by_suite[spec.name]
-        save_generations(spec, gens, tag)
+        if spec.kind != "math" or save_math:
+            save_generations(spec, gens, tag)
         label = f"{tag}|{spec.name}" if tag else spec.name
         t_ver = time.perf_counter()
         if spec.kind == "math":
@@ -803,6 +862,66 @@ def _cap_vllm_gpu_util_to_free_vram(requested: float) -> float:
     return round(eff, 3)
 
 
+def parse_variant_shard(shard_spec: str | None) -> tuple[int, int] | None:
+    """Parse 'K/N' (1-indexed) into (k, n) for data-parallel 2-GPU variant sharding."""
+    if not shard_spec:
+        return None
+    parts = str(shard_spec).strip().split("/")
+    if len(parts) != 2:
+        raise ValueError(f"Invalid --variant-shard {shard_spec!r}; expected 'K/N' (1-indexed)")
+    k, n = int(parts[0]), int(parts[1])
+    if n < 1 or k < 1 or k > n:
+        raise ValueError(f"Invalid --variant-shard {shard_spec!r}; expected 1 <= K <= N")
+    return k, n
+
+
+def slice_variant_shard(items: Sequence[Any], shard_spec: str | None) -> list[Any]:
+    """Deterministic contiguous shard split of variants across N GPUs."""
+    parsed = parse_variant_shard(shard_spec)
+    if parsed is None or parsed[1] <= 1:
+        return list(items)
+    k, n = parsed
+    seq = list(items)
+    # Strided split balances heavy base/default/alltok variants evenly across shards!
+    return [item for i, item in enumerate(seq) if (i % n) == (k - 1)]
+
+
+def _spawned_verify_worker_main(req_q, res_q) -> None:
+    """Dedicated 40 MB CUDA-free verifier process (zero GIL contention with vLLM, pre-imported numpy + os.fork)."""
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    os.environ["RLVR_FAST_FORK_SANDBOX"] = "1"
+    from .verifiers import _ensure_fork_sandbox_preimports
+
+    _ensure_fork_sandbox_preimports()
+    while True:
+        msg = req_q.get()
+        if msg is None:
+            break
+        vname, specs, raw, mcr, gs, assert_no_think, tag = msg
+        try:
+            vb = _score_raw_suites_cpu(
+                specs, raw, mcr, gs, assert_no_think=assert_no_think, tag=tag
+            )
+            res_q.put((vname, gs, vb, None))
+        except BaseException as exc:
+            import traceback
+
+            res_q.put((vname, gs, None, traceback.format_exc()))
+
+
+class _NullMergedCtx:
+    """No-op context manager for PreMergedDir variants that are already materialized on disk/tmpfs."""
+
+    def __init__(self, path: str):
+        self.path = path
+
+    def __enter__(self) -> str:
+        return self.path
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+        return False
+
+
 def evaluate_variants_single_vllm_session(
     *,
     base_model: str,
@@ -846,11 +965,12 @@ def evaluate_variants_single_vllm_session(
     import tempfile
 
     eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override, model_id=base_model)
-    has_adapters = any(len(v[1]) > 0 for v in variants)
+    has_premerged = any(isinstance(v[1], PreMergedDir) for v in variants)
+    has_adapters = any((not isinstance(v[1], PreMergedDir)) and len(v[1]) > 0 for v in variants)
     est_gen_seqs_per_var = sum(_SUITE_EST_GEN_SEQS.get(s.lower().strip(), 1000) for s in suites)
 
-    use_merged = bool(prefer_merged)
-    if prefer_merged is None and has_adapters:
+    use_merged = bool(prefer_merged) or has_premerged
+    if prefer_merged is None and not use_merged and has_adapters:
         from .model_loader import should_prefer_merged_vllm
 
         # Empirical runs (results/evals/step5_default_*) showed Punica LoRA decode adds +26% to +52%
@@ -1049,13 +1169,19 @@ def evaluate_variants_single_vllm_session(
     pending_verify: list[Any] = []
     next_merge_fut: Any = None
 
-    def _enter_merged(ad_specs_arg: Sequence[AdapterSpec]) -> tuple[MergedModelContext, str]:
+    def _enter_merged(ad_specs_arg: Sequence[AdapterSpec] | PreMergedDir) -> tuple[Any, str]:
+        if isinstance(ad_specs_arg, PreMergedDir):
+            c = _NullMergedCtx(ad_specs_arg.path)
+            return c, c.__enter__()
         c = MergedModelContext(base_model, ad_specs_arg, revision=revision)
         rp = c.__enter__()
         return c, rp
 
     def _can_prefetch_next(next_idx: int) -> bool:
-        if next_idx >= len(variants) or not variants[next_idx][1]:
+        if next_idx >= len(variants):
+            return False
+        nxt = variants[next_idx][1]
+        if isinstance(nxt, PreMergedDir) or not nxt:
             return False
         shm = Path("/dev/shm")
         if not (shm.exists() and os.access(shm, os.W_OK)):
@@ -1064,6 +1190,49 @@ def evaluate_variants_single_vllm_session(
             return shutil.disk_usage(shm).free > int(2.3 * est_merge_b)
         except OSError:
             return False
+
+    # Use a dedicated spawned CUDA-free verifier process for code suites (zero GIL contention with vLLM
+    # prompt rendering + 10-15x faster os.fork() sandbox with pre-imported numpy + persistent verdict cache!).
+    code_suite_names = {"humaneval_plus", "mbpp_plus", "livecodebench"}
+    has_code_suites = any(s.lower().strip() in code_suite_names for s in suites)
+    use_spawn_verifier = has_code_suites and os.environ.get("RLVR_DISABLE_SPAWN_VERIFIER", "") != "1"
+    spawn_proc = None
+    spawn_req_q = None
+    spawn_res_q = None
+    spawn_submitted = 0
+    if use_spawn_verifier:
+        import multiprocessing as _mp
+
+        _sctx = _mp.get_context("spawn")
+        spawn_req_q = _sctx.Queue()
+        spawn_res_q = _sctx.Queue()
+        spawn_proc = _sctx.Process(target=_spawned_verify_worker_main, args=(spawn_req_q, spawn_res_q), daemon=True)
+        spawn_proc.start()
+
+    def _drain_spawn_results(block: bool = False) -> None:
+        nonlocal spawn_submitted
+        if spawn_res_q is None:
+            return
+        while spawn_submitted > 0:
+            try:
+                vn, gs, vb, err = spawn_res_q.get(block=block, timeout=None if block else 0.0)
+            except Exception:
+                break
+            spawn_submitted -= 1
+            if err is not None:
+                raise RuntimeError(f"Spawned code verifier failed on {vn}:\n{err}")
+            for sname, sres in vb.items():
+                print(
+                    f"[{vn} | {sname}] avg@k={sres['avg_at_k']:.4f} "
+                    f"Pass@k={sres['pass_at_k']:.4f} (gen={gs}s, ver={sres.get('verify_sec', 0)}s)",
+                    flush=True,
+                )
+            with cb_lock:
+                results[vn] = vb
+                if on_variant_done is not None:
+                    on_variant_done(vn, vb)
+            if not block:
+                continue
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as merge_pool, \
          concurrent.futures.ThreadPoolExecutor(max_workers=2) as verify_pool:
@@ -1102,7 +1271,7 @@ def evaluate_variants_single_vllm_session(
                     if ev is None:
                         ev = VLLMEvaluator(
                             resolved_path,
-                            revision=None if ad_specs else revision,
+                            revision=None if (isinstance(ad_specs, PreMergedDir) or ad_specs) else revision,
                             seed=v_seed,
                             tensor_parallel_size=tensor_parallel_size,
                             gpu_memory_utilization=eff_gpu_util,
@@ -1139,28 +1308,44 @@ def evaluate_variants_single_vllm_session(
                     if release_gpu_when_generated:
                         signal_gpu_released()
 
-                def _score_one(vn=vname, sp_list=specs, raw=raw_by_suite, mcr=mc_res, gs=gen_sec):
-                    vb = _score_raw_suites_cpu(
-                        sp_list, raw, mcr, gs, assert_no_think=assert_no_think,
-                        tag=f"{Path(str(base_model)).name}__{prompt_mode}__{vn}",
-                    )
-                    for sname, sres in vb.items():
-                        print(
-                            f"[{vn} | {sname}] avg@k={sres['avg_at_k']:.4f} "
-                            f"Pass@k={sres['pass_at_k']:.4f} (gen={gs}s, ver={sres.get('verify_sec', 0)}s)",
-                            flush=True,
+                tag_v = f"{Path(str(base_model)).name}__{prompt_mode}__{vname}"
+                if use_spawn_verifier and spawn_req_q is not None:
+                    spawn_req_q.put((vname, specs, raw_by_suite, mc_res, gen_sec, assert_no_think, tag_v))
+                    spawn_submitted += 1
+                    _drain_spawn_results(block=False)
+                else:
+                    def _score_one(vn=vname, sp_list=specs, raw=raw_by_suite, mcr=mc_res, gs=gen_sec, tg=tag_v):
+                        vb = _score_raw_suites_cpu(
+                            sp_list, raw, mcr, gs, assert_no_think=assert_no_think, tag=tg,
                         )
-                    with cb_lock:
-                        results[vn] = vb
-                        if on_variant_done is not None:
-                            on_variant_done(vn, vb)
-                    return vb
+                        for sname, sres in vb.items():
+                            print(
+                                f"[{vn} | {sname}] avg@k={sres['avg_at_k']:.4f} "
+                                f"Pass@k={sres['pass_at_k']:.4f} (gen={gs}s, ver={sres.get('verify_sec', 0)}s)",
+                                flush=True,
+                            )
+                        with cb_lock:
+                            results[vn] = vb
+                            if on_variant_done is not None:
+                                on_variant_done(vn, vb)
+                        return vb
 
-                pending_verify.append(verify_pool.submit(_score_one))
+                    pending_verify.append(verify_pool.submit(_score_one))
 
             for fut in pending_verify:
                 fut.result()
+            if use_spawn_verifier:
+                _drain_spawn_results(block=True)
         finally:
+            if spawn_req_q is not None:
+                try:
+                    spawn_req_q.put(None)
+                except Exception:
+                    pass
+            if spawn_proc is not None:
+                spawn_proc.join(timeout=10.0)
+                if spawn_proc.is_alive():
+                    spawn_proc.terminate()
             if ev is not None:
                 ev.close()
                 ev = None

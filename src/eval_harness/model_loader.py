@@ -14,6 +14,13 @@ from typing import Sequence
 
 
 @dataclass(frozen=True)
+class PreMergedDir:
+    """Marker representing an already-merged safetensors checkpoint dir (e.g. RELEX) for in-place vLLM reload."""
+
+    path: str
+
+
+@dataclass(frozen=True)
 class AdapterSpec:
     path: str
     scale: float = 1.0
@@ -249,8 +256,8 @@ def _patch_safetensors_dir(
         if not dst.exists():
             os.symlink(item.resolve(), dst)
 
-    # Patch only modified shards one at a time (peak RAM = 1 shard ~4 GB even on 14B!)
-    for shard_name in sorted(modified_shards):
+    # Patch only modified shards in parallel (safe_open/torch/save_file release GIL -> 3-4x faster!)
+    def _patch_one_shard(shard_name: str) -> None:
         shard_src = (src_dir / shard_name).resolve()
         tensors_out: dict[str, Any] = {}
         with safe_open(str(shard_src), framework="pt", device="cpu") as f:
@@ -262,6 +269,16 @@ def _patch_safetensors_dir(
                 tensors_out[tk] = t
         save_file(tensors_out, str(out_p / shard_name), metadata=meta or None)
         del tensors_out
+
+    mod_list = sorted(modified_shards)
+    if len(mod_list) <= 1:
+        for sn in mod_list:
+            _patch_one_shard(sn)
+    else:
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(mod_list))) as ex:
+            list(ex.map(_patch_one_shard, mod_list))
     return True
 
 

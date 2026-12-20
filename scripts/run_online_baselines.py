@@ -63,15 +63,19 @@ from src.eval_harness.gpu_profile import (
 )
 from src.eval_harness.model_loader import (
     AdapterSpec,
+    PreMergedDir,
     _choose_fast_merge_dir,
+    _estimate_model_merge_bytes,
     _try_fast_safetensors_merge,
     merge_rank_adapters_into_model,
 )
 from src.eval_harness.runner import (
+    atomic_update_json,
     atomic_write_json,
     evaluate_variants_single_vllm_session,
     recommend_max_model_len,
     run_evaluation_job,
+    slice_variant_shard,
 )
 from src.eval_harness.verifiers import (
     extract_boxed,
@@ -396,7 +400,8 @@ def score_chosen_logprobs_batched(
             dim=0,
         ).to(device, non_blocking=True)
         lp_flat = forward_selected_chosen_logprobs(
-            model, inp, msk, b_idx, p_idx, flat_tgt, shared_vocab=shared_vocab, chunk_size=512
+            model, inp, msk, b_idx, p_idx, flat_tgt, shared_vocab=shared_vocab,
+            chunk_size=2048 if get_gpu_profile().is_80gb_class else 512,
         ).cpu()
         off = 0
         for i, gl in zip(idxs, g_lens):
@@ -438,7 +443,7 @@ def score_topk_logprobs_batched(
     )
 
     safe_oov_id = pad_token_id if 0 <= pad_token_id < shared_vocab else 0
-    chunk_sz = 1024 if (get_gpu_profile().is_80gb_class and shared_vocab <= 160000) else 512
+    chunk_sz = 2048 if (get_gpu_profile().is_80gb_class and shared_vocab <= 160000) else 512
 
     for st in range(0, len(order), batch_size):
         idxs = order[st : st + batch_size]
@@ -1492,88 +1497,140 @@ def _run_fused_grpo_multirun(args) -> None:
             )
             rec_seqs, rec_batched = recommend_vllm_limits(args.m2_base, eval_max_len, enable_lora=False)
 
-            if eval_variants:
-                def _on_lora_done(vname: str, v_bench: dict) -> None:
-                    s_id, kind = variant_meta[vname]
-                    op, rep = reports_by_seed[s_id]
-                    if kind == "final":
-                        rep["final_eval"] = v_bench
-                    else:
-                        rep["curve_evals"][kind] = v_bench
-                    atomic_write_json(op, rep)
-
-                evaluate_variants_single_vllm_session(
-                    base_model=args.m2_base,
-                    revision=args.m2_revision,
-                    variants=eval_variants,
-                    suites=args.suites,
-                    prompt_mode=args.prompt_mode,
-                    seed=pending_seeds[0],
-                    max_model_len=eval_max_len,
-                    max_num_seqs=rec_seqs,
-                    max_num_batched_tokens=rec_batched,
-                    max_new_tokens_override=args.eval_max_new_tokens,
-                    max_lora_rank=max(32, args.lora_rank),
-                    max_loras=max(1, min(8, len(eval_variants))),
-                    gpu_memory_utilization=args.gpu_mem_util,
-                    on_variant_done=_on_lora_done,
-                    release_gpu_when_generated=(not relex_snap_paths),
-                )
-
             relex_seeds = [s for s in pending_seeds if s in relex_snap_paths]
-            for r_idx, s_id in enumerate(relex_seeds):
+            # Build unified candidate list (curve + final + relex) so --variant-shard splits evenly across GPUs
+            # and ALL variants share ONE single vLLM engine via in-place reload_weights whenever /dev/shm fits!
+            combined_entries: list[tuple[str, Any, int]] = list(eval_variants)
+            for s_id in relex_seeds:
+                vk_r = f"s{s_id}__relex"
+                combined_entries.append((vk_r, ("__relex_pending__", s_id), s_id))
+                variant_meta[vk_r] = (s_id, "relex")
+
+            sharded_entries = slice_variant_shard(combined_entries, args.variant_shard)
+            shard_lora_vars = [e for e in sharded_entries if not (isinstance(e[1], tuple) and e[1][0] == "__relex_pending__")]
+            shard_relex_seeds = [e[1][1] for e in sharded_entries if isinstance(e[1], tuple) and e[1][0] == "__relex_pending__"]
+
+            est_m_bytes = _estimate_model_merge_bytes(args.m2_base)
+            shm_p = Path("/dev/shm")
+            shm_free = shutil.disk_usage(shm_p).free if shm_p.exists() else 0
+            can_unify_relex = bool(shard_relex_seeds) and (shm_free > int((len(shard_relex_seeds) + 1.5) * est_m_bytes))
+
+            built_relex_dirs: dict[int, Path] = {}
+
+            def _build_relex_dir(s_id: int) -> Path:
                 snap_file = relex_snap_paths[s_id]
-                relex_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
-                try:
-                    snaps = torch.load(snap_file, map_location="cpu", weights_only=True)
-                    ok_fast, r_stats = extrapolate_relex_lora_to_safetensors_dir(
-                        args.m2_base,
-                        snaps,
-                        target_step=args.relex_target_step,
-                        out_dir=str(relex_dir),
-                        revision=args.m2_revision,
+                rdir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
+                snaps = torch.load(snap_file, map_location="cpu", weights_only=True)
+                ok_fast, r_stats = extrapolate_relex_lora_to_safetensors_dir(
+                    args.m2_base,
+                    snaps,
+                    target_step=args.relex_target_step,
+                    out_dir=str(rdir),
+                    revision=args.m2_revision,
+                )
+                if not ok_fast:
+                    base_m = load_text_causal_lm(
+                        args.m2_base, revision=args.m2_revision, device="cuda", dtype=torch.bfloat16,
+                        attn_implementation="auto", drop_vision_tower=False,
                     )
-                    if not ok_fast:
-                        base_m = load_text_causal_lm(
-                            args.m2_base, revision=args.m2_revision, device="cuda", dtype=torch.bfloat16,
-                            attn_implementation="auto", drop_vision_tower=False,
+                    r_stats = extrapolate_relex_lora_inplace(base_m, snaps, target_step=args.relex_target_step)
+                    _set_use_cache(base_m, True)
+                    base_m.save_pretrained(rdir, safe_serialization=True, max_shard_size="8GB")
+                    tok.save_pretrained(rdir)
+                    del base_m
+                del snaps
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                op, rep = reports_by_seed[s_id]
+                rep["relex_stats"] = r_stats
+                atomic_update_json(op, lambda cur, _rs=r_stats, _r=rep: {**_r, **cur, "relex_stats": _rs})
+                return rdir
+
+            def _on_any_done(vname: str, v_bench: dict) -> None:
+                s_id, kind = variant_meta[vname]
+                op, rep = reports_by_seed[s_id]
+
+                def _upd(cur: dict, _r=rep, _k=kind, _vb=v_bench) -> dict:
+                    base_rep = cur if cur else dict(_r)
+                    if _k == "final":
+                        base_rep["final_eval"] = _vb
+                    elif _k == "relex":
+                        base_rep["relex_eval"] = _vb
+                    else:
+                        base_rep.setdefault("curve_evals", {})[_k] = _vb
+                    return base_rep
+
+                reports_by_seed[s_id] = (op, atomic_update_json(op, _upd))
+                if kind == "relex":
+                    relex_snap_paths[s_id].unlink(missing_ok=True)
+
+            try:
+                if can_unify_relex:
+                    unified_vars: list[tuple[str, Any, int]] = list(shard_lora_vars)
+                    for s_id in shard_relex_seeds:
+                        rdir = _build_relex_dir(s_id)
+                        built_relex_dirs[s_id] = rdir
+                        unified_vars.append((f"s{s_id}__relex", PreMergedDir(str(rdir)), s_id))
+                    if unified_vars:
+                        evaluate_variants_single_vllm_session(
+                            base_model=args.m2_base,
+                            revision=args.m2_revision,
+                            variants=unified_vars,
+                            suites=args.suites,
+                            prompt_mode=args.prompt_mode,
+                            seed=pending_seeds[0],
+                            max_model_len=eval_max_len,
+                            max_num_seqs=rec_seqs,
+                            max_num_batched_tokens=rec_batched,
+                            max_new_tokens_override=args.eval_max_new_tokens,
+                            max_lora_rank=max(32, args.lora_rank),
+                            max_loras=max(1, min(8, len(unified_vars))),
+                            gpu_memory_utilization=args.gpu_mem_util,
+                            on_variant_done=_on_any_done,
+                            release_gpu_when_generated=True,
                         )
-                        r_stats = extrapolate_relex_lora_inplace(base_m, snaps, target_step=args.relex_target_step)
-                        _set_use_cache(base_m, True)
-                        base_m.save_pretrained(relex_dir, safe_serialization=True, max_shard_size="8GB")
-                        tok.save_pretrained(relex_dir)
-                        del base_m
-                    del snaps
-                    gc.collect()
-                    if torch.cuda.is_available():
-                        torch.cuda.empty_cache()
-
-                    op, rep = reports_by_seed[s_id]
-                    rep["relex_stats"] = r_stats
-                    atomic_write_json(op, rep)
-
-                    def _on_relex_done(_vn: str, v_bench: dict, _op=op, _rep=rep) -> None:
-                        _rep["relex_eval"] = v_bench
-                        atomic_write_json(_op, _rep)
-
-                    evaluate_variants_single_vllm_session(
-                        base_model=str(relex_dir),
-                        variants=[("relex", [])],
-                        suites=args.suites,
-                        prompt_mode=args.prompt_mode,
-                        seed=s_id,
-                        max_model_len=eval_max_len,
-                        max_num_seqs=rec_seqs,
-                        max_num_batched_tokens=rec_batched,
-                        max_new_tokens_override=args.eval_max_new_tokens,
-                        gpu_memory_utilization=args.gpu_mem_util,
-                        on_variant_done=_on_relex_done,
-                        release_gpu_when_generated=(r_idx == len(relex_seeds) - 1),
-                    )
-                    # Only remove temp RELEX snapshots AFTER relex_eval succeeded (preserve on crash for resume!)
-                    snap_file.unlink(missing_ok=True)
-                finally:
-                    shutil.rmtree(relex_dir, ignore_errors=True)
+                else:
+                    if shard_lora_vars:
+                        evaluate_variants_single_vllm_session(
+                            base_model=args.m2_base,
+                            revision=args.m2_revision,
+                            variants=shard_lora_vars,
+                            suites=args.suites,
+                            prompt_mode=args.prompt_mode,
+                            seed=pending_seeds[0],
+                            max_model_len=eval_max_len,
+                            max_num_seqs=rec_seqs,
+                            max_num_batched_tokens=rec_batched,
+                            max_new_tokens_override=args.eval_max_new_tokens,
+                            max_lora_rank=max(32, args.lora_rank),
+                            max_loras=max(1, min(8, len(shard_lora_vars))),
+                            gpu_memory_utilization=args.gpu_mem_util,
+                            on_variant_done=_on_any_done,
+                            release_gpu_when_generated=(not shard_relex_seeds),
+                        )
+                    for r_idx, s_id in enumerate(shard_relex_seeds):
+                        rdir = _build_relex_dir(s_id)
+                        try:
+                            evaluate_variants_single_vllm_session(
+                                base_model=str(rdir),
+                                variants=[(f"s{s_id}__relex", [])],
+                                suites=args.suites,
+                                prompt_mode=args.prompt_mode,
+                                seed=s_id,
+                                max_model_len=eval_max_len,
+                                max_num_seqs=rec_seqs,
+                                max_num_batched_tokens=rec_batched,
+                                max_new_tokens_override=args.eval_max_new_tokens,
+                                gpu_memory_utilization=args.gpu_mem_util,
+                                on_variant_done=_on_any_done,
+                                release_gpu_when_generated=(r_idx == len(shard_relex_seeds) - 1),
+                            )
+                        finally:
+                            shutil.rmtree(rdir, ignore_errors=True)
+            finally:
+                for rdir in built_relex_dirs.values():
+                    shutil.rmtree(rdir, ignore_errors=True)
     finally:
         pass
 
@@ -1629,6 +1686,7 @@ def main() -> None:
     parser.add_argument("--ckpt-dir", default="artifacts/checkpoints/online")
     parser.add_argument("--output", default=None)
     parser.add_argument("--out-dir", default=None, help="Output directory for fused --methods/--seeds mode")
+    parser.add_argument("--variant-shard", default=None, help="Optional 'K/N' (1-indexed) shard for 2-GPU pure-eval resume")
     parser.add_argument("--skip-eval", action="store_true")
     args = parser.parse_args()
 
@@ -2306,22 +2364,32 @@ def main() -> None:
         final_lora_pt = ckpt_root / "final_lora.pt"
         save_rank_adapters(lora_ads, final_lora_pt, dtype=torch.bfloat16)
         if len(relex_snaps) >= 2 and args.method in ("grpo", "compile_relex"):
-            # Recover exact untouched W_0 on GPU without merging, apply exact RELEX in-place (0 GB extra RAM!)
-            unwrap_rank_adapters_no_merge(student)
-            with tracker.stage("relex_cpu"):
-                relex_stats = extrapolate_relex_lora_inplace(
-                    student, relex_snaps, target_step=args.relex_target_step
-                )
-            relex_snaps.clear()
-            _set_use_cache(student, True)
             if args.skip_eval:
                 relex_dir = ckpt_root / f"relex_t{args.relex_target_step}"
                 relex_is_tmp = False
             else:
                 relex_dir = Path(_choose_fast_merge_dir(model_path=args.m2_base))
                 relex_is_tmp = True
-            student.save_pretrained(relex_dir, safe_serialization=True, max_shard_size="8GB")
-            tok.save_pretrained(relex_dir)
+            relex_src = str(lora_eval_base_dir) if lora_eval_base_dir is not None else args.m2_base
+            relex_rev = None if lora_eval_base_dir is not None else args.m2_revision
+            with tracker.stage("relex_cpu"):
+                ok_fast_r, relex_stats = extrapolate_relex_lora_to_safetensors_dir(
+                    relex_src,
+                    relex_snaps,
+                    target_step=args.relex_target_step,
+                    out_dir=str(relex_dir),
+                    revision=relex_rev,
+                )
+                if not ok_fast_r:
+                    # Fallback: recover exact untouched W_0 on GPU without merging, apply exact RELEX in-place
+                    unwrap_rank_adapters_no_merge(student)
+                    relex_stats = extrapolate_relex_lora_inplace(
+                        student, relex_snaps, target_step=args.relex_target_step
+                    )
+                    _set_use_cache(student, True)
+                    student.save_pretrained(relex_dir, safe_serialization=True, max_shard_size="8GB")
+                    tok.save_pretrained(relex_dir)
+            relex_snaps.clear()
     else:
         _set_use_cache(student, True)
         final_dir = ckpt_root / "final"
@@ -2377,8 +2445,9 @@ def main() -> None:
                 max(3072, base_rec_len) if args.prompt_mode == "math_4shot" else base_rec_len
             )
             rec_seqs, rec_batched = recommend_vllm_limits(args.m2_base, eval_max_len)
+            relex_handled_in_unified = False
             if args.lora_rank > 0 and final_lora_pt is not None:
-                # Unified megabatched single-session vLLM eval for ALL LoRA runs (curve + final) — 1.5x-2.5x faster!
+                # Unified megabatched single-session vLLM eval for curve + final + RELEX (1 engine, ~0.7s reload!)
                 eval_base = str(lora_eval_base_dir) if lora_eval_base_dir is not None else args.m2_base
                 eval_rev = None if lora_eval_base_dir is not None else args.m2_revision
                 init_specs = (
@@ -2386,15 +2455,20 @@ def main() -> None:
                     if (args.init_adapter and lora_eval_base_dir is None)
                     else []
                 )
-                variants: list[tuple[str, list[AdapterSpec]]] = []
+                variants: list[tuple[str, Any]] = []
                 if args.eval_curve and curve_ckpts:
                     for st_num in sorted(curve_ckpts.keys()):
                         variants.append((f"step_{st_num}", init_specs + [AdapterSpec(path=curve_ckpts[st_num]["path"], scale=1.0)]))
                 variants.append(("final", init_specs + [AdapterSpec(path=str(final_lora_pt), scale=1.0)]))
+                if relex_dir is not None:
+                    variants.append(("relex", PreMergedDir(str(relex_dir))))
+                    relex_handled_in_unified = True
 
                 def _on_done(vname: str, v_bench: dict) -> None:
                     if vname == "final":
                         report["final_eval"] = v_bench
+                    elif vname == "relex":
+                        report["relex_eval"] = v_bench
                     else:
                         report["curve_evals"][vname] = v_bench
                     atomic_write_json(out_file, report)
@@ -2414,9 +2488,9 @@ def main() -> None:
                     max_loras=max(1, min(8, len(variants))),
                     gpu_memory_utilization=args.gpu_mem_util,
                     on_variant_done=_on_done,
-                    release_gpu_when_generated=(relex_dir is None),
+                    release_gpu_when_generated=(relex_dir is None or relex_handled_in_unified),
                 )
-                # Free warmstart_base immediately after curve+final eval finishes
+                # Free warmstart_base immediately after curve+final+relex eval finishes
                 if lora_eval_base_dir is not None and lora_eval_base_dir.exists():
                     shutil.rmtree(lora_eval_base_dir, ignore_errors=True)
             else:
@@ -2448,7 +2522,7 @@ def main() -> None:
                 report["final_eval"] = final_eval["benchmarks"]
                 atomic_write_json(out_file, report)
 
-            if relex_dir is not None:
+            if relex_dir is not None and not relex_handled_in_unified:
                 def _on_relex_done(_vname: str, v_bench: dict) -> None:
                     report["relex_eval"] = v_bench
                     atomic_write_json(out_file, report)

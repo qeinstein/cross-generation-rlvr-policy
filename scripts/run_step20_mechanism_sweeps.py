@@ -171,7 +171,12 @@ def main() -> None:
     parser.add_argument("--cache-batch-size", type=int, default=16)
     parser.add_argument("--grad-checkpointing", action="store_true")
     parser.add_argument("--work-dir", default="results/adapters/step20_sweeps")
-    parser.add_argument("--reuse-base-eval-json", default=None, help="Optional existing eval JSON (e.g. step5_default_4b_s42.json) whose base_eval suites are reused")
+    parser.add_argument(
+        "--reuse-base-eval-json",
+        nargs="+",
+        default=None,
+        help="Optional existing eval JSON path(s) whose base_eval / variants.base suites are reused",
+    )
     parser.add_argument("--output", required=True)
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
@@ -345,21 +350,27 @@ def main() -> None:
         del student
         _cleanup_gpu()
 
-    # Reuse already-evaluated Base suites (e.g. math500, amc23 from Step 5/14) to avoid duplicate full Base evals!
+    # Reuse already-evaluated Base suites across one or more reference JSONs (e.g. Step 5/14 + Step 17 MMLU-500!)
     reused_base: dict[str, Any] = {}
-    if args.reuse_base_eval_json and Path(args.reuse_base_eval_json).exists():
-        try:
-            ref_doc = json.loads(Path(args.reuse_base_eval_json).read_text(encoding="utf-8"))
-            ref_meta = ref_doc.get("meta", {})
-            if ref_meta.get("m2_base") == args.m2_base and ref_meta.get("prompt_mode", "base") == "base":
-                cand = ref_doc.get("base_eval", {})
-                for b in args.suites:
-                    if b in cand:
-                        reused_base[b] = cand[b]
-                if reused_base:
-                    print(f"[Step 20] Reusing base_eval for {sorted(reused_base)} from {args.reuse_base_eval_json}", flush=True)
-        except Exception as e:
-            print(f"[Step 20] Ignoring --reuse-base-eval-json ({e})", flush=True)
+    if args.reuse_base_eval_json:
+        ref_paths = args.reuse_base_eval_json if isinstance(args.reuse_base_eval_json, list) else [args.reuse_base_eval_json]
+        for ref_s in ref_paths:
+            if not ref_s or not Path(ref_s).exists():
+                continue
+            try:
+                ref_doc = json.loads(Path(ref_s).read_text(encoding="utf-8"))
+                ref_meta = ref_doc.get("meta", {})
+                ref_models = ref_doc.get("models", {})
+                ref_m2 = ref_meta.get("m2_base") or ref_models.get("m2_base")
+                if ref_m2 == args.m2_base and ref_meta.get("prompt_mode", "base") == "base":
+                    cand = ref_doc.get("base_eval") or (ref_doc.get("variants") or {}).get("base") or {}
+                    for b in args.suites:
+                        if b in cand and b not in reused_base:
+                            reused_base[b] = cand[b]
+            except Exception as e:
+                print(f"[Step 20] Ignoring --reuse-base-eval-json {ref_s} ({e})", flush=True)
+        if reused_base:
+            print(f"[Step 20] Reusing base_eval for {sorted(reused_base)}", flush=True)
 
     missing_base_suites = [b for b in args.suites if b not in reused_base]
     variants_to_eval: list[tuple[str, list[AdapterSpec]]] = []
@@ -377,28 +388,44 @@ def main() -> None:
     expected_vnames = ["base"] + [v for v, _ in variants_to_eval if v != "base"]
     if args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets:
         expected_vnames.append(f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}")
-    existing_vars = report.get("variants", {})
-    if all(
-        v in existing_vars and all(b in existing_vars[v] for b in args.suites)
-        for v in expected_vnames
-    ):
+    existing_vars = dict(report.get("variants", {}))
+    if reused_base:
+        existing_vars.setdefault("base", {}).update(reused_base)
+    pending_vars = [
+        (vn, ads)
+        for vn, ads in variants_to_eval
+        if vn not in existing_vars or any(b not in existing_vars[vn] for b in args.suites)
+    ]
+    if not pending_vars and not missing_base_suites:
         print(f"[Step 20] All sweep variants & suites already complete in {out_path}; skipping eval.", flush=True)
         return
 
+    report.setdefault("variants", existing_vars)
+    report["sweep_rounds"] = 1
+    report["sweep_note"] = "1-round mechanism sweep (does not trigger Round-2 moving anchor)"
+
+    def _on_s20_done(vn: str, vb: dict[str, Any]) -> None:
+        report["variants"].setdefault(vn, {}).update(vb)
+        if vn == "rank_r1" and args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets:
+            report["variants"][f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}"] = report["variants"]["rank_r1"]
+        atomic_write_json(out_path, report)
+
     max_r = max(8, max(args.ranks) if args.run_rank_sweep else 8)
-    eval_res = evaluate_variants_single_vllm_session(
-        base_model=args.m2_base,
-        variants=variants_to_eval,
-        suites=args.suites,
-        prompt_mode="base",
-        seed=args.seed,
-        max_lora_rank=max_r,
-        max_loras=min(16, max(1, len(variants_to_eval))),
-        release_gpu_when_generated=(not (reused_base and missing_base_suites)),
-    )
+    if pending_vars:
+        evaluate_variants_single_vllm_session(
+            base_model=args.m2_base,
+            variants=pending_vars,
+            suites=args.suites,
+            prompt_mode="base",
+            seed=args.seed,
+            max_lora_rank=max_r,
+            max_loras=min(16, max(1, len(pending_vars))),
+            on_variant_done=_on_s20_done,
+            release_gpu_when_generated=(not (reused_base and missing_base_suites)),
+        )
     if reused_base:
         base_res = dict(reused_base)
-        if missing_base_suites:
+        if missing_base_suites and any(b not in report["variants"].get("base", {}) for b in missing_base_suites):
             extra_base = evaluate_variants_single_vllm_session(
                 base_model=args.m2_base,
                 variants=[("base", [])],
@@ -408,12 +435,9 @@ def main() -> None:
                 release_gpu_when_generated=True,
             )["base"]
             base_res.update(extra_base)
-        eval_res["base"] = base_res
-    if args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets:
-        eval_res[f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}"] = eval_res["rank_r1"]
-    report["sweep_rounds"] = 1
-    report["sweep_note"] = "1-round mechanism sweep (does not trigger Round-2 moving anchor)"
-    report["variants"] = eval_res
+        report["variants"].setdefault("base", {}).update(base_res)
+    if args.run_rank_sweep and args.run_prefix_sweep and 1 in args.ranks and DEFAULT_CONFIG.n_prefixes_r1 in args.prefix_budgets and "rank_r1" in report["variants"]:
+        report["variants"][f"prefix_n{DEFAULT_CONFIG.n_prefixes_r1}"] = report["variants"]["rank_r1"]
     atomic_write_json(out_path, report)
     print(f"[Step 20] Saved mechanism sweeps -> {out_path}", flush=True)
 

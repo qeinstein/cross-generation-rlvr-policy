@@ -24,7 +24,12 @@ from src.compiler.default_recipe import (
     compile_fork_default_multiseed,
 )
 from src.eval_harness.model_loader import AdapterSpec
-from src.eval_harness.runner import atomic_write_json, evaluate_variants_single_vllm_session
+from src.eval_harness.runner import (
+    atomic_update_json,
+    atomic_write_json,
+    evaluate_variants_single_vllm_session,
+    slice_variant_shard,
+)
 
 
 def main() -> None:
@@ -48,6 +53,8 @@ def main() -> None:
     parser.add_argument("--grad-checkpointing", action="store_true")
     parser.add_argument("--adapter-dir", default="results/adapters/default_v1")
     parser.add_argument("--reuse-r1-cache-dir", default="", help="Optional dir containing cache_{scale}_s{seed}.pt")
+    parser.add_argument("--reuse-base-eval-json", default=None, help="Optional existing eval JSON whose matching base_eval suites are reused")
+    parser.add_argument("--variant-shard", default=None, help="Optional 'K/N' (1-indexed) shard of pending eval variants for 2-GPU data parallelism")
     parser.add_argument("--out-dir", default="results/evals")
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
     parser.add_argument("--gpu-mem-util", type=float, default=0.92)
@@ -198,6 +205,22 @@ def main() -> None:
         ),
         None,
     )
+    if any_base is None and args.reuse_base_eval_json and Path(args.reuse_base_eval_json).exists():
+        try:
+            ref_doc = json.loads(Path(args.reuse_base_eval_json).read_text(encoding="utf-8"))
+            ref_meta = ref_doc.get("meta", {})
+            if (
+                ref_meta.get("m2_base") == args.m2_base
+                and ref_meta.get("m2_revision") == args.m2_revision
+                and ref_meta.get("prompt_mode", "base") == args.prompt_mode
+                and args.eval_max_new_tokens is None
+            ):
+                cand = ref_doc.get("base_eval", {})
+                if all(b in cand for b in args.benchmarks):
+                    any_base = {b: cand[b] for b in args.benchmarks}
+                    print(f"[Step5 {args.scale}] Reusing base_eval from {args.reuse_base_eval_json}", flush=True)
+        except Exception as e:
+            print(f"[Step5 {args.scale}] Ignoring --reuse-base-eval-json ({e})", flush=True)
     if any_base is None:
         base_missing = tuple(
             b for b in args.benchmarks if any(b not in reports[s].get("base_eval", {}) for s in args.seeds)
@@ -206,8 +229,9 @@ def main() -> None:
             pending_by_suites.setdefault(base_missing, []).append(("__base__", [], args.seeds[0]))
     else:
         for s in args.seeds:
+            out_p = out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json"
             reports[s]["base_eval"] = any_base
-            atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
+            atomic_update_json(out_p, lambda cur, _b=any_base, _r=reports[s]: {**_r, **cur, "base_eval": _b})
 
     seed_by_vname: dict[str, tuple[int, str]] = {}
     eval_keys = ["eval"] + (["alltok_raw_eval"] if args.alltok_raw_arm else [])
@@ -230,27 +254,38 @@ def main() -> None:
     def _on_done(vname: str, v_bench: dict) -> None:
         if vname == "__base__":
             for s in args.seeds:
-                dst = reports[s].setdefault("base_eval", {})
-                for b, bval in v_bench.items():
-                    dst.setdefault(b, bval)
-                atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
+                out_p = out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json"
+                def _upd_base(cur: dict, _s=s, _vb=v_bench) -> dict:
+                    base_rep = cur if cur else dict(reports[_s])
+                    dst = base_rep.setdefault("base_eval", {})
+                    for b, bval in _vb.items():
+                        dst.setdefault(b, bval)
+                    return base_rep
+                reports[s] = atomic_update_json(out_p, _upd_base)
         else:
             s, key = seed_by_vname[vname]
-            dst = reports[s].setdefault(key, {})
-            for b, bval in v_bench.items():
-                dst.setdefault(b, bval)
-            atomic_write_json(out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json", reports[s])
+            out_p = out_dir / f"{args.out_prefix}_{args.scale.lower()}_s{s}.json"
+            def _upd_var(cur: dict, _s=s, _k=key, _vb=v_bench) -> dict:
+                base_rep = cur if cur else dict(reports[_s])
+                dst = base_rep.setdefault(_k, {})
+                for b, bval in _vb.items():
+                    dst.setdefault(b, bval)
+                return base_rep
+            reports[s] = atomic_update_json(out_p, _upd_var)
 
     groups = list(pending_by_suites.items())
     for gi, (suite_tuple, group_variants) in enumerate(groups):
+        sharded_variants = slice_variant_shard(group_variants, args.variant_shard)
+        if not sharded_variants:
+            continue
         eff_max_len = args.max_model_len
         if args.eval_max_new_tokens is not None:
             eff_max_len = max(eff_max_len or 0, int(args.eval_max_new_tokens) + 1536)
-        n_loras = sum(1 for _, ads, _ in group_variants if ads)
+        n_loras = sum(1 for _, ads, _ in sharded_variants if ads)
         evaluate_variants_single_vllm_session(
             base_model=args.m2_base,
             revision=args.m2_revision,
-            variants=group_variants,
+            variants=sharded_variants,
             suites=list(suite_tuple),
             prompt_mode=args.prompt_mode,
             seed=args.seeds[0],
