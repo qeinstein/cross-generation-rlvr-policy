@@ -127,6 +127,16 @@
       "status": "done",
       "rc": 0,
       "wall_sec": 125.7
+    },
+    "15_offline_0.6B": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 323.5
+    },
+    "15_offline_1.7B": {
+      "status": "done",
+      "rc": 0,
+      "wall_sec": 20858.1
     }
   }
 }
