@@ -180,6 +180,8 @@ def main() -> None:
     parser.add_argument("--output", required=True)
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
+    from src.eval_harness.benchmarks import canonical_suite_name
+    args.suites = [canonical_suite_name(s) for s in args.suites]
 
     if not args.run_rank_sweep and not args.run_prefix_sweep:
         args.run_rank_sweep = True

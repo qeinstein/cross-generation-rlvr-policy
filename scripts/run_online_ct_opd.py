@@ -372,7 +372,7 @@ def main() -> None:
         m1_rl_mdl = load_text_causal_lm(args.m1_rl, revision=None, device=args.device, dtype=torch.bfloat16)
         m1_base_mdl.eval()
         m1_rl_mdl.eval()
-    elif gpu_prof.host_ram_gb >= (95.0 if is_14b_tea else 55.0):
+    elif gpu_prof.host_ram_gb >= (72.0 if is_14b_tea else 40.0):
         teacher_mode = "ram_offload"
         m1_base_mdl = load_text_causal_lm(args.m1_base, revision=args.m1_revision, device="cpu", dtype=torch.bfloat16)
         m1_rl_mdl = load_text_causal_lm(args.m1_rl, revision=None, device="cpu", dtype=torch.bfloat16)

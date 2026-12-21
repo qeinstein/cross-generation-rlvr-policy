@@ -23,7 +23,7 @@ from .gpu_profile import (
     recommend_vllm_limits,
 )
 from .metrics import aggregate_problem_outcomes
-from .model_loader import AdapterSpec, MergedModelContext, PreMergedDir, export_adapters_as_peft_dir
+from .model_loader import AdapterSpec, LazyMergedDir, MergedModelContext, PreMergedDir, export_adapters_as_peft_dir
 from .verifiers import (
     effective_cpu_count,
     extract_boxed,
@@ -285,16 +285,14 @@ class VLLMEvaluator:
             "enable_prefix_caching": enable_prefix_caching,
             "enable_chunked_prefill": True,
             "performance_mode": "throughput",
+            "async_scheduling": True,
             "disable_log_stats": True,
             "trust_remote_code": True,
             "seed": seed,
         }
         # Lossless parameter-free GPU suffix speculative decoding (exact BF16 rejection sampling, zero quantization).
-        # Verified live on H100 SXM:
-        #   - OLMo-3-7B (MHA, 4096-tok): 2,152 -> 4,111 tok/s (1.91x speedup, 1.8s reload_weights, acc 35.5% vs 33.5%)
-        #   - Qwen2.5-7B (GQA-4, 4096-tok): 3,660 -> 6,558 tok/s (1.79x tok/s, 1.93x wall-clock, acc 63.0% vs 60.0%)
-        # Enabled by default for all non-LoRA, non-hybrid generative evals (max_model_len >= 1536);
-        # disable via RLVR_VLLM_SUFFIX_SPEC=0 (or legacy RLVR_VLLM_OLMO_SUFFIX_SPEC=0).
+        # Adaptive k=8 when bandwidth-bound (max_num_seqs <= 256) and k=6 otherwise; 16384 cached requests keeps
+        # suffix corpus warm across variants via in-place reload_weights!
         _spec_env = os.environ.get("RLVR_VLLM_SUFFIX_SPEC", os.environ.get("RLVR_VLLM_OLMO_SUFFIX_SPEC", "1")).strip().lower()
         if (
             _spec_env not in ("0", "false", "no", "off")
@@ -302,10 +300,12 @@ class VLLMEvaluator:
             and not is_hybrid_or_vlm_model(model_path)
             and (max_model_len or 0) >= 1536
         ):
+            _default_k = "8" if int(max_num_seqs) <= 256 else "6"
             kwargs["speculative_config"] = {
                 "method": "suffix",
-                "num_speculative_tokens": int(os.environ.get("RLVR_VLLM_SUFFIX_SPEC_K", "6")),
+                "num_speculative_tokens": int(os.environ.get("RLVR_VLLM_SUFFIX_SPEC_K", _default_k)),
                 "suffix_decoding_max_tree_depth": 24,
+                "suffix_decoding_max_cached_requests": 16384,
             }
         if eff_quant is not None and not enable_lora:
             kwargs["quantization"] = eff_quant
@@ -339,7 +339,7 @@ class VLLMEvaluator:
                 except TypeError as te:
                     msg = str(te)
                     dropped = False
-                    for opt_k in ("performance_mode", "disable_log_stats", "speculative_config"):
+                    for opt_k in ("async_scheduling", "performance_mode", "disable_log_stats", "speculative_config"):
                         if opt_k in cur_kw and (opt_k in msg or "unexpected keyword" in msg):
                             cur_kw.pop(opt_k, None)
                             dropped = True
@@ -359,34 +359,56 @@ class VLLMEvaluator:
         try:
             self.llm = _init_llm(kwargs)
         except Exception as e:
-            if "speculative_config" in kwargs:
-                print(f"[vLLM] speculative_config unsupported ({e}); falling back to standard decode", flush=True)
-                kwargs.pop("speculative_config", None)
-                self.llm = _init_llm(kwargs)
-            elif "performance_mode" in kwargs:
-                print(f"[vLLM] performance_mode unsupported ({e}); retrying without it", flush=True)
-                kwargs.pop("performance_mode", None)
-                self.llm = _init_llm(kwargs)
-            elif "quantization" in kwargs:
-                print(f"[vLLM] quantization={kwargs['quantization']} unsupported ({e}); falling back to BF16", flush=True)
-                kwargs.pop("quantization", None)
-                self.llm = _init_llm(kwargs)
-            elif kwargs.get("kv_cache_dtype", "auto") != "auto":
-                print(f"[vLLM] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e}); falling back to 'auto'", flush=True)
-                kwargs["kv_cache_dtype"] = "auto"
-                self.llm = _init_llm(kwargs)
-            elif int(kwargs.get("max_num_batched_tokens", 0)) > 8192 or int(kwargs.get("max_num_seqs", 0)) > 128:
-                # Auto-recover from tight KV cache / activation profiling OOM by halving batch/graph caps
-                kwargs["max_num_seqs"] = max(64, min(256, int(kwargs["max_num_seqs"]) // 2))
-                kwargs["max_num_batched_tokens"] = max(4096, min(8192, int(kwargs["max_num_batched_tokens"]) // 2))
-                print(
-                    f"[vLLM] init failed ({e}); retrying with conservative limits "
-                    f"max_num_seqs={kwargs['max_num_seqs']}, max_num_batched_tokens={kwargs['max_num_batched_tokens']}",
-                    flush=True,
-                )
-                self.llm = _init_llm(kwargs)
+            # Always pop async_scheduling or optional suffix dict keys BEFORE dropping speculative_config!
+            if "async_scheduling" in kwargs:
+                print(f"[vLLM] async_scheduling unsupported ({e}); retrying without it", flush=True)
+                kwargs.pop("async_scheduling", None)
+                try:
+                    self.llm = _init_llm(kwargs)
+                except Exception as e2:
+                    e = e2
+                    self.llm = None
             else:
-                raise
+                self.llm = None
+            if self.llm is None:
+                if isinstance(kwargs.get("speculative_config"), dict) and "suffix_decoding_max_cached_requests" in kwargs["speculative_config"]:
+                    kwargs["speculative_config"] = {
+                        k: v for k, v in kwargs["speculative_config"].items() if k != "suffix_decoding_max_cached_requests"
+                    }
+                    try:
+                        self.llm = _init_llm(kwargs)
+                    except Exception as e2:
+                        e = e2
+                        self.llm = None
+            if self.llm is None:
+                if "speculative_config" in kwargs:
+                    print(f"[vLLM] speculative_config unsupported ({e}); falling back to standard decode", flush=True)
+                    kwargs.pop("speculative_config", None)
+                    self.llm = _init_llm(kwargs)
+                elif "performance_mode" in kwargs:
+                    print(f"[vLLM] performance_mode unsupported ({e}); retrying without it", flush=True)
+                    kwargs.pop("performance_mode", None)
+                    self.llm = _init_llm(kwargs)
+                elif "quantization" in kwargs:
+                    print(f"[vLLM] quantization={kwargs['quantization']} unsupported ({e}); falling back to BF16", flush=True)
+                    kwargs.pop("quantization", None)
+                    self.llm = _init_llm(kwargs)
+                elif kwargs.get("kv_cache_dtype", "auto") != "auto":
+                    print(f"[vLLM] kv_cache_dtype={kwargs['kv_cache_dtype']} unsupported ({e}); falling back to 'auto'", flush=True)
+                    kwargs["kv_cache_dtype"] = "auto"
+                    self.llm = _init_llm(kwargs)
+                elif int(kwargs.get("max_num_batched_tokens", 0)) > 8192 or int(kwargs.get("max_num_seqs", 0)) > 128:
+                    # Auto-recover from tight KV cache / activation profiling OOM by halving batch/graph caps
+                    kwargs["max_num_seqs"] = max(64, min(256, int(kwargs["max_num_seqs"]) // 2))
+                    kwargs["max_num_batched_tokens"] = max(4096, min(8192, int(kwargs["max_num_batched_tokens"]) // 2))
+                    print(
+                        f"[vLLM] init failed ({e}); retrying with conservative limits "
+                        f"max_num_seqs={kwargs['max_num_seqs']}, max_num_batched_tokens={kwargs['max_num_batched_tokens']}",
+                        flush=True,
+                    )
+                    self.llm = _init_llm(kwargs)
+                else:
+                    raise
         self.tokenizer = self.llm.get_tokenizer()
         self.seed = seed
         self.enable_lora = enable_lora
@@ -579,9 +601,10 @@ class VLLMEvaluator:
 
         eff_seed = self.seed if seed is None else int(seed)
         gen_specs = sorted([sp for sp in specs if sp.kind != "mc"], key=_ljf_suite_sort_key, reverse=True)
-        all_prompts: list[str] = []
-        all_sps: list[Any] = []
-        slices: list[tuple[str, int, int]] = []
+        # Build per-prompt entries: (suite_name, item_idx, prompt, SamplingParams, max_new_tokens)
+        long_entries: list[tuple[str, int, str, Any]] = []
+        short_entries: list[tuple[str, int, str, Any]] = []
+        suite_counts: dict[str, int] = {}
         for spec in gen_specs:
             sp = SamplingParams(
                 n=spec.n_samples,
@@ -591,25 +614,55 @@ class VLLMEvaluator:
                 stop=spec.stop or None,
                 seed=eff_seed,
             )
-            st = len(all_prompts)
-            for item in spec.items:
-                all_prompts.append(item["prompt"])
-                all_sps.append(sp)
-            slices.append((spec.name, st, len(all_prompts)))
+            suite_counts[spec.name] = len(spec.items)
+            bucket = long_entries if int(spec.max_new_tokens) >= 4096 else short_entries
+            for i_idx, item in enumerate(spec.items):
+                bucket.append((spec.name, i_idx, item["prompt"], sp))
 
-        if not all_prompts:
+        # On <45GB GPUs (L4/A100-40GB) or MHA models (OLMo), interleave >=4096-tok prompts into the
+        # first ~65% of shorter prompts so high max_num_seqs (256-384) never saturates KV with 100% AIME!
+        prof = get_gpu_profile()
+        should_interleave = bool(
+            long_entries
+            and short_entries
+            and (prof.gpu_total_gb < 45.0 or is_mha_high_kv_model(getattr(self, "model_path", "")))
+        )
+        if should_interleave:
+            ordered: list[tuple[str, int, str, Any]] = []
+            # Front-load long prompts across the first ~65% of short prompts so stragglers still finish early!
+            target_short_span = max(len(long_entries), int(len(short_entries) * 0.65))
+            stride = max(2, target_short_span // max(1, len(long_entries)))
+            li, si = 0, 0
+            while li < len(long_entries) or si < len(short_entries):
+                if li < len(long_entries):
+                    ordered.append(long_entries[li])
+                    li += 1
+                for _ in range(stride):
+                    if si < len(short_entries):
+                        ordered.append(short_entries[si])
+                        si += 1
+                    else:
+                        break
+        else:
+            ordered = long_entries + short_entries
+
+        if not ordered:
             return {}, 0.0
 
+        all_prompts = [e[2] for e in ordered]
+        all_sps = [e[3] for e in ordered]
         t0 = time.perf_counter()
         outputs = self.llm.generate(all_prompts, all_sps, lora_request=lora_request, use_tqdm=True)
         gen_sec = round(time.perf_counter() - t0, 2)
 
-        raw_by_suite: dict[str, tuple[list[list[str]], list[int]]] = {}
-        for name, st, ed in slices:
-            sub = outputs[st:ed]
-            gens = [[cand.text for cand in out.outputs] for out in sub]
-            lens = [len(cand.token_ids) for out in sub for cand in out.outputs]
-            raw_by_suite[name] = (gens, lens)
+        gens_by_suite: dict[str, list[list[str]]] = {nm: [[] for _ in range(cnt)] for nm, cnt in suite_counts.items()}
+        lens_by_suite: dict[str, list[int]] = {nm: [] for nm in suite_counts}
+        for (sname, i_idx, _, _), out in zip(ordered, outputs):
+            gens_by_suite[sname][i_idx] = [cand.text for cand in out.outputs]
+            lens_by_suite[sname].extend(len(cand.token_ids) for cand in out.outputs)
+        raw_by_suite: dict[str, tuple[list[list[str]], list[int]]] = {
+            nm: (gens_by_suite[nm], lens_by_suite[nm]) for nm in suite_counts
+        }
         return raw_by_suite, gen_sec
 
 
@@ -972,8 +1025,8 @@ def evaluate_variants_single_vllm_session(
     import tempfile
 
     eff_max_len = max_model_len or recommend_max_model_len(suites, max_new_tokens_override, model_id=base_model)
-    has_premerged = any(isinstance(v[1], PreMergedDir) for v in variants)
-    has_adapters = any((not isinstance(v[1], PreMergedDir)) and len(v[1]) > 0 for v in variants)
+    has_premerged = any(isinstance(v[1], (PreMergedDir, LazyMergedDir)) for v in variants)
+    has_adapters = any((not isinstance(v[1], (PreMergedDir, LazyMergedDir))) and len(v[1]) > 0 for v in variants)
     est_gen_seqs_per_var = sum(_SUITE_EST_GEN_SEQS.get(s.lower().strip(), 1000) for s in suites)
 
     use_merged = bool(prefer_merged) or has_premerged
@@ -996,11 +1049,16 @@ def evaluate_variants_single_vllm_session(
     eff_max_seqs = max_num_seqs if max_num_seqs is not None else rec_seqs
     eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else rec_batched
     # Hybrid Mamba/DeltaNet (e.g. Qwen3.5-9B) allocates ~2.25 GiB transient FA3/state scratch during decode;
-    # keep 0.88 headroom on hybrid models while using 0.96 on standard Transformers on 80GB GPUs.
+    # keep 0.88 headroom on hybrid models, 0.96 on 80GB Transformers, and 0.94 on dedicated 24-40GB GPUs.
+    _is_copacked_util = bool(os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip())
     target_util = (
         min(float(gpu_memory_utilization), 0.88)
         if is_hybrid_or_vlm_model(base_model)
-        else (max(float(gpu_memory_utilization), 0.96) if get_gpu_profile().is_80gb_class else float(gpu_memory_utilization))
+        else (
+            max(float(gpu_memory_utilization), 0.96)
+            if get_gpu_profile().is_80gb_class
+            else (max(float(gpu_memory_utilization), 0.94) if not _is_copacked_util else float(gpu_memory_utilization))
+        )
     )
     eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(target_util)
 
@@ -1182,25 +1240,44 @@ def evaluate_variants_single_vllm_session(
     pending_verify: list[Any] = []
     next_merge_fut: Any = None
 
-    def _enter_merged(ad_specs_arg: Sequence[AdapterSpec] | PreMergedDir) -> tuple[Any, str]:
+    class _LazyMergedCtx:
+        def __init__(self, builder):
+            self._builder = builder
+            self._path: str | None = None
+
+        def __enter__(self) -> str:
+            self._path = self._builder()
+            return self._path
+
+        def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+            if self._path and os.path.exists(self._path):
+                shutil.rmtree(self._path, ignore_errors=True)
+            self._path = None
+            return False
+
+    def _enter_merged(ad_specs_arg: Sequence[AdapterSpec] | PreMergedDir | LazyMergedDir) -> tuple[Any, str]:
         if isinstance(ad_specs_arg, PreMergedDir):
             c = _NullMergedCtx(ad_specs_arg.path)
+            return c, c.__enter__()
+        if isinstance(ad_specs_arg, LazyMergedDir):
+            c = _LazyMergedCtx(ad_specs_arg.builder)
             return c, c.__enter__()
         c = MergedModelContext(base_model, ad_specs_arg, revision=revision)
         rp = c.__enter__()
         return c, rp
 
-    def _can_prefetch_next(next_idx: int) -> bool:
+    def _can_prefetch_next(next_idx: int, *, cur_freed_on_reload: bool = False) -> bool:
         if next_idx >= len(variants):
             return False
         nxt = variants[next_idx][1]
-        if isinstance(nxt, PreMergedDir) or not nxt:
+        if isinstance(nxt, PreMergedDir) or (not isinstance(nxt, LazyMergedDir) and not nxt):
             return False
         shm = Path("/dev/shm")
         if not (shm.exists() and os.access(shm, os.W_OK)):
             return False
         try:
-            return shutil.disk_usage(shm).free > int(2.3 * est_merge_b)
+            mult = 1.25 if cur_freed_on_reload else 2.3
+            return shutil.disk_usage(shm).free > int(mult * est_merge_b)
         except OSError:
             return False
 
@@ -1264,10 +1341,6 @@ def evaluate_variants_single_vllm_session(
                     ctx, resolved_path = _enter_merged(ad_specs)
 
                 try:
-                    # Pre-merge variant vi+1 in background while GPU evaluates variant vi
-                    if _can_prefetch_next(vi + 1):
-                        next_merge_fut = merge_pool.submit(_enter_merged, variants[vi + 1][1])
-
                     reloaded = False
                     if ev is not None and allow_inplace_reload and Path(resolved_path).is_dir():
                         reloaded = ev.reload_merged_weights(resolved_path)
@@ -1282,17 +1355,51 @@ def evaluate_variants_single_vllm_session(
                         ev = None
 
                     if ev is None:
-                        ev = VLLMEvaluator(
-                            resolved_path,
-                            revision=None if (isinstance(ad_specs, PreMergedDir) or ad_specs) else revision,
-                            seed=v_seed,
-                            tensor_parallel_size=tensor_parallel_size,
-                            gpu_memory_utilization=eff_gpu_util,
-                            max_model_len=eff_max_len,
-                            max_num_seqs=eff_max_seqs,
-                            max_num_batched_tokens=eff_max_batched,
-                            kv_cache_dtype=kv_cache_dtype,
+                        # Boot on canonical `base_model` when vi==0 has adapters & reload is enabled so vLLM's
+                        # torch.compile cache hits 100% across jobs instead of missing on random /dev/shm paths!
+                        boot_canonical = bool(
+                            allow_inplace_reload
+                            and (isinstance(ad_specs, LazyMergedDir) or (not isinstance(ad_specs, PreMergedDir) and bool(ad_specs)))
+                            and Path(resolved_path).is_dir()
                         )
+                        if boot_canonical:
+                            ev = VLLMEvaluator(
+                                base_model,
+                                revision=revision,
+                                seed=v_seed,
+                                tensor_parallel_size=tensor_parallel_size,
+                                gpu_memory_utilization=eff_gpu_util,
+                                max_model_len=eff_max_len,
+                                max_num_seqs=eff_max_seqs,
+                                max_num_batched_tokens=eff_max_batched,
+                                kv_cache_dtype=kv_cache_dtype,
+                            )
+                            reloaded = ev.reload_merged_weights(resolved_path)
+                            if not reloaded:
+                                allow_inplace_reload = False
+                                ev.close()
+                                ev = None
+                        if ev is None:
+                            ev = VLLMEvaluator(
+                                resolved_path,
+                                revision=None if (isinstance(ad_specs, (PreMergedDir, LazyMergedDir)) or ad_specs) else revision,
+                                seed=v_seed,
+                                tensor_parallel_size=tensor_parallel_size,
+                                gpu_memory_utilization=eff_gpu_util,
+                                max_model_len=eff_max_len,
+                                max_num_seqs=eff_max_seqs,
+                                max_num_batched_tokens=eff_max_batched,
+                                kv_cache_dtype=kv_cache_dtype,
+                            )
+
+                    # Once reload_merged_weights copied shards into GPU VRAM, immediately release /dev/shm!
+                    if reloaded and ctx is not None:
+                        ctx.__exit__(None, None, None)
+                        ctx = None
+
+                    # Pre-merge variant vi+1 in background while GPU evaluates variant vi
+                    if _can_prefetch_next(vi + 1, cur_freed_on_reload=(ctx is None)):
+                        next_merge_fut = merge_pool.submit(_enter_merged, variants[vi + 1][1])
 
                     if cached_specs is None:
                         cached_specs = [
@@ -1311,7 +1418,8 @@ def evaluate_variants_single_vllm_session(
                         [sp for sp in specs if sp.kind != "mc"], seed=v_seed
                     )
                 finally:
-                    ctx.__exit__(None, None, None)
+                    if ctx is not None:
+                        ctx.__exit__(None, None, None)
 
                 # Close engine & release GPU as soon as the last variant finishes generating!
                 if vi == len(variants) - 1:

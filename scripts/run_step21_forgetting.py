@@ -38,6 +38,8 @@ def main() -> None:
     parser.add_argument("--gpu-mem-util", type=float, default=0.92)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
+    from src.eval_harness.benchmarks import canonical_suite_name
+    args.suites = [canonical_suite_name(s) for s in args.suites]
 
     seed_paths: list[tuple[int, str]] = []
     for raw in args.adapters:

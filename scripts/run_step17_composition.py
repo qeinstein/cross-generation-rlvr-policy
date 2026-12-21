@@ -371,6 +371,8 @@ def main() -> None:
     parser.add_argument("--ledger", default="results/compute_ledger.jsonl")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
+    from src.eval_harness.benchmarks import canonical_suite_name
+    args.suites = [canonical_suite_name(s) for s in args.suites]
 
     seeds = [int(s) for s in args.seeds] if args.seeds else [int(args.seed)]
     if args.seeds and not args.out_prefix:

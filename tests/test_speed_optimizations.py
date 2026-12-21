@@ -79,12 +79,21 @@ def test_gpu_profile_40gb_vs_80gb_limits():
 
     prof_24 = GPUProfile(has_cuda=True, gpu_total_gb=22.5, host_ram_gb=52.0, sm_major=8, sm_minor=9, has_flash_attn=False)
     assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-0.6B-Base", 64, profile=prof_24) == (True, 0.30, False)
-    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-1.7B-Base", 64, profile=prof_24) == (True, 0.35, False)
-    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-4B-Base", 64, profile=prof_24) == (True, 0.55, True)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-1.7B-Base", 64, profile=prof_24) == (True, 0.30, False)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-4B-Base", 64, profile=prof_24) == (True, 0.72, True)
     assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-8B-Base", 64, profile=prof_24) == (False, 0.0, False)
     assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-4B-Base", 64, profile=prof_40) == (True, 0.35, False)
-    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-8B-Base", 64, profile=prof_40) == (True, 0.55, True)
-    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-14B-Base", 64, profile=prof_80_h100) == (True, 0.52, True)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-8B-Base", 64, profile=prof_40) == (True, 0.62, True)
+    assert can_colocate_vllm_rollouts_with_sleep("Qwen/Qwen3-14B-Base", 64, profile=prof_80_h100) == (True, 0.65, True)
+
+    # L4 unthrottled vLLM limits & suite alias canonicalization
+    assert recommend_vllm_limits("Qwen/Qwen3-0.6B-Base", 4096, profile=prof_24) == (384, 8192)
+    assert recommend_vllm_limits("Qwen/Qwen3-1.7B-Base", 4096, profile=prof_24) == (320, 8192)
+    assert recommend_vllm_limits("Qwen/Qwen2.5-7B-Instruct", 4096, profile=prof_24) == (96, 4096)
+    from src.eval_harness.benchmarks import canonical_suite_name
+
+    assert canonical_suite_name("mmlu_500") == "mmlu_nonmath"
+    assert canonical_suite_name("math500") == "math500"
 
 
 def test_batch_stop_strings_criteria_per_row_cadence():

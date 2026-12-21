@@ -198,43 +198,63 @@ def recommend_vllm_limits(
     enable_lora: bool = False,
     profile: GPUProfile | None = None,
 ) -> tuple[int, int]:
-    """Return (max_num_seqs, max_num_batched_tokens) tuned to actual GPU VRAM & LoRA mode."""
+    """Return (max_num_seqs, max_num_batched_tokens) tuned to actual effective GPU VRAM & LoRA mode."""
+    import os
+
     prof = profile or get_gpu_profile()
     is_14b = is_14b_plus_model(model_id)
+    is_mid = is_mid_7b_9b_model(model_id)
     is_hybrid = is_hybrid_or_vlm_model(model_id)
+    is_mha = is_mha_high_kv_model(model_id)
+    low = model_id.lower()
 
-    if prof.is_80gb_class:
+    # Respect co-packing GPU util cap so 3-way H100 co-packed jobs don't allocate 80GB-sized CUDA graphs!
+    cap_str = os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip()
+    try:
+        util_cap = min(1.0, max(0.1, float(cap_str))) if cap_str else 1.0
+    except ValueError:
+        util_cap = 1.0
+    eff_vram_gb = prof.gpu_total_gb * util_cap
+
+    if eff_vram_gb >= 70.0:
         if is_hybrid:
             return 512, 16384
-        if is_mha_high_kv_model(model_id) and max_model_len >= 4096:
-            # OLMo-3-7B full-MHA (32 KV heads = 0.50 MiB/tok -> ~116k BF16 KV tokens on 80GB H100).
-            # Capping max_num_seqs=128 prevents V1 RECOMPUTE preemption thrashing & reclaims ~2.5GB KV cache!
-            return (96, 8192) if enable_lora else (128, 8192)
+        if is_mha and max_model_len >= 4096:
+            # OLMo-3-7B full-MHA (32 KV heads = 0.50 MiB/tok -> ~118k BF16 KV tokens on 80GB H100).
+            # With LJF long-suite interleaving, 192 (or 256 for <=5632 mixed math+code) avoids preemption!
+            if enable_lora:
+                return 96, 8192
+            return (256, 8192) if max_model_len <= 5632 else (192, 8192)
         if is_14b:
-            # Keep max_num_batched_tokens<=16384 on 14B (151k vocab) to limit transient activation reserve
-            # (~2.8GB), leaving ~48GB pure BF16 KV cache on H100. Cap 4096+ to 384 to save ~1.5GB graph VRAM.
             if enable_lora:
                 return 256, 16384
             return (384, 16384) if max_model_len >= 4096 else (512, 16384)
-        if is_mid_7b_9b_model(model_id):
-            # 16384 batched tokens cuts vLLM 0.35 transient activation reserve from ~9GB -> ~2.5GB,
-            # giving +6GB directly to pure-BF16 KV cache (+20% decode concurrency on 8B/Llama!).
+        if is_mid:
             return (768, 16384) if enable_lora else (1024, 16384)
         if max_model_len <= 3072:
             return 1536, 16384
         return (1024, 16384) if enable_lora else (1024, 16384)
 
-    # 24GB L4 / 40GB A100 safe caps (avoid vLLM 32k batched-token transient reserve OOM on 24GB!)
+    # 24GB L4 / 40GB A100 / co-packed H100 safe & unthrottled limits
     if is_14b:
         return (32 if max_model_len >= 4096 else 64), 4096
     if is_hybrid:
-        return (128 if prof.gpu_total_gb < 30.0 else 256), (8192 if prof.gpu_total_gb < 30.0 else 16384)
-    if prof.gpu_total_gb < 30.0:
-        if is_mid_7b_9b_model(model_id) or is_mha_high_kv_model(model_id):
-            # 7B BF16 weights = ~14.3 GiB on 22.5 GiB L4; 4096 batched tokens keeps transient reserve ~1 GiB
-            return 64, 4096
-        return (128 if max_model_len >= 4096 else 256), 8192
-    if is_mid_7b_9b_model(model_id) or is_mha_high_kv_model(model_id):
+        return (128 if eff_vram_gb < 30.0 else 256), (8192 if eff_vram_gb < 30.0 else 16384)
+    if eff_vram_gb < 30.0:
+        if is_mha:
+            return (16 if max_model_len >= 4096 else 64), 4096
+        if is_mid:
+            # Qwen2.5-7B GQA-4 = 56 KiB/tok (~98k KV on 24GB L4 at 0.94 util); Qwen3-8B GQA-8 = 144 KiB/tok (~33k KV)
+            if "qwen2.5" in low or "qwen-2.5" in low or "coder-7b" in low or "acecoder" in low:
+                return 96, 4096
+            return (32 if max_model_len >= 4096 else 64), 4096
+        if any(t in low for t in ("4b", "3b")):
+            return (192 if max_model_len >= 4096 else 256), 8192
+        if "0.6b" in low:
+            return (384 if max_model_len >= 4096 else 512), 8192
+        # <=2B (1.5B / 1.7B): 3.4 GiB weights -> ~147k BF16 KV tokens on L4; 320-384 seqs saturates GDDR6!
+        return (320 if max_model_len >= 4096 else 384), 8192
+    if is_mid or is_mha:
         return (128 if max_model_len >= 4096 else 256), 8192
     return 512, 16384
 
@@ -249,14 +269,20 @@ def recommend_compile_limits(
     profile: GPUProfile | None = None,
 ) -> dict[str, int | bool]:
     """VRAM-aware batch sizes & grad checkpointing for offline compilation (unthrottled on 80GB+)."""
+    import os
+
     prof = profile or get_gpu_profile()
     is_14b_m2 = is_14b_plus_model(m2_id)
     is_mid_m2 = is_mid_7b_9b_model(m2_id)
     is_14b_m1 = is_14b_plus_model(m1_id)
+    is_mid_m1 = is_mid_7b_9b_model(m1_id)
+    is_4b_m2 = (not is_14b_m2) and (not is_mid_m2) and any(t in m2_id.lower() for t in ("4b", "3b"))
+    force_gc = os.environ.get("RLVR_FORCE_GRAD_CKPT", "").strip() == "1"
 
     if prof.is_80gb_class:
         is_hyb_m2 = is_hybrid_or_vlm_model(m2_id)
-        grad_ckpt_eff = bool(is_14b_m2 or is_hyb_m2 or (is_mid_m2 and requested_grad_ckpt))
+        # Non-hybrid 7B-8B uses ~41GB without grad_ckpt at micro_bs=8 on 80GB (1.35x-1.45x faster!).
+        grad_ckpt_eff = bool(is_14b_m2 or is_hyb_m2 or (is_mid_m2 and force_gc))
         return {
             "vllm_max_num_seqs": 512 if is_14b_m2 else 1024,
             "cache_bs_m2": max(requested_cache_bs, 20) if is_14b_m2 else max(requested_cache_bs, 24),
@@ -265,18 +291,18 @@ def recommend_compile_limits(
             "grad_ckpt": grad_ckpt_eff,
             "micro_bs": min(
                 max(requested_micro_bs, 8),
-                8 if is_14b_m2 else (16 if (is_mid_m2 and grad_ckpt_eff) else (12 if is_mid_m2 else 16)),
+                8 if (is_14b_m2 or (is_mid_m2 and not grad_ckpt_eff)) else (16 if (is_mid_m2 and grad_ckpt_eff) else 16),
             ),
         }
 
-    is_mid_m1 = is_mid_7b_9b_model(m1_id)
+    is_l4 = prof.gpu_total_gb < 30.0
     return {
         "vllm_max_num_seqs": 64 if is_14b_m2 else 512,
-        "cache_bs_m2": min(requested_cache_bs, 8) if is_14b_m2 else (min(requested_cache_bs, 12) if is_mid_m2 else requested_cache_bs),
-        "cache_bs_m1": min(requested_cache_bs, 8) if (is_14b_m1 or (prof.gpu_total_gb < 30.0 and is_mid_m1)) else min(16, requested_cache_bs),
-        "softmax_chunk": 512 if (is_14b_m2 or is_14b_m1 or is_mid_m2) else 2048,
-        "grad_ckpt": bool(requested_grad_ckpt or is_14b_m2 or is_mid_m2),
-        "micro_bs": min(requested_micro_bs, 2 if is_14b_m2 else (4 if is_mid_m2 else requested_micro_bs)),
+        "cache_bs_m2": min(requested_cache_bs, 8) if is_14b_m2 else (min(requested_cache_bs, 12) if (is_mid_m2 or (is_l4 and is_4b_m2)) else requested_cache_bs),
+        "cache_bs_m1": min(requested_cache_bs, 8) if (is_14b_m1 or (is_l4 and is_mid_m1)) else min(16, requested_cache_bs),
+        "softmax_chunk": 512 if (is_14b_m2 or is_14b_m1 or is_mid_m2 or (is_l4 and is_mid_m1)) else 2048,
+        "grad_ckpt": bool(requested_grad_ckpt or is_14b_m2 or is_mid_m2 or (is_l4 and is_4b_m2)),
+        "micro_bs": min(requested_micro_bs, 2 if is_14b_m2 else (4 if (is_mid_m2 or (is_l4 and is_4b_m2)) else requested_micro_bs)),
     }
 
 
@@ -341,9 +367,9 @@ def can_colocate_vllm_rollouts(
     # 40GB A100: <=4B (~8 GB weights) fits comfortably with 0.35 (~14 GB), leaving ~26 GB for trainer
     if prof.gpu_total_gb >= 38.0 and not is_mid_7b_9b_model(model_id):
         return True, 0.35
-    # 24GB L4: <=2B (0.6B=1.2GB, 1.7B=3.4GB) fits cleanly with 0.30-0.35 (~6.7-7.9 GB), leaving ~14-16 GB for trainer
+    # 24GB L4: <=2B (0.6B=1.2GB, 1.7B=3.4GB) fits cleanly with 0.30 (~6.75 GB), leaving ~15.7 GB for trainer
     if prof.gpu_total_gb >= 20.0 and _is_small_2b_or_less_model(model_id):
-        return True, (0.30 if "0.6b" in model_id.lower() else 0.35)
+        return True, 0.30
     return False, 0.0
 
 
@@ -357,9 +383,9 @@ def can_colocate_vllm_rollouts_with_sleep(
     """Extended colocation check returning (enabled, vllm_gpu_memory_utilization, use_sleep_mode).
 
     Enables level-1 vLLM sleep + pinned CPU student offload for:
-      - 14B+ standard CausalLMs on >=70GB GPUs with >=90GB host RAM
-      - 7B-9B standard CausalLMs on 40GB-class GPUs with >=48GB host RAM
-      - 3B-4B standard CausalLMs on 24GB-class GPUs (L4) with >=40GB host RAM
+      - 14B+ standard CausalLMs on >=70GB GPUs with >=90GB host RAM (0.65 util -> 52GB while student offloaded)
+      - 7B-9B standard CausalLMs on 40GB-class GPUs with >=48GB host RAM (0.62 util)
+      - 3B-4B standard CausalLMs on 24GB-class GPUs (L4) with >=40GB host RAM (0.72 util -> 1-wave 32x768 rollouts!)
     """
     prof = profile or get_gpu_profile()
     ok, util = can_colocate_vllm_rollouts(
@@ -370,9 +396,9 @@ def can_colocate_vllm_rollouts_with_sleep(
     if lora_rank <= 0 or is_hybrid_or_vlm_model(model_id) or has_teachers_in_vram:
         return False, 0.0, False
     if prof.is_80gb_class and is_14b_plus_model(model_id) and prof.host_ram_gb >= 90.0:
-        return True, 0.52, True
+        return True, 0.65, True
     if prof.gpu_total_gb >= 38.0 and not prof.is_80gb_class and is_mid_7b_9b_model(model_id) and prof.host_ram_gb >= 48.0:
-        return True, 0.55, True
+        return True, 0.62, True
     if (
         20.0 <= prof.gpu_total_gb < 38.0
         and not is_14b_plus_model(model_id)
@@ -380,5 +406,5 @@ def can_colocate_vllm_rollouts_with_sleep(
         and any(tok in model_id.lower() for tok in ("4b", "3b"))
         and prof.host_ram_gb >= 40.0
     ):
-        return True, 0.55, True
+        return True, 0.72, True
     return False, 0.0, False

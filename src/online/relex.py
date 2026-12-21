@@ -224,26 +224,25 @@ def extrapolate_relex_lora_to_safetensors_dir(
     deltas: dict[str, torch.Tensor] = {}
     explained: list[float] = []
     for mod_name in lora_step_sds[0][1].keys():
-        Bs = [snap[mod_name]["lora_B"].to(dev, torch.float32) for _, snap in lora_step_sds]
-        As = [snap[mod_name]["lora_A"].to(dev, torch.float32) for _, snap in lora_step_sds]
-        r = As[0].shape[0]
-        Bc = torch.cat(Bs, dim=1)
-        Ac = torch.cat(As, dim=0)
+        r = lora_step_sds[0][1][mod_name]["lora_A"].shape[0]
+        # Concatenate on CPU first -> 20x fewer H2D transfers at half the PCIe bytes!
+        Bc = torch.cat([snap[mod_name]["lora_B"] for _, snap in lora_step_sds], dim=1).to(dev, non_blocking=True).float()
+        Ac = torch.cat([snap[mod_name]["lora_A"] for _, snap in lora_step_sds], dim=0).to(dev, non_blocking=True).float()
         P = (Bc.T @ Bc) * (Ac @ Ac.T).T
         G = P.reshape(K, r, K, r).sum(dim=(1, 3))
-        u1, sigma, ev = _rank1_from_gram(G)
+        u1, sigma, ev = _rank1_from_gram(G.cpu())
         if sigma < 1e-12:
-            del Bs, As, Bc, Ac, P
+            del Bc, Ac, P
             continue
         explained.append(ev)
         c = sigma * u1
         a, b = _affine_ols(ts, c)
         c_T = a * float(target_step) + b
-        w = (c_T * u1 / sigma).to(torch.float32)
+        w = (c_T * u1 / sigma).to(device=dev, dtype=torch.float32)
         delta = ((Bc * w.repeat_interleave(r).unsqueeze(0)) @ Ac).to(device="cpu", dtype=torch.bfloat16)
         wkey = mod_name if mod_name.endswith(".weight") else f"{mod_name}.weight"
         deltas[wkey] = delta
-        del Bs, As, Bc, Ac, P
+        del Bc, Ac, P
     stats = _stats(explained, target_step, steps)
     ok = _patch_safetensors_dir(base_model, revision, deltas, out_dir)
     del deltas

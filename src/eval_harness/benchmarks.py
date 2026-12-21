@@ -154,6 +154,17 @@ def _require_datasets():
     return load_dataset
 
 
+SUITE_ALIASES: dict[str, str] = {
+    "mmlu_500": "mmlu_nonmath",
+}
+
+
+def canonical_suite_name(name: str) -> str:
+    """Map CLI suite aliases (e.g. 'mmlu_500') to the canonical BenchmarkSpec.name ('mmlu_nonmath')."""
+    k = name.strip().lower()
+    return SUITE_ALIASES.get(k, k)
+
+
 def load_benchmark(
     name: str,
     *,

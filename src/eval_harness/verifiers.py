@@ -540,18 +540,21 @@ def _ensure_fork_sandbox_preimports() -> None:
     _FORK_SANDBOX_READY = True
 
 
-def _run_py_file_fork_isolated(
-    tmp_path: str,
+def _run_py_script_fork_isolated(
+    script: str,
     *,
     timeout_sec: float = 3.0,
     mem_limit_mb: int = 1024,
 ) -> tuple[bool, str]:
-    """Ultra-fast (~0.8ms) fork-based sandbox for dedicated CUDA-free verifier workers (no stdin needed)."""
+    """Ultra-fast (~0.5ms) in-memory fork sandbox for CUDA-free verifier workers (zero temp files!)."""
     import resource
-    import runpy
     import time as _time
 
     _ensure_fork_sandbox_preimports()
+    try:
+        code_obj = compile(script, "<sol>", "exec")
+    except SyntaxError:
+        return False, ""
     cpu_sec = max(1, int(math.ceil(timeout_sec)) + 1)
     mem_bytes = int(mem_limit_mb) * 1024 * 1024 if mem_limit_mb > 0 else 0
 
@@ -574,8 +577,8 @@ def _run_py_file_fork_isolated(
                     resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
                 except (ValueError, OSError):
                     pass
-            sys.argv = [tmp_path]
-            runpy.run_path(tmp_path, run_name="__main__")
+            sys.argv = ["<sol>"]
+            exec(code_obj, {"__name__": "__main__"})
             os._exit(0)
         except SystemExit as se:
             code = se.code if isinstance(se.code, int) else (0 if se.code is None else 1)
@@ -584,6 +587,7 @@ def _run_py_file_fork_isolated(
             os._exit(1)
 
     deadline = _time.monotonic() + float(timeout_sec)
+    sleep_s = 0.0005
     try:
         while True:
             wpid, status = os.waitpid(pid, os.WNOHANG)
@@ -599,7 +603,8 @@ def _run_py_file_fork_isolated(
                 except ChildProcessError:
                     pass
                 return False, ""
-            _time.sleep(0.004)
+            _time.sleep(sleep_s)
+            sleep_s = min(0.01, sleep_s * 1.5)
     except BaseException:
         try:
             os.killpg(pid, signal.SIGKILL)
@@ -610,6 +615,16 @@ def _run_py_file_fork_isolated(
         except ChildProcessError:
             pass
         raise
+
+
+def _run_py_file_fork_isolated(
+    tmp_path: str,
+    *,
+    timeout_sec: float = 3.0,
+    mem_limit_mb: int = 1024,
+) -> tuple[bool, str]:
+    with open(tmp_path, "r", encoding="utf-8", errors="ignore") as f:
+        return _run_py_script_fork_isolated(f.read(), timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
 
 
 def _run_py_file_isolated(
@@ -689,6 +704,19 @@ def run_code_test_isolated(
     Returns (passed, stdout). Kills the entire process group on timeout so runaway
     child processes cannot leak.
     """
+    import threading as _threading
+
+    if (
+        stdin_data is None
+        and os.environ.get("RLVR_FAST_FORK_SANDBOX") == "1"
+        and hasattr(os, "fork")
+        and _threading.active_count() == 1
+    ):
+        slot = _SANDBOX_SLOTS.acquire()
+        try:
+            return _run_py_script_fork_isolated(script, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
+        finally:
+            _SANDBOX_SLOTS.release(slot)
     if not _syntax_valid(script):
         return False, ""
     tmp_path = None
@@ -744,7 +772,7 @@ def verify_code_scripts_parallel(
     uniq: dict[str, int] = {}
     order = [uniq.setdefault(s.replace("\r\n", "\n").strip(), len(uniq)) for s in scripts]
     uniq_list = list(uniq)
-    workers = max_workers or min(64, max(4, effective_cpu_count() // 2))
+    workers = max_workers or min(64, max(4, _default_slot_count()))
 
     # Fast path: single-threaded CUDA-free verifier helper -> pre-import numpy & fork worker pool!
     if (
@@ -773,10 +801,20 @@ def verify_code_scripts_parallel(
 
         if to_run_args:
             t0 = _time.time()
+            # Deterministically interleave scripts so slow/timeout problems spread evenly across all workers
+            # instead of bunching 50 consecutive timeouts onto a single straggler worker!
+            import random as _random
+
+            perm = list(range(len(to_run_args)))
+            _random.Random(42).shuffle(perm)
+            shuf_args = [to_run_args[p_i] for p_i in perm]
             fork_ctx = mp.get_context("fork")
-            n_proc = min(workers, len(to_run_args))
+            n_proc = min(workers, len(shuf_args))
             with fork_ctx.Pool(processes=n_proc) as pool:
-                res_list = pool.map(_fork_worker_eval_script, to_run_args, chunksize=max(1, len(to_run_args) // (n_proc * 4)))
+                shuf_res = pool.map(_fork_worker_eval_script, shuf_args, chunksize=2)
+            res_list = [False] * len(to_run_args)
+            for p_i, ok in zip(perm, shuf_res):
+                res_list[p_i] = bool(ok)
             for idx, ck, ok in zip(to_run_idx, to_run_keys, res_list):
                 verdicts[idx] = bool(ok)
                 if len(_CODE_VERDICT_CACHE) < _CODE_VERDICT_CACHE_MAX:

@@ -42,14 +42,17 @@ class RankKLinear(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out = self.base(x)
-        if self.scale == 0.0:
+        scale = self.scale
+        if scale == 0.0:
             return out
         # Cast tiny (r, d) adapter factors to x.dtype instead of copying huge (B, L, d) activations to fp32.
-        # Keeps fp32 master parameters for AdamW while running on native BF16 Tensor Cores.
+        # Scale tiny lora_A (only when scale != 1.0) and fuse out + h @ B^T via torch.addmm to save HBM bandwidth.
         a = self.lora_A.to(dtype=x.dtype)
+        if scale != 1.0:
+            a = a * scale
         b = self.lora_B.to(dtype=x.dtype)
-        delta = F.linear(F.linear(x, a), b) * self.scale
-        return out + delta
+        h = F.linear(x, a)
+        return torch.addmm(out.reshape(-1, self.out_features), h.reshape(-1, self.rank), b.t()).view_as(out)
 
 
 def attach_rank_adapters(

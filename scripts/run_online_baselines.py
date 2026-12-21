@@ -63,6 +63,7 @@ from src.eval_harness.gpu_profile import (
 )
 from src.eval_harness.model_loader import (
     AdapterSpec,
+    LazyMergedDir,
     PreMergedDir,
     _choose_fast_merge_dir,
     _estimate_model_merge_bytes,
@@ -482,19 +483,20 @@ def score_topk_logprobs_batched(
             for cs in range(0, n_resp, chunk_sz):
                 ce = min(n_resp, cs + chunk_sz)
                 if use_chunked_lm:
-                    ch = (
-                        F.linear(h_sel[cs:ce], w_eff, b_eff).float()
+                    ch_raw = (
+                        F.linear(h_sel[cs:ce], w_eff, b_eff)
                         if w_eff is not None
-                        else lm_head(h_sel[cs:ce])[:, :shared_vocab].float()
+                        else lm_head(h_sel[cs:ce])[:, :shared_vocab]
                     )
                 else:
-                    ch = lg_resp[cs:ce].float()
+                    ch_raw = lg_resp[cs:ce]
+                tlg_raw, tid = torch.topk(ch_raw, k=top_k, dim=-1)
+                ch = ch_raw.float()
                 log_z = torch.logsumexp(ch, dim=-1, keepdim=True)
-                tlg, tid = torch.topk(ch, k=top_k, dim=-1)
-                lp_chunks.append((tlg - log_z).cpu())
-                id_chunks.append(tid.to(torch.int32).cpu())
-            lp_flat = torch.cat(lp_chunks, dim=0)
-            id_flat = torch.cat(id_chunks, dim=0)
+                lp_chunks.append(tlg_raw.float() - log_z)
+                id_chunks.append(tid.to(torch.int32))
+            lp_flat = torch.cat(lp_chunks, dim=0).cpu()
+            id_flat = torch.cat(id_chunks, dim=0).cpu()
         else:
             flat_tidx = torch.cat([top_idx_list[i].long() for i in idxs], dim=0).to(device, non_blocking=True)
             lp_chunks = []
@@ -509,8 +511,8 @@ def score_topk_logprobs_batched(
                 else:
                     ch = lg_resp[cs:ce].float()
                 log_z = torch.logsumexp(ch, dim=-1, keepdim=True)
-                lp_chunks.append((ch.gather(-1, flat_tidx[cs:ce]) - log_z).cpu())
-            lp_flat = torch.cat(lp_chunks, dim=0)
+                lp_chunks.append(ch.gather(-1, flat_tidx[cs:ce]) - log_z)
+            lp_flat = torch.cat(lp_chunks, dim=0).cpu()
             id_flat = None
 
         off = 0
@@ -528,11 +530,11 @@ def _set_lora_scale(lora_ads, scale: float) -> None:
 
 
 def _snapshot_lora_dict(lora_ads) -> dict[str, dict[str, torch.Tensor]]:
-    # Store RELEX snapshots in bf16 (halves 14B 20-step RAM from ~20 GB -> ~10 GB with identical Gram SVD)
+    # Cast to bf16 on GPU first (halves PCIe D2H bytes, avoids redundant CPU .clone()!)
     return {
         k: {
-            "lora_A": v.lora_A.detach().to(device="cpu", dtype=torch.bfloat16).clone(),
-            "lora_B": v.lora_B.detach().to(device="cpu", dtype=torch.bfloat16).clone(),
+            "lora_A": v.lora_A.detach().to(dtype=torch.bfloat16).cpu(),
+            "lora_B": v.lora_B.detach().to(dtype=torch.bfloat16).cpu(),
         }
         for k, v in lora_ads.items()
     }
@@ -620,8 +622,19 @@ def _run_fused_opd_multirun(args) -> None:
         else:
             eff_grad_ckpt = True
             eff_micro_bs = max(eff_micro_bs, 8)
+    elif gpu_prof.gpu_total_gb < 30.0:
+        # 24GB L4 VRAM safety guard: prevents guaranteed step-1 OOM on 4B & long-rollout 1.7B!
+        if is_14b_m2 or is_mid_m2 or is_hyb_m2 or any(t in args.m2_base.lower() for t in ("4b", "3b")):
+            eff_grad_ckpt = True
+            eff_micro_bs = min(max(eff_micro_bs, 4), 4)
+        elif "0.6b" in args.m2_base.lower():
+            eff_grad_ckpt = False
+            eff_micro_bs = max(eff_micro_bs, 8)
+        else:
+            eff_grad_ckpt = False
+            eff_micro_bs = min(eff_micro_bs, 2)
     args.train_micro_batch_size = eff_micro_bs
-    lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 256
+    lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 512
 
     def _est_model_gb(mid: str | None) -> float:
         if not mid:
@@ -632,6 +645,8 @@ def _run_fused_opd_multirun(args) -> None:
             return 16.0
         if any(t in mid.lower() for t in ("4b", "3b")):
             return 8.5
+        if "0.6b" in mid.lower():
+            return 1.5
         return 3.5
 
     eff_offload_teachers = bool(args.offload_teachers)
@@ -673,7 +688,13 @@ def _run_fused_opd_multirun(args) -> None:
         and gpu_total_gb < 50.0
         and (_est_model_gb(args.m2_base) + _est_model_gb(args.m1_base) + 6.0 > gpu_total_gb)
     )
-    use_vllm_sleep = bool(want_vllm_rollouts and (auto_vllm_sleep or (args.offload_teachers and gpu_total_gb < 50.0)))
+    _vllm_live_gb = gpu_total_gb * (auto_vllm_util if auto_vllm_util > 0 else 0.30)
+    _need_opd_vllm_sleep = bool(
+        args.offload_teachers
+        and gpu_total_gb < 50.0
+        and (_vllm_live_gb + _est_model_gb(args.m1_base) + (0.0 if need_student_offload else _est_model_gb(args.m2_base)) + 4.5 > gpu_total_gb)
+    )
+    use_vllm_sleep = bool(want_vllm_rollouts and (auto_vllm_sleep or _need_opd_vllm_sleep))
     score_bs = (
         32
         if (gpu_prof.is_80gb_class and not is_14b_m2 and not is_14b_tea_flag)
@@ -688,7 +709,7 @@ def _run_fused_opd_multirun(args) -> None:
     m1_base_mdl, m1_rl_mdl = None, None
     m1_base_offload, m1_rl_offload = None, None
     stream_teachers_from_disk = False
-    need_pin_ram = 95.0 if is_14b_tea_flag else (40.0 if is_mid_tea_flag else 16.0)
+    need_pin_ram = 72.0 if is_14b_tea_flag else (40.0 if is_mid_tea_flag else 16.0)
     can_pin_teachers = (not args.offload_teachers) or (gpu_prof.host_ram_gb >= need_pin_ram)
     if can_pin_teachers:
         m1_base_mdl = load_text_causal_lm(
@@ -1120,7 +1141,18 @@ def _run_fused_grpo_multirun(args) -> None:
             eff_micro_bs = max(eff_micro_bs, 4)
         else:
             eff_grad_ckpt = True
+            eff_micro_bs = max(eff_micro_bs, 16 if is_14b_m2 else 8)
+    elif gpu_prof.gpu_total_gb < 30.0:
+        # 24GB L4 VRAM safety guard: prevents guaranteed step-1 OOM on 4B & long-rollout 1.7B!
+        if is_14b_m2 or is_mid_m2 or is_hyb_m2 or any(t in args.m2_base.lower() for t in ("4b", "3b")):
+            eff_grad_ckpt = True
+            eff_micro_bs = min(max(eff_micro_bs, 4), 4)
+        elif "0.6b" in args.m2_base.lower():
+            eff_grad_ckpt = False
             eff_micro_bs = max(eff_micro_bs, 8)
+        else:
+            eff_grad_ckpt = False
+            eff_micro_bs = min(eff_micro_bs, 2)
     args.train_micro_batch_size = eff_micro_bs
     lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 512
     score_bs = 32 if (gpu_prof.is_80gb_class and not is_14b_m2) else (16 if (gpu_prof.is_80gb_class or (not is_14b_m2 and not is_mid_m2)) else 4)
@@ -1357,32 +1389,40 @@ def _run_fused_grpo_multirun(args) -> None:
                         if eff_grad_ckpt and hasattr(student, "gradient_checkpointing_enable"):
                             student.gradient_checkpointing_enable()
 
-                    rew_list = []
-                    if args.domain == "code":
-                        flat_scripts = []
-                        for pi, test_code in enumerate(golds):
-                            for r in rollouts[pi * G : (pi + 1) * G]:
-                                code = extract_python_code(r["text"])
-                                flat_scripts.append(f"{code}\n\n{test_code}\n")
-                        passed = verify_code_scripts_parallel(flat_scripts, timeout_sec=3.0, mem_limit_mb=1024)
-                        for pi in range(len(golds)):
-                            rew_list.append([1.0 if ok else 0.0 for ok in passed[pi * G : (pi + 1) * G]])
-                    else:
-                        for pi, g in enumerate(golds):
-                            grp = rollouts[pi * G : (pi + 1) * G]
-                            rew_list.append([1.0 if math_answers_match(extract_boxed(r["text"]), g) else 0.0 for r in grp])
-                    rewards = torch.tensor(rew_list, dtype=torch.float32)
-                    advs = compute_grpo_advantages(rewards, dr_grpo=True).reshape(-1)
+                    # Overlap CPU reward verification (code subprocesses / SymPy math) with GPU reference scoring!
+                    import concurrent.futures as _cf
+
+                    def _compute_rewards_and_advs(_rollouts=rollouts, _golds=golds):
+                        _rl = []
+                        if args.domain == "code":
+                            flat_scripts = []
+                            for pi, test_code in enumerate(_golds):
+                                for r in _rollouts[pi * G : (pi + 1) * G]:
+                                    code = extract_python_code(r["text"])
+                                    flat_scripts.append(f"{code}\n\n{test_code}\n")
+                            passed = verify_code_scripts_parallel(flat_scripts, timeout_sec=3.0, mem_limit_mb=1024)
+                            for pi in range(len(_golds)):
+                                _rl.append([1.0 if ok else 0.0 for ok in passed[pi * G : (pi + 1) * G]])
+                        else:
+                            for pi, g in enumerate(_golds):
+                                grp = _rollouts[pi * G : (pi + 1) * G]
+                                _rl.append([1.0 if math_answers_match(extract_boxed(r["text"]), g) else 0.0 for r in grp])
+                        _rews = torch.tensor(_rl, dtype=torch.float32)
+                        return _rews, compute_grpo_advantages(_rews, dr_grpo=True).reshape(-1)
 
                     skip_ref_pass = bool(step == 1 or float(args.kl_coef) <= 0.0)
                     if skip_ref_pass:
+                        rewards, advs = _compute_rewards_and_advs()
                         lp_ref_list = None
                     else:
-                        _set_lora_scale(lora_ads, 0.0)
-                        lp_ref_list = score_chosen_logprobs_batched(
-                            student, rollouts, shared_vocab=None, pad_token_id=tok.pad_token_id, batch_size=score_bs
-                        )
-                        _set_lora_scale(lora_ads, 1.0)
+                        with _cf.ThreadPoolExecutor(max_workers=1) as _rew_ex:
+                            _rew_fut = _rew_ex.submit(_compute_rewards_and_advs)
+                            _set_lora_scale(lora_ads, 0.0)
+                            lp_ref_list = score_chosen_logprobs_batched(
+                                student, rollouts, shared_vocab=None, pad_token_id=tok.pad_token_id, batch_size=score_bs
+                            )
+                            _set_lora_scale(lora_ads, 1.0)
+                            rewards, advs = _rew_fut.result()
 
                     student.train()
                     _set_use_cache(student, False)
@@ -1611,68 +1651,31 @@ def _run_fused_grpo_multirun(args) -> None:
                     relex_snap_paths[s_id].unlink(missing_ok=True)
 
             try:
-                if can_unify_relex:
-                    unified_vars: list[tuple[str, Any, int]] = list(shard_lora_vars)
-                    for s_id in shard_relex_seeds:
-                        rdir = _build_relex_dir(s_id)
-                        built_relex_dirs[s_id] = rdir
-                        unified_vars.append((f"s{s_id}__relex", PreMergedDir(str(rdir)), s_id))
-                    if unified_vars:
-                        evaluate_variants_single_vllm_session(
-                            base_model=args.m2_base,
-                            revision=args.m2_revision,
-                            variants=unified_vars,
-                            suites=args.suites,
-                            prompt_mode=args.prompt_mode,
-                            seed=pending_seeds[0],
-                            max_model_len=eval_max_len,
-                            max_num_seqs=rec_seqs,
-                            max_num_batched_tokens=rec_batched,
-                            max_new_tokens_override=args.eval_max_new_tokens,
-                            max_lora_rank=max(32, args.lora_rank),
-                            max_loras=max(1, min(8, len(unified_vars))),
-                            gpu_memory_utilization=args.gpu_mem_util,
-                            on_variant_done=_on_any_done,
-                            release_gpu_when_generated=True,
-                        )
-                else:
-                    if shard_lora_vars:
-                        evaluate_variants_single_vllm_session(
-                            base_model=args.m2_base,
-                            revision=args.m2_revision,
-                            variants=shard_lora_vars,
-                            suites=args.suites,
-                            prompt_mode=args.prompt_mode,
-                            seed=pending_seeds[0],
-                            max_model_len=eval_max_len,
-                            max_num_seqs=rec_seqs,
-                            max_num_batched_tokens=rec_batched,
-                            max_new_tokens_override=args.eval_max_new_tokens,
-                            max_lora_rank=max(32, args.lora_rank),
-                            max_loras=max(1, min(8, len(shard_lora_vars))),
-                            gpu_memory_utilization=args.gpu_mem_util,
-                            on_variant_done=_on_any_done,
-                            release_gpu_when_generated=(not shard_relex_seeds),
-                        )
-                    for r_idx, s_id in enumerate(shard_relex_seeds):
-                        rdir = _build_relex_dir(s_id)
-                        try:
-                            evaluate_variants_single_vllm_session(
-                                base_model=str(rdir),
-                                variants=[(f"s{s_id}__relex", [])],
-                                suites=args.suites,
-                                prompt_mode=args.prompt_mode,
-                                seed=s_id,
-                                max_model_len=eval_max_len,
-                                max_num_seqs=rec_seqs,
-                                max_num_batched_tokens=rec_batched,
-                                max_new_tokens_override=args.eval_max_new_tokens,
-                                gpu_memory_utilization=args.gpu_mem_util,
-                                on_variant_done=_on_any_done,
-                                release_gpu_when_generated=(r_idx == len(shard_relex_seeds) - 1),
-                            )
-                        finally:
-                            shutil.rmtree(rdir, ignore_errors=True)
+                # Always unify curve + final + RELEX into ONE single vLLM engine via LazyMergedDir!
+                # Each RELEX dir is built right before reload_weights and deleted immediately after (<=1x /dev/shm!).
+                unified_vars: list[tuple[str, Any, int]] = list(shard_lora_vars)
+                for s_id in shard_relex_seeds:
+                    unified_vars.append(
+                        (f"s{s_id}__relex", LazyMergedDir(builder=(lambda _sid=s_id: str(_build_relex_dir(_sid)))), s_id)
+                    )
+                if unified_vars:
+                    evaluate_variants_single_vllm_session(
+                        base_model=args.m2_base,
+                        revision=args.m2_revision,
+                        variants=unified_vars,
+                        suites=args.suites,
+                        prompt_mode=args.prompt_mode,
+                        seed=pending_seeds[0],
+                        max_model_len=eval_max_len,
+                        max_num_seqs=rec_seqs,
+                        max_num_batched_tokens=rec_batched,
+                        max_new_tokens_override=args.eval_max_new_tokens,
+                        max_lora_rank=max(32, args.lora_rank),
+                        max_loras=max(1, min(8, len(unified_vars))),
+                        gpu_memory_utilization=args.gpu_mem_util,
+                        on_variant_done=_on_any_done,
+                        release_gpu_when_generated=True,
+                    )
             finally:
                 for rdir in built_relex_dirs.values():
                     shutil.rmtree(rdir, ignore_errors=True)
@@ -1802,9 +1805,20 @@ def main() -> None:
             eff_micro_bs = max(eff_micro_bs, 4)
         else:
             eff_grad_ckpt = True
+            eff_micro_bs = max(eff_micro_bs, 16 if is_14b_m2 else 8)
+    elif gpu_prof.gpu_total_gb < 30.0:
+        # 24GB L4 VRAM safety guard: prevents guaranteed step-1 OOM on 4B & long-rollout 1.7B!
+        if is_14b_m2 or is_mid_m2 or is_hyb_m2 or any(t in args.m2_base.lower() for t in ("4b", "3b")):
+            eff_grad_ckpt = True
+            eff_micro_bs = min(max(eff_micro_bs, 4), 4)
+        elif "0.6b" in args.m2_base.lower():
+            eff_grad_ckpt = False
             eff_micro_bs = max(eff_micro_bs, 8)
+        else:
+            eff_grad_ckpt = False
+            eff_micro_bs = min(eff_micro_bs, 2)
     args.train_micro_batch_size = eff_micro_bs
-    lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 256
+    lm_chunk_sz = 1024 if (gpu_prof.is_80gb_class and len(tok) <= 160000) else 512
 
     # Auto-keep teachers permanently in VRAM on 80GB when student + 2*teachers + colocated vLLM < 66 GB!
     def _est_model_gb(mid: str | None) -> float:
@@ -1816,6 +1830,8 @@ def main() -> None:
             return 16.0
         if any(t in mid.lower() for t in ("4b", "3b")):
             return 8.5
+        if "0.6b" in mid.lower():
+            return 1.5
         return 3.5
 
     eff_offload_teachers = bool(args.offload_teachers)
@@ -1859,10 +1875,20 @@ def main() -> None:
         args.m2_base, args.lora_rank, has_teachers_in_vram=teachers_in_vram, profile=gpu_prof
     )
     want_vllm_rollouts = auto_vllm_ok if args.vllm_rollouts is None else bool(args.vllm_rollouts and args.lora_rank > 0)
-    use_vllm_sleep = bool(
-        want_vllm_rollouts
-        and (auto_vllm_sleep or (args.offload_teachers and args.method in ("direct_opd", "s2d_opd") and gpu_total_gb < 50.0))
+    _need_stu_off_pre = bool(
+        args.offload_teachers
+        and args.method in ("direct_opd", "s2d_opd")
+        and gpu_total_gb < 50.0
+        and (_est_model_gb(args.m2_base) + _est_model_gb(args.m1_base) + 6.0 > gpu_total_gb)
     )
+    _vllm_live_gb_s = gpu_total_gb * (auto_vllm_util if auto_vllm_util > 0 else 0.30)
+    _need_opd_vllm_sleep_s = bool(
+        args.offload_teachers
+        and args.method in ("direct_opd", "s2d_opd")
+        and gpu_total_gb < 50.0
+        and (_vllm_live_gb_s + _est_model_gb(args.m1_base) + (0.0 if _need_stu_off_pre else _est_model_gb(args.m2_base)) + 4.5 > gpu_total_gb)
+    )
+    use_vllm_sleep = bool(want_vllm_rollouts and (auto_vllm_sleep or _need_opd_vllm_sleep_s))
 
     # Persist warmstart_base ONLY when actually needed; prefer /dev/shm FastSafetensorsMerge (~2-4s vs ~25s disk write!)
     lora_eval_base_dir: Path | None = None
@@ -1939,7 +1965,7 @@ def main() -> None:
     stream_teachers_from_disk = False
     if args.method in ("direct_opd", "s2d_opd"):
         is_14b_tea = is_14b_plus_model(args.m1_base)
-        need_pin_ram = 95.0 if is_14b_tea else (40.0 if is_mid_tea_flag else 16.0)
+        need_pin_ram = 72.0 if is_14b_tea else (40.0 if is_mid_tea_flag else 16.0)
         can_pin_teachers = (not args.offload_teachers) or (gpu_prof.host_ram_gb >= need_pin_ram)
         if can_pin_teachers:
             m1_base_mdl = load_text_causal_lm(

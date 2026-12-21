@@ -26,7 +26,11 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.eval_harness.accounting import ComputeTracker
-from .offline_compiler import _build_response_gather_indices, forward_selected_chosen_logprobs
+from .offline_compiler import (
+    _build_response_gather_indices,
+    _can_omit_right_pad_mask,
+    forward_selected_chosen_logprobs,
+)
 from .rank_adapter import RankKLinear, save_rank_adapters
 
 
@@ -74,18 +78,19 @@ def _batch_sequence_logps(
         msk_cpu[bi, :l] = 1
 
     inp = inp_cpu.to(device, non_blocking=True)
-    msk = msk_cpu.to(device, non_blocking=True)
+    # Right-padded causal models never attend to right-pad tokens -> attention_mask=None unlocks PyTorch FlashAttention on L4 SDPA!
+    msk = None if _can_omit_right_pad_mask(model) else msk_cpu.to(device, non_blocking=True)
     b_idx, p_idx, g_lens = _build_response_gather_indices(seqs, list(range(len(seqs))), device)
     t_ids = inp[b_idx, p_idx + 1]
     tok_lp = forward_selected_chosen_logprobs(model, inp, msk, b_idx, p_idx, t_ids, chunk_size=chunk_size)
 
-    seq_lps: list[torch.Tensor] = []
-    off = 0
-    for gl in g_lens:
-        seg = tok_lp[off : off + gl]
-        seq_lps.append(seg.mean() if return_mean_per_token else seg.sum())
-        off += gl
-    return torch.stack(seq_lps, dim=0), g_lens
+    # Single vectorized scatter_add_ reduction instead of Python per-sequence loop
+    seq_lps = torch.zeros(len(g_lens), dtype=tok_lp.dtype, device=tok_lp.device)
+    seq_lps.scatter_add_(0, b_idx, tok_lp)
+    if return_mean_per_token:
+        denoms = torch.tensor(g_lens, dtype=tok_lp.dtype, device=tok_lp.device).clamp_min(1.0)
+        seq_lps = seq_lps / denoms
+    return seq_lps, g_lens
 
 
 def fit_rank1_offline_sft(
@@ -310,14 +315,29 @@ def fit_rank1_offline_dpo(
             for mst in range(0, b_len, micro_batch_size):
                 sub_idxs = b_idxs[mst : mst + micro_batch_size]
                 k_sub = len(sub_idxs)
-                mb_both = [chosen_seqs[i] for i in sub_idxs] + [rejected_seqs[i] for i in sub_idxs]
+                mb_w = [chosen_seqs[i] for i in sub_idxs]
+                mb_l = [rejected_seqs[i] for i in sub_idxs]
+                max_w = max(int(len(s["ids"])) for s in mb_w)
+                max_l = max(int(len(s["ids"])) for s in mb_l)
 
-                # Single concatenated backbone forward for chosen + rejected (50% fewer kernel launches!)
-                pi_both, _ = _batch_sequence_logps(
-                    student, mb_both, pad_token_id=pad_token_id, device=device,
-                    return_mean_per_token=length_normalize, chunk_size=lm_chunk,
-                )
-                pi_w, pi_l = pi_both[:k_sub], pi_both[k_sub:]
+                # Smart DPO split: when chosen & rejected lengths differ sharply, splitting avoids padding
+                # all short chosen seqs to max_l (up to 35% fewer FLOPs & 50% lower peak activation VRAM!).
+                if (max_w + max_l) < 1.70 * max(max_w, max_l):
+                    pi_w, _ = _batch_sequence_logps(
+                        student, mb_w, pad_token_id=pad_token_id, device=device,
+                        return_mean_per_token=length_normalize, chunk_size=lm_chunk,
+                    )
+                    pi_l, _ = _batch_sequence_logps(
+                        student, mb_l, pad_token_id=pad_token_id, device=device,
+                        return_mean_per_token=length_normalize, chunk_size=lm_chunk,
+                    )
+                    pi_both = None
+                else:
+                    pi_both, _ = _batch_sequence_logps(
+                        student, mb_w + mb_l, pad_token_id=pad_token_id, device=device,
+                        return_mean_per_token=length_normalize, chunk_size=lm_chunk,
+                    )
+                    pi_w, pi_l = pi_both[:k_sub], pi_both[k_sub:]
                 rw = ref_lp_w[sub_idxs]
                 rl = ref_lp_l[sub_idxs]
 

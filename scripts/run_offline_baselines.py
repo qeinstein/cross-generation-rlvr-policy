@@ -303,27 +303,37 @@ def main() -> None:
         _cleanup_gpu()
 
     # 3. Fit Rank-1 LoRA SFT & DPO for ALL seeds in ONE student model load!
+    from src.eval_harness.gpu_profile import is_hybrid_or_vlm_model
+
     prof = get_gpu_profile()
     is_4b_m2 = (not _is_mid_or_large_model(args.m2_base)) and any(tok in args.m2_base.lower() for tok in ("4b", "3b"))
-    use_grad_ckpt = bool(
-        args.grad_checkpointing
-        or _is_large_model(args.m2_base)
-        or (not prof.is_80gb_class and _is_mid_or_large_model(args.m2_base))
-        or (prof.gpu_total_gb < 30.0 and is_4b_m2)
-    )
-    if prof.is_80gb_class:
-        sft_mb = 4 if _is_large_model(args.m2_base) else 16
-        dpo_mb = 2 if _is_large_model(args.m2_base) else 8
-    elif _is_large_model(args.m2_base):
-        sft_mb = min(args.micro_batch_size, 2)
-        dpo_mb = 1
-    elif _is_mid_or_large_model(args.m2_base) or is_4b_m2:
-        sft_mb = args.micro_batch_size
-        dpo_mb = max(1, args.micro_batch_size // 2)
+    is_hyb_m2 = is_hybrid_or_vlm_model(args.m2_base)
+    force_gc = os.environ.get("RLVR_FORCE_GRAD_CKPT", "").strip() == "1"
+    if prof.is_80gb_class and _is_mid_or_large_model(args.m2_base) and not _is_large_model(args.m2_base) and not is_hyb_m2:
+        # Non-hybrid 7B-8B fits in ~41GB without grad checkpointing on 80GB (1.35x-1.45x faster!).
+        use_grad_ckpt = bool(force_gc)
+        sft_mb = 8
+        dpo_mb = 4
     else:
-        # <=2B models (0.6B/1.7B) use <12GB on 24GB L4 without grad checkpointing -> 2x faster exact micro-batching
-        sft_mb = max(args.micro_batch_size, 8)
-        dpo_mb = max(args.micro_batch_size, 4)
+        use_grad_ckpt = bool(
+            args.grad_checkpointing
+            or _is_large_model(args.m2_base)
+            or (not prof.is_80gb_class and _is_mid_or_large_model(args.m2_base))
+            or (prof.gpu_total_gb < 30.0 and is_4b_m2)
+        )
+        if prof.is_80gb_class:
+            sft_mb = 4 if _is_large_model(args.m2_base) else 16
+            dpo_mb = 2 if _is_large_model(args.m2_base) else 8
+        elif _is_large_model(args.m2_base):
+            sft_mb = min(args.micro_batch_size, 2)
+            dpo_mb = 1
+        elif _is_mid_or_large_model(args.m2_base) or is_4b_m2:
+            sft_mb = args.micro_batch_size
+            dpo_mb = max(1, args.micro_batch_size // 2)
+        else:
+            # <=2B models (0.6B/1.7B) use <12GB on 24GB L4 without grad checkpointing -> 2x faster exact micro-batching
+            sft_mb = max(args.micro_batch_size, 8)
+            dpo_mb = max(args.micro_batch_size, 4)
 
     student = load_text_causal_lm(
         args.m2_base, revision=args.m2_revision, device=args.device, dtype=torch.bfloat16

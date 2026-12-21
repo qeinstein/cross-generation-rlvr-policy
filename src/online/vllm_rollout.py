@@ -213,6 +213,8 @@ class ColocatedVLLMRolloutEngine:
             "max_num_batched_tokens": 4096,
             "enable_prefix_caching": True,
             "enable_chunked_prefill": True,
+            "performance_mode": "throughput",
+            "compilation_config": {"cudagraph_capture_sizes": [1, 2, 4, 8, 16, 24, 32]},
             "disable_log_stats": True,
             "enable_lora": True,
             "max_lora_rank": _snap_vllm_lora_rank(max_lora_rank),
@@ -227,14 +229,22 @@ class ColocatedVLLMRolloutEngine:
             kwargs["tokenizer_revision"] = revision
 
         def _init_rollout_llm(kw: dict[str, Any]):
-            try:
-                return LLM(**kw)
-            except TypeError:
-                if "disable_log_stats" in kw:
-                    kw2 = dict(kw)
-                    kw2.pop("disable_log_stats")
-                    return LLM(**kw2)
-                raise
+            cur_kw = dict(kw)
+            for _ in range(5):
+                try:
+                    return LLM(**cur_kw)
+                except TypeError as te:
+                    msg = str(te)
+                    dropped = False
+                    for opt_k in ("compilation_config", "performance_mode", "disable_log_stats"):
+                        if opt_k in cur_kw and (opt_k in msg or "unexpected keyword" in msg):
+                            cur_kw.pop(opt_k, None)
+                            dropped = True
+                            break
+                    if dropped:
+                        continue
+                    raise
+            return LLM(**cur_kw)
 
         try:
             try:
@@ -278,9 +288,17 @@ class ColocatedVLLMRolloutEngine:
         from vllm.lora.request import LoRARequest
 
         self._step_counter += 1
-        step_dir = self._tmp_root / f"s{self._step_counter}"
-        peft_dir = _export_live_lora_to_peft_dir(lora_adapters, step_dir / "peft")
-        lora_req = LoRARequest(f"online_s{self._step_counter}", self._step_counter, peft_dir)
+        # On step 1 (zero-initialized lora_B), skip PEFT export & LoRA kernel overhead completely!
+        is_zero_lora = (self._step_counter == 1) and all(
+            float(ad.lora_B.detach().abs().max().item()) == 0.0 for ad in lora_adapters.values()
+        )
+        step_dir: Path | None = None
+        if is_zero_lora:
+            lora_req = None
+        else:
+            step_dir = self._tmp_root / f"s{self._step_counter}"
+            peft_dir = _export_live_lora_to_peft_dir(lora_adapters, step_dir / "peft")
+            lora_req = LoRARequest(f"online_s{self._step_counter}", self._step_counter, peft_dir)
 
         sp_kw: dict[str, Any] = {
             "n": int(group_size),
@@ -300,9 +318,10 @@ class ColocatedVLLMRolloutEngine:
         outputs = self.llm.generate(list(prompts), sp, lora_request=lora_req, use_tqdm=False)
 
         # Clean up previous step's adapter directory immediately
-        if self._prev_step_dir is not None:
-            shutil.rmtree(self._prev_step_dir, ignore_errors=True)
-        self._prev_step_dir = step_dir
+        if step_dir is not None:
+            if self._prev_step_dir is not None:
+                shutil.rmtree(self._prev_step_dir, ignore_errors=True)
+            self._prev_step_dir = step_dir
 
         eos_ids = _normalize_eos_ids(getattr(self.tokenizer, "eos_token_id", None))
         fallback_eos = eos_ids[0] if eos_ids else 0

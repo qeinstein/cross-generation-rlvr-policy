@@ -40,10 +40,20 @@ def _batch_decode_single_ids(tokenizer, ids: list[int]) -> list[str]:
     return out
 
 
+_VOCAB_PIECE_CACHE: dict[tuple[int, int], list[str]] = {}
+
+
 def build_vocab_piece_table(tokenizer) -> list[str]:
     """Precompute a 1D lookup list mapping token_id -> decoded string piece once per tokenizer."""
     vocab_size = len(tokenizer)
-    return _batch_decode_single_ids(tokenizer, list(range(vocab_size)))
+    ck = (id(tokenizer), vocab_size)
+    hit = _VOCAB_PIECE_CACHE.get(ck)
+    if hit is not None:
+        return hit
+    tbl = _batch_decode_single_ids(tokenizer, list(range(vocab_size)))
+    if len(_VOCAB_PIECE_CACHE) < 16:
+        _VOCAB_PIECE_CACHE[ck] = tbl
+    return tbl
 
 
 def build_teacher_bytes_to_id(
@@ -853,9 +863,9 @@ def cache_cross_tokenizer_teacher_on_forks(
                 if int(uniq_t.numel()) <= int(0.25 * v_tea):
                     w_sub = lm_head.weight.index_select(0, uniq_t)
                     b_sub = lm_head.bias.index_select(0, uniq_t) if lm_head.bias is not None else None
-                    lg_sub = F.linear(h_forks[cs:ce], w_sub, b_sub).float().gather(-1, inv_t)
+                    lg_sub = F.linear(h_forks[cs:ce], w_sub, b_sub).gather(-1, inv_t).float()
                 else:
-                    lg_sub = F.linear(h_forks[cs:ce], lm_head.weight, lm_head.bias).float().gather(-1, sc)
+                    lg_sub = F.linear(h_forks[cs:ce], lm_head.weight, lm_head.bias).gather(-1, sc).float()
                 lg_masked = torch.where(am, lg_sub, torch.full_like(lg_sub, -1e9))
                 lp_s = F.log_softmax(lg_masked, dim=-1)
                 gathered_chunks.append(lp_s)
