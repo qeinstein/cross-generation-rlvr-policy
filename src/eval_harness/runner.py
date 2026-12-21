@@ -1049,17 +1049,20 @@ def evaluate_variants_single_vllm_session(
     eff_max_seqs = max_num_seqs if max_num_seqs is not None else rec_seqs
     eff_max_batched = max_num_batched_tokens if max_num_batched_tokens is not None else rec_batched
     # Hybrid Mamba/DeltaNet (e.g. Qwen3.5-9B) allocates ~2.25 GiB transient FA3/state scratch during decode;
-    # keep 0.88 headroom on hybrid models, 0.96 on 80GB Transformers, and 0.94 on dedicated 24-40GB GPUs.
+    # 24GB L4 needs ~3 GiB headroom (0.86) for suffix-spec rejection_sampler fp32 logits + parent CUDA context;
+    # 40-48GB uses 0.90; 80GB Transformers use 0.96.
     _is_copacked_util = bool(os.environ.get("RLVR_VLLM_GPU_UTIL_CAP", "").strip())
-    target_util = (
-        min(float(gpu_memory_utilization), 0.88)
-        if is_hybrid_or_vlm_model(base_model)
-        else (
-            max(float(gpu_memory_utilization), 0.96)
-            if get_gpu_profile().is_80gb_class
-            else (max(float(gpu_memory_utilization), 0.94) if not _is_copacked_util else float(gpu_memory_utilization))
-        )
-    )
+    _prof_util = get_gpu_profile()
+    if is_hybrid_or_vlm_model(base_model):
+        target_util = min(float(gpu_memory_utilization), 0.88)
+    elif _prof_util.is_80gb_class:
+        target_util = max(float(gpu_memory_utilization), 0.96)
+    elif _is_copacked_util:
+        target_util = float(gpu_memory_utilization)
+    elif _prof_util.gpu_total_gb < 30.0:
+        target_util = min(float(gpu_memory_utilization), 0.86)
+    else:
+        target_util = min(max(float(gpu_memory_utilization), 0.90), 0.92)
     eff_gpu_util = _cap_vllm_gpu_util_to_free_vram(target_util)
 
     tmp_root: Path | None = None

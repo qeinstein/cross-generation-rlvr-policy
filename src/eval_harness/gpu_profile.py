@@ -249,11 +249,11 @@ def recommend_vllm_limits(
                 return 96, 4096
             return (32 if max_model_len >= 4096 else 64), 4096
         if any(t in low for t in ("4b", "3b")):
-            return (192 if max_model_len >= 4096 else 256), 8192
+            return (128 if max_model_len >= 4096 else 192), 8192
         if "0.6b" in low:
-            return (384 if max_model_len >= 4096 else 512), 8192
-        # <=2B (1.5B / 1.7B): 3.4 GiB weights -> ~147k BF16 KV tokens on L4; 320-384 seqs saturates GDDR6!
-        return (320 if max_model_len >= 4096 else 384), 8192
+            return 256, 8192
+        # <=2B (1.5B / 1.7B): cap at 256 on 24GB L4 so suffix-spec rejection_sampler fp32 logits stay <700 MiB!
+        return 256, 8192
     if is_mid or is_mha:
         return (128 if max_model_len >= 4096 else 256), 8192
     return 512, 16384
