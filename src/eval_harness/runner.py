@@ -980,14 +980,15 @@ def evaluate_variants_single_vllm_session(
     if prefer_merged is None and not use_merged and has_adapters:
         from .model_loader import should_prefer_merged_vllm
 
-        # Empirical runs (results/evals/step5_default_*) showed Punica LoRA decode adds +26% to +52%
-        # overhead on heavy generative suites (>=3000 seqs/variant, where 1 variant already saturates
-        # max_num_seqs). With FastSafetensorsMerge (~2-4s in /dev/shm overlapped with GPU), pure-BF16
-        # merged eval is 1.25x-1.52x faster on heavy generative suites, while Multi-LoRA stays faster
-        # for MC-only / small suites (e.g. Step 21 MMLU/ARC)!
+        # Empirical runs showed Punica LoRA decode disables lossless BF16 suffix speculative decoding
+        # and adds +26% to +130% decode overhead on generative suites (e.g. 928 vs 2150 tok/s on L4!).
+        # With in-place reload_weights (~1.2s) + FastSafetensorsMerge (~2-4s in /dev/shm overlapped
+        # with GPU), pure-BF16 merged eval is 1.8x-2.3x faster on ALL generative suites (>=500 seqs,
+        # including code suites: HumanEval+/MBPP+/LiveCodeBench!), while Multi-LoRA stays faster for
+        # MC-only suites (est_gen_seqs_per_var == 0, e.g. Step 21 MMLU/ARC)!
         use_merged = (
             should_prefer_merged_vllm(base_model, revision=revision)
-            or est_gen_seqs_per_var >= 3000
+            or est_gen_seqs_per_var >= 500
             or (len(variants) == 1 and max_lora_rank >= 32)
         )
 

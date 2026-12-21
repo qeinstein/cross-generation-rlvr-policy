@@ -269,10 +269,11 @@ def recommend_compile_limits(
             ),
         }
 
+    is_mid_m1 = is_mid_7b_9b_model(m1_id)
     return {
         "vllm_max_num_seqs": 64 if is_14b_m2 else 512,
         "cache_bs_m2": min(requested_cache_bs, 8) if is_14b_m2 else (min(requested_cache_bs, 12) if is_mid_m2 else requested_cache_bs),
-        "cache_bs_m1": min(requested_cache_bs, 8) if is_14b_m1 else min(16, requested_cache_bs),
+        "cache_bs_m1": min(requested_cache_bs, 8) if (is_14b_m1 or (prof.gpu_total_gb < 30.0 and is_mid_m1)) else min(16, requested_cache_bs),
         "softmax_chunk": 512 if (is_14b_m2 or is_14b_m1 or is_mid_m2) else 2048,
         "grad_ckpt": bool(requested_grad_ckpt or is_14b_m2 or is_mid_m2),
         "micro_bs": min(requested_micro_bs, 2 if is_14b_m2 else (4 if is_mid_m2 else requested_micro_bs)),
