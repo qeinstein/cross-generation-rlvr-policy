@@ -1296,7 +1296,8 @@ def evaluate_variants_single_vllm_session(
         _sctx = _mp.get_context("spawn")
         spawn_req_q = _sctx.Queue()
         spawn_res_q = _sctx.Queue()
-        spawn_proc = _sctx.Process(target=_spawned_verify_worker_main, args=(spawn_req_q, spawn_res_q), daemon=True)
+        # Non-daemon so the CUDA-free verifier worker can spawn its own fork_ctx.Pool for fast code eval!
+        spawn_proc = _sctx.Process(target=_spawned_verify_worker_main, args=(spawn_req_q, spawn_res_q), daemon=False)
         spawn_proc.start()
 
     def _drain_spawn_results(block: bool = False) -> None:

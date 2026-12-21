@@ -774,11 +774,12 @@ def verify_code_scripts_parallel(
     uniq_list = list(uniq)
     workers = max_workers or min(64, max(4, _default_slot_count()))
 
-    # Fast path: single-threaded CUDA-free verifier helper -> pre-import numpy & fork worker pool!
+    # Fast path: single-threaded CUDA-free non-daemon verifier helper -> pre-import numpy & fork worker pool!
     if (
         os.environ.get("RLVR_FAST_FORK_SANDBOX") == "1"
         and hasattr(os, "fork")
         and _threading.active_count() == 1
+        and not mp.current_process().daemon
         and len(uniq_list) >= 8
     ):
         _ensure_fork_sandbox_preimports()
