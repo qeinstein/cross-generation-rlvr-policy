@@ -553,7 +553,7 @@ def _run_py_script_fork_isolated(
     _ensure_fork_sandbox_preimports()
     try:
         code_obj = compile(script, "<sol>", "exec")
-    except SyntaxError:
+    except (SyntaxError, ValueError, TypeError):
         return False, ""
     cpu_sec = max(1, int(math.ceil(timeout_sec)) + 1)
     mem_bytes = int(mem_limit_mb) * 1024 * 1024 if mem_limit_mb > 0 else 0
