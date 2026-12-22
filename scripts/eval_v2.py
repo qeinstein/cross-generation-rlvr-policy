@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -104,7 +105,7 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) ->
                 moved = max(moved, abs(x[t].logprob - y[u].logprob))
         if effect > 0.002 and moved == 0:
             sys.exit(f"vLLM ignores {arm}: identical log-probs with and without it")
-        if gap[1.0] > 0.08 or effect > 0.05 and gap[1.0] > 0.8 * gap[0.0]:
+        if not math.isfinite(gap[1.0]) or gap[1.0] > 0.08 or effect > 0.05 and gap[1.0] > 0.8 * gap[0.0]:
             sys.exit(f"vLLM and the training code disagree about {arm}")
 
 
@@ -235,7 +236,7 @@ def main() -> None:
         from vllm import SamplingParams
 
         rules = audit.stop_rules(style, args.model, suite)
-        if style == "harness" and arms[arm]:  # an adapter may end with the chat stop token it was trained with
+        if style in ("harness", "abel") and arms[arm]:  # an adapter may end with the chat stop token it was trained with
             rules["stop_token_ids"] = audit.stop_rules("simplerl", args.model).get("stop_token_ids")
         return SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens, **rules)
 
@@ -248,8 +249,8 @@ def main() -> None:
             return out.with_name(f"{out.name}.part{k}of{args.parts}")
 
         def same(job: tuple, d: dict) -> bool:
-            return (d["repo"], d["max_tokens"], d["adapter_sha"]) == (
-                audit.MODELS[args.model], args.max_tokens, audit.file_hash(arms[job[1]]) if arms[job[1]] else None)
+            return (d["repo"], d["max_tokens"], d.get("dtype", "bfloat16"), d["adapter_sha"]) == (
+                audit.MODELS[args.model], args.max_tokens, args.dtype, audit.file_hash(arms[job[1]]) if arms[job[1]] else None)
 
         saved = {}
         for job in todo:
@@ -285,7 +286,7 @@ def main() -> None:
             t0 = time.time()
             for suite, arm, style, temp, out, n in now:
                 mine, at = outs[at:at + len(items[suite])], at + len(items[suite])
-                d = {"repo": audit.MODELS[args.model], "max_tokens": args.max_tokens, "wall_sec": wall / len(now),
+                d = {"repo": audit.MODELS[args.model], "max_tokens": args.max_tokens, "dtype": args.dtype, "wall_sec": wall / len(now),
                      "adapter_sha": audit.file_hash(arms[arm]) if arms[arm] else None,
                      "samples": [[audit.sample_record(o, tok) for o in r.outputs] for r in mine]}
                 path = part(out, k)
@@ -324,7 +325,8 @@ def main() -> None:
         for suite, arm, style, temp in jobs:
             out, n = output(suite, arm, style, temp)
             sha = {"adapter_sha": audit.file_hash(arms[arm])} if arms[arm] else {}
-            if not audit.already_done(out, repo=audit.MODELS[args.model], max_tokens=args.max_tokens, n=n, **sha):
+            if not audit.already_done(out, repo=audit.MODELS[args.model], max_tokens=args.max_tokens, n=n,
+                                      dtype=args.dtype, **sha):
                 todo.append((suite, arm, style, temp, out, n))
         if not todo:
             return

@@ -38,8 +38,11 @@ GRID = {"base": [(p, t) for p in ("simplerl", "harness") for t in TEMPS]}
 def grade_file(path: Path) -> dict:
     """Per-problem list of 0/1 grades, plus the share of answers cut off at the limit."""
     cache = path.parent.parent / "grades_v2" / path.name.replace(".json.gz", ".json")
-    if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
-        return json.loads(cache.read_text())
+    sha = audit.file_hash(path)
+    if cache.exists():
+        have = json.loads(cache.read_text())
+        if have["file_sha"] == sha if "file_sha" in have else cache.stat().st_mtime >= path.stat().st_mtime:
+            return have
     with gzip.open(path, "rt", encoding="utf-8") as f:
         d = json.load(f)
     prompt = d.get("prompt", "simplerl")
@@ -49,7 +52,7 @@ def grade_file(path: Path) -> dict:
         grades = [[grade(s["text"], r["gold"], prompt) for s in r["samples"]] for r in d["rows"]]
     out = {"ids": [r["id"] for r in d["rows"]], "grades": grades,
            "cut_off": float(np.mean([s["finish"] == "length" for r in d["rows"] for s in r["samples"]])),
-           "max_tokens": d["max_tokens"], "adapter_sha": d.get("adapter_sha")}
+           "max_tokens": d["max_tokens"], "adapter_sha": d.get("adapter_sha"), "file_sha": sha}
     cache.parent.mkdir(exist_ok=True)
     cache.write_text(json.dumps(out))
     return out

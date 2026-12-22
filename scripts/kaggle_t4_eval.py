@@ -22,11 +22,11 @@ sh = lambda c: subprocess.run(c, shell=True, check=True)
 sh("nvidia-smi; free -g | head -2; df -h /tmp /kaggle/working | cat; nproc")
 sh("pip install -q uv && uv venv -q /tmp/venv --python 3.12 && uv pip install -q --python /tmp/venv/bin/python vllm==0.35.0 datasets sympy psutil && uv pip install -q --python /tmp/venv/bin/python --no-deps accelerate==1.16.0")
 sh("/tmp/venv/bin/python -c \"import vllm,torch;print(vllm.__version__,torch.__version__,torch.cuda.is_available(),torch.cuda.get_arch_list());x=torch.ones(9,device='cuda');print((x@x).item())\"")
-E = {**os.environ, "PYTHONPATH": ".", "HF_HOME": "/tmp/hf", "HF_HUB_DISABLE_TELEMETRY": "1", "RLVR_EVAL_DIR": W + "/eval", "PATH": "/tmp/venv/bin:" + os.environ["PATH"]}
+E = {**os.environ, "PYTHONPATH": ".", "HF_HOME": "/tmp/hf", "HF_HUB_DISABLE_TELEMETRY": "1", "VLLM_RAISE_ON_LOGIT_NANS": "1", "RLVR_EVAL_DIR": W + "/eval", "PATH": "/tmp/venv/bin:" + os.environ["PATH"]}
 G = "simplerl:0 simplerl:0.3 simplerl:0.5 simplerl:0.7 simplerl:1.0 abel:0 abel:0.3 abel:0.5 abel:0.7 abel:1.0"
 ev = "python scripts/eval_v2.py --dtype float16 --arms base "
 base = ev + f"--parts 2 --suite dev --settings {G} --then confirm --model "
-jobs = {0: "set -e; " + ev + "--model student_1.7b --suite confirm --settings simplerl:1.0 harness:0.7 --n 4; " + base + "rl_1.5b",
+jobs = {0: "r=0; " + ev + "--model student_1.7b --suite confirm --settings simplerl:1.0 harness:0.7 --n 4 || r=1; " + base + "rl_1.5b || r=1; exit $r",
         1: base + "q25_1.5b"}
 ps = {}
 for g, c in jobs.items():
@@ -45,6 +45,7 @@ while any(p.poll() is None for p in ps.values()):
         print("TIME LIMIT", flush=True); time.sleep(30); break
 for g, p in ps.items():
     print("gpu", g, "exit", p.poll()); print(open(f"{W}/gpu{g}.log", errors="replace").read()[-4000:], flush=True)
+import json; json.dump({"exit_codes": {g: p.poll() for g, p in ps.items()}, "seconds": int(time.time() - T0)}, open(W + "/status.json", "w"))
 sh(f"find {W} -type f | xargs ls -la")
 '''
 (D / "kag1/run.py").write_text(f'CODE = "{code}"\n' + body)

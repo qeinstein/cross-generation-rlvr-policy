@@ -188,6 +188,7 @@ def already_done(path: Path, **want) -> bool:
     with gzip.open(path, "rt", encoding="utf-8") as f:
         have = json.load(f)
     have.setdefault("n", len(have["rows"][0]["samples"]))
+    have.setdefault("dtype", "bfloat16")  # files from before float16 runs existed
     bad = {k: (have.get(k), v) for k, v in want.items() if have.get(k) != v}
     if bad:
         sys.exit(f"{path.name} was made with other settings (have, want): {bad}. Move it away or use another name.")
@@ -215,7 +216,7 @@ def cmd_gen(args: argparse.Namespace) -> None:
     for style, temp in cfg["settings"]:
         path = OUT_DIR / "generations" / f"{args.model}__{args.stage}__{style}__T{temp}__s{args.seed}.json.gz"
         n = cfg["n"] if temp > 0 else 1
-        if not already_done(path, repo=MODELS[args.model], max_tokens=cfg["max_tokens"], n=n):
+        if not already_done(path, repo=MODELS[args.model], max_tokens=cfg["max_tokens"], n=n, dtype="bfloat16"):
             todo.append((style, temp, path))
     if not todo:
         return
@@ -245,7 +246,7 @@ def cmd_gen(args: argparse.Namespace) -> None:
         outs = all_outs[k * len(items):(k + 1) * len(items)]
         write_generations(path, {
             "model": args.model, "repo": repo, "stage": args.stage, "prompt": style, "temperature": temp,
-            "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed, "n": cfg["n"] if temp > 0 else 1,
+            "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed, "dtype": "bfloat16", "n": cfg["n"] if temp > 0 else 1,
             "example_prompt": build_prompt(items[0]["problem"], style), "wall_sec": wall, "wall_sec_shared_by": len(todo),
             "spec": args.spec, "rows": [{**it, "samples": [sample_record(o, tok) for o in req.outputs]} for it, req in zip(items, outs)]})
         print(f"[step1] wrote {path.name}", flush=True)
