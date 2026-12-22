@@ -97,7 +97,7 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 - [x] **2. Check the 14B teacher and Qwen3-14B-Base.** Done 2026-12-22: teacher 80.0, base 66.5. 20 failed outputs read for each.
 - [x] **3. Build grader v2.** `src/eval_harness/math_grader_v2.py`. Accepts degree signs, units, `x=5`, matrices and re-ordered solution lists; stays strict on intervals and real mistakes. Old scores keep the old grader.
 - [x] **4. Build decode-time RAST.** `src/eval_harness/rast.py`, run with `scripts/run_rast.py`. Tested on tiny models only; not yet run on real ones.
-- [ ] **5. Check the other base models.** GPU. Qwen3-1.7B, Qwen2.5-7B and Qwen2.5-14B, both setups. The first two fit an L4.
+- [x] **5. Check the other base models.** Done 2026-12-22 for the two we need first (MATH-500, grader v2, 4,096 tokens): Qwen3-1.7B-Base scores **48.9** with the plain prompt at T=0.7 and 42.0 with the chat prompt at T=1.0; Qwen2.5-7B scores **53.0** and 49.0. Both bases do better with the plain prompt and lower temperature, so comparing an adapter only with the chat-prompt base would flatter it. Qwen2.5-14B is optional and comes last.
 - [ ] **6. Prompt check for the students.** GPU. Score each student base with the plain and the chat prompt on held-out problems. If plain wins, we always also report the base at its best prompt. Otherwise part of our gain could just be the adapter teaching the chat format.
 
 **Gate 0:** both teachers score close to their published MATH-500 results, or we can explain the gap. **Passed 2026-12-22:** 7B 76.4 (published 78.2), 14B 80.0 (published 78.2 and 80.2).
