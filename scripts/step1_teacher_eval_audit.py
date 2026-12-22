@@ -94,8 +94,10 @@ def build_prompt(problem: str, style: str) -> str:
     raise ValueError(f"unknown prompt style {style}")
 
 
-def stop_rules(style: str) -> dict:
+def stop_rules(style: str, model: str = "") -> dict:
     """Stop settings for vLLM. Every model's own end-of-text token always stops too."""
+    if style == "simplerl" and "Llama" in MODELS.get(model, ""):
+        return {"stop": ["<|im_end|>"]}  # ordinary text to Llama, whose vocabulary has no such token
     if style == "simplerl":
         return {"stop_token_ids": CHATML_STOP_IDS}
     return {"stop": ABEL_STOPS if style == "abel" else HARNESS_STOPS}
@@ -209,7 +211,7 @@ def cmd_gen(args: argparse.Namespace) -> None:
     prompts, params = [], []
     for style, temp, _ in todo:  # one call for all settings, so the GPU never idles on the last long answers of each
         sp = SamplingParams(n=cfg["n"] if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=cfg["max_tokens"],
-                            **stop_rules(style))
+                            **stop_rules(style, args.model))
         prompts += [build_prompt(it["problem"], style) for it in items]
         params += [sp] * len(items)
     t0 = time.time()

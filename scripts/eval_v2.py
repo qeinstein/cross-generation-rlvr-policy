@@ -212,7 +212,7 @@ def main() -> None:
         for suite, arm, style, temp, out, n in todo:
             items.setdefault(suite, load_suite(suite))
             sp = SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                                **audit.stop_rules(style))
+                                **audit.stop_rules(style, args.model))
             prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
             params += [sp] * len(items[suite])
             reqs += [loras.get(arm)] * len(items[suite])
