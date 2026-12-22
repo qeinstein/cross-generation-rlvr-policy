@@ -97,11 +97,10 @@ def test_generation_files_with_other_settings_are_refused(tmp_path):
         a.already_done(p, n=8)
 
 
-def test_run_seeds_and_adapter_seeds_never_share_samples():
-    a = cv.audit
-    starts = [a.sampling_seed(s, arm) for s in (42, 43) for arm in ("base", "port_s42", "port_s123", "port_s456")]
-    used = [s + i for s in starts for i in range(64)]
-    assert len(set(used)) == len(used)
+def test_every_run_has_its_own_random_stream():
+    f = cv.audit.engine_seed
+    a = [f("m", ["base"], "dev", 42), f("m", ["base"], "confirm", 42), f("m", ["port_s42"], "dev", 42), f("m", ["base"], "dev", 43)]
+    assert len(set(a)) == 4 and a[0] == f("m", ["base"], "dev", 42)
 
 
 def test_like_copies_settings(pair, monkeypatch):

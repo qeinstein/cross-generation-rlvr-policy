@@ -108,14 +108,13 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
     role = "student" if args.source == "student" else "rl"
     style = prompt_style(args.pair, role)
     llm = LLM(model=repo_of(args.pair, role), dtype="bfloat16", max_model_len=args.cap + 2048,
-              enable_prefix_caching=True, **audit.engine_memory(PAIRS[args.pair][role]))
+              seed=audit.engine_seed(args.pair, role, args.cap, todo), enable_prefix_caching=True, **audit.engine_memory(PAIRS[args.pair][role]))
     reqs = [(s, k, audit.build_prompt(p["problem"], style)) for s in todo for k, p in enumerate(problems[s])]
     stu_tok = tokenizer(args.pair, "student") if is_cross(args.pair) and role == "rl" else None
     t0 = time.time()
     outs = llm.generate(
         [r[2] for r in reqs],
-        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, seed=s * 100_003 + k,
-                        **audit.stop_rules(style)) for s, k, _ in reqs])
+        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, **audit.stop_rules(style))] * len(reqs))
     for s in todo:
         seqs, n_len = [], 0
         for (rs, k, _), o in zip(reqs, outs):

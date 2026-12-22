@@ -32,6 +32,7 @@ import random
 import re
 import sys
 import time
+import zlib
 from collections import Counter
 from pathlib import Path
 
@@ -131,13 +132,13 @@ def sample_record(o, tok) -> dict:
             "cut": {str(m): tok.decode(ids[:m], skip_special_tokens=True) if len(ids) > m else None for m in LIMITS}}
 
 
-def sampling_seed(seed: int, arm: str = "") -> int:
-    """vLLM gives sample i the seed `seed + i`, so consecutive run seeds would repeat each other's samples.
+def engine_seed(*what) -> int:
+    """One random stream per engine, different for every combination of model, arms, suites and run seed.
 
-    Adapters named ..._s123 also get their own samples, so that averaging over adapter seeds averages over sampling too.
+    Requests carry no seed of their own: in vLLM 0.35 that makes top-p sampling twice as slow (10.4k against 20.3k
+    tokens/s for the 1.7B model). Reruns are therefore not bit-identical, which is why every answer is saved.
     """
-    m = re.search(r"_s(\d+)$", arm)
-    return seed * 100_003 + (int(m.group(1)) * 1009 if m else 0)
+    return zlib.crc32(repr(what).encode()) & 0x7FFFFFFF
 
 
 def engine_memory(model: str, util: float | None = None) -> dict:
@@ -196,13 +197,14 @@ def cmd_gen(args: argparse.Namespace) -> None:
 
     items = load_problems(args.stage, args.n_dev, 42)  # always the same held-out problems
     repo = MODELS[args.model]
-    llm = LLM(model=repo, dtype="bfloat16", max_model_len=cfg["max_tokens"] + 2048, seed=args.seed,
+    llm = LLM(model=repo, dtype="bfloat16", max_model_len=cfg["max_tokens"] + 2048,
+              seed=engine_seed(args.model, args.stage, [(style, temp) for style, temp, _ in todo], args.seed),
               enable_prefix_caching=True, **engine_memory(args.model, args.gpu_mem_util))
     tok = llm.get_tokenizer()
     prompts, params = [], []
     for style, temp, _ in todo:  # one call for all settings, so the GPU never idles on the last long answers of each
         sp = SamplingParams(n=cfg["n"] if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=cfg["max_tokens"],
-                            seed=sampling_seed(args.seed), **stop_rules(style))
+                            **stop_rules(style))
         prompts += [build_prompt(it["problem"], style) for it in items]
         params += [sp] * len(items)
     t0 = time.time()

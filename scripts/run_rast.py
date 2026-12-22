@@ -98,7 +98,8 @@ def run_vllm(args) -> None:
 
     _, shared = shared_vocab(args)
     llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
-                    max_model_len=args.max_tokens + 2048, seed=args.seed, tensor_parallel_size=args.tensor_parallel,
+                    max_model_len=args.max_tokens + 2048,
+                    seed=audit.engine_seed(args.name, args.stage, [t for t, _ in todo], args.seed), tensor_parallel_size=args.tensor_parallel,
                     max_num_seqs=args.max_seqs, **({"enforce_eager": True} if args.eager else {
                         "compilation_config": {"mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}}),
                     **({"gpu_memory_utilization": args.gpu_mem_util} if args.gpu_mem_util else {}))
@@ -110,7 +111,7 @@ def run_vllm(args) -> None:
     if args.check:
         check_vllm(llm, args, shared, prompts[:args.max_seqs])
     params = [SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                             seed=audit.sampling_seed(args.seed), stop_token_ids=audit.CHATML_STOP_IDS)
+                             stop_token_ids=audit.CHATML_STOP_IDS)
               for temp, _ in todo for _ in prompts]
     t0 = time.time()
     all_outs = llm.generate(prompts * len(todo), params)

@@ -38,7 +38,7 @@ def install(monkeypatch, tmp_path, accuracy):
             calls.append(len(prompts))
             outs = []
             for i, (p, sp) in enumerate(zip(prompts, params)):
-                rng = random.Random(f"{p}{sp.seed}{sp.temperature}")
+                rng = random.Random(f"{p}{i}{sp.temperature}")
                 style = "simplerl" if "<|im_start|>" in p else "abel"
                 arm = lora_request[i].name if lora_request and lora_request[i] else "base"
                 acc = accuracy(arm, style, sp.temperature)

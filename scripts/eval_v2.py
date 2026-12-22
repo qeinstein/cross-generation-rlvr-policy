@@ -168,7 +168,8 @@ def main() -> None:
             kw = {"enable_lora": True, "max_loras": min(len(loras), 16), "max_cpu_loras": len(loras) + 1,
                   "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
         llm = LLM(model=audit.MODELS[args.model], dtype="bfloat16", max_model_len=args.max_tokens + 2048,
-                  seed=args.seed, enable_prefix_caching=True, **audit.engine_memory(args.model, args.gpu_mem_util), **kw)
+                  seed=audit.engine_seed(args.model, sorted(arms), args.suite, args.then, grid, args.seed),
+                  enable_prefix_caching=True, **audit.engine_memory(args.model, args.gpu_mem_util), **kw)
         if args.check and loras:
             check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms.items() if p is not None},
                            [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]])
@@ -191,7 +192,7 @@ def main() -> None:
         for suite, arm, style, temp, out, n in todo:
             items.setdefault(suite, load_suite(suite))
             sp = SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                                seed=audit.sampling_seed(args.seed, arm), **audit.stop_rules(style))
+                                **audit.stop_rules(style))
             prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
             params += [sp] * len(items[suite])
             reqs += [loras.get(arm)] * len(items[suite])
