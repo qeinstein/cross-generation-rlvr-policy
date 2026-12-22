@@ -115,11 +115,13 @@ def build_prompt(problem: str, style: str) -> str:
 def stop_rules(style: str, model: str = "", suite: str = "") -> dict:
     """Stop settings for vLLM. Every model's own end-of-text token always stops too."""
     if style == "code_completion":
-        return {"stop": code_suites.stop_strings(suite)}
+        # adapters and RAST learn from chat answers, so they may end with the chat stop token here too
+        return {"stop": code_suites.stop_strings(suite), "stop_token_ids": CHATML_STOP_IDS}
     if style == "simplerl" and "Llama" in MODELS.get(model, ""):
         return {"stop": ["<|im_end|>"]}  # ordinary text to Llama, whose vocabulary has no such token
     if style in ("simplerl", "code_chat", "olmo"):  # after "olmo" too: adapted Qwen students may end with either token
-        return {"stop_token_ids": OTHER_CHATML_STOP_IDS.get(model, CHATML_STOP_IDS)}
+        return {"stop_token_ids": OTHER_CHATML_STOP_IDS.get(model, CHATML_STOP_IDS),
+                **({"stop": ["\nSolve the following math problem"]} if style == "olmo" else {})}
     return {"stop": ABEL_STOPS if style == "abel" else HARNESS_STOPS}
 
 

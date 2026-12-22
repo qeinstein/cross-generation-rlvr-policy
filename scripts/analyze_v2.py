@@ -72,14 +72,19 @@ def grade(text: str, gold, prompt: str) -> int:
     follow "answer is", or be the last number, as in SimpleRL's own evaluation."""
     from src.eval_harness.math_grader_v2 import grade_v2, math_answers_match_v2
 
-    if prompt not in ("abel", "olmo") or "\\boxed" in text:
-        return int(grade_v2(text, gold))
     if prompt == "olmo":  # "Answer: ..." on its own line, with or without bold and $ signs
         lines = re.findall(r"^[\s*#]*answer\s*:\s*(.+)$", text, re.I | re.M)
         if lines:
             answer = lines[-1].strip().strip("*").strip()
-            bare = re.fullmatch(r"\$+(.+?)\$+\.?|\\\((.+?)\\\)\.?", answer)
-            return int(math_answers_match_v2(next(g for g in bare.groups() if g) if bare else answer.rstrip("."), gold))
+            if "\\boxed" in answer:
+                return int(grade_v2(answer, gold))
+            bare = re.fullmatch(r"\$+([^$]+)\$+\.?|\\\((.+?)\\\)\.?|\\\[(.+?)\\\]\.?", answer)
+            direct = next(g for g in bare.groups() if g) if bare else answer.rstrip(".")
+            # else read it like any sentence: "5 cm", "The answer is 5", "$5$ (five)"
+            return int(math_answers_match_v2(direct, gold)
+                       or math_answers_match_v2(stated_answer(f"The answer is {answer}"), gold))
+    if prompt not in ("abel", "olmo") or "\\boxed" in text:
+        return int(grade_v2(text, gold))
     return int(math_answers_match_v2(stated_answer(text), gold))
 
 

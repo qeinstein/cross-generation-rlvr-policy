@@ -229,8 +229,10 @@ def main() -> None:
         prompts, params, reqs = [], [], []
         for suite, arm, style, temp, out, n in todo:
             items.setdefault(suite, load_suite(suite))
-            sp = SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                                **audit.stop_rules(style, args.model, suite))
+            rules = audit.stop_rules(style, args.model, suite)
+            if style == "harness" and arms[arm]:  # an adapter may end with the chat stop token it was trained with
+                rules["stop_token_ids"] = audit.stop_rules("simplerl", args.model).get("stop_token_ids")
+            sp = SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens, **rules)
             prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
             params += [sp] * len(items[suite])
             reqs += [loras.get(arm)] * len(items[suite])

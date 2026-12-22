@@ -236,10 +236,11 @@ def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
 
 
 def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> None:
-    from src.compiler.cross_shift import prepare, score_teacher
+    from src.compiler.cross_shift import prepare, score_teacher, stop_ids, token_bytes
 
     stu_tok, tea_tok = tokenizer(args.pair, "student"), tokenizer(args.pair, "rl")
-    if tokenizer(args.pair, "base").get_vocab() != tea_tok.get_vocab():
+    base_tok = tokenizer(args.pair, "base")  # special tokens may have other names, as in OLMo's RL model
+    if token_bytes(base_tok) != token_bytes(tea_tok) or stop_ids(base_tok) != stop_ids(tea_tok):
         sys.exit("the teacher and its base have different vocabularies")
     flat, prompts = [], []
     for s, qs in seqs.items():
