@@ -34,10 +34,11 @@ PAIRS = {
     "7b_1.7b": {"student": "student_1.7b", "rl": "teacher_7b", "base": "teacher_7b_base"},
     # The teacher's own base: transfer loses nothing, so any gap to the teacher is what a small adapter cannot hold.
     "7b_self": {"student": "teacher_7b_base", "rl": "teacher_7b", "base": "teacher_7b_base"},
-    # The student has its own published RL version (rl_1.5b) to compare with.
-    "7b_1.5b": {"student": "q25_1.5b", "rl": "teacher_7b", "base": "teacher_7b_base"},
+    # The student has its own published RL version (rl_1.5b) to compare with. After the chat prompt this small base writes
+    # nonsense (69 of 80 answers never ended, in float32), so it reads the simple prompt its RL version was trained with.
+    "7b_1.5b": {"student": "q25_1.5b", "rl": "teacher_7b", "base": "teacher_7b_base", "prompts": ("abel", "simplerl")},
     "14b_14b": {"student": "student", "rl": "teacher", "base": "teacher_base"},
-    # Different families: each model reads the answer after the prompt that suits it, in its own tokens.
+    # Each model reads the answer after the prompt that suits it, in its own tokens.
     "7b_llama8b": {"student": "llama_8b", "rl": "teacher_7b", "base": "teacher_7b_base",
                    "prompts": ("abel", "simplerl")},
     "14b_llama8b": {"student": "llama_8b", "rl": "teacher", "base": "teacher_base", "prompts": ("abel", "simplerl")},
