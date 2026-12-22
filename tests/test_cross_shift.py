@@ -68,6 +68,33 @@ def test_candidate_map(toks):
     assert m[one(ll, "123")] == one(qw, "1")
     assert m[128001] == cs.STOP and m[128009] == cs.STOP and m[128000] == cs.UNMAPPED
     assert (m == cs.UNMAPPED).float().mean() < 0.02
+    back = cs.candidate_map(qw, ll)
+    assert back[one(qw, "7")] == cs.DIGIT - 7 and back[one(qw, " the")] == one(ll, " the")
+
+
+def test_a_digit_counts_every_number_token_that_starts_with_it(toks):
+    ll, qw = toks["llama"], toks["qwen"]
+    torch.manual_seed(0)
+    model = transformers.LlamaForCausalLM(transformers.LlamaConfig(
+        vocab_size=128256, hidden_size=16, intermediate_size=16, num_hidden_layers=1, num_attention_heads=2,
+        num_key_value_heads=1, bos_token_id=1, eos_token_id=2))
+    p, g = qw("Q: ")["input_ids"], qw("so 123 is", add_special_tokens=False)["input_ids"] + [151643]
+    top = torch.tensor([[qw(d, add_special_tokens=False)["input_ids"][0] for d in ("1", "2", " is")] + [151643]] * len(g))
+    q = {"ids": torch.tensor(p + g), "p_len": len(p), "top_idx": top, "lp_m2": torch.zeros(len(g), 4)}
+    cs.prepare([q], qw, ll, ["Question: "])
+    cs.score_teacher(model, [q], "lp", ll, batch_size=1, device="cpu")
+    at = 2  # before "123"; Llama reads it as one token, so "2" and "3" have no matching position
+    assert q["tea_pos"][at] >= 0 and q["tea_pos"][at + 1] == q["tea_pos"][at + 2] == -1
+    with torch.inference_mode():
+        pr = model(q["tea_ids"][None]).logits[0, q["tea_pos"][at]].float().softmax(-1)
+    ones = [i for i, b in enumerate(cs.token_bytes(ll)) if b and b.isdigit() and b[:1] == b"1"]
+    assert len(ones) == 111
+    want = torch.stack([pr[ones].sum(), pr[m_of(ll, " is")], pr[[128001, 128009]].sum()]).log()
+    assert torch.allclose(q["lp"][at][[0, 2, 3]], want, atol=1e-4)
+
+
+def m_of(tok, s):
+    return tok(s, add_special_tokens=False)["input_ids"][0]
 
 
 def test_same_tokenizer_gives_the_ordinary_shift(toks, tmp_path, monkeypatch):

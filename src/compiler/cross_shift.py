@@ -7,7 +7,8 @@ exactly:
   position   student token t is scored where the teacher has read exactly the bytes before t. If no teacher token ends
              there, the position gets no shift.
   candidate  a student token is scored as the teacher token with the same bytes, or else as the first teacher token of
-             its text ("123" as "1" for a digit-by-digit teacher). All stop tokens count as one event: "stop here".
+             its text ("123" as "1" for a digit-by-digit teacher). A single digit means "a number starting with it"
+             when the teacher packs several digits into one token. All stop tokens count as one event: "stop here".
   unmapped   the few candidates with neither (parts of one character) get the average shift of the others, which leaves
              their share of the student's probability unchanged (Proposition 2). See `fill_unmapped`.
 """
@@ -18,6 +19,7 @@ import torch
 
 STOP_TOKENS = ("<|im_end|>", "<|endoftext|>", "<|end_of_text|>", "<|eot_id|>")
 STOP, UNMAPPED = -2, -1
+DIGIT = -10  # DIGIT - d: any teacher token made of digits that starts with d
 
 
 def stop_ids(tok) -> list[int]:
@@ -45,7 +47,7 @@ def token_bytes(tok) -> list[bytes | None]:
 
 
 def candidate_map(stu_tok, tea_tok) -> torch.Tensor:
-    """Student id -> teacher id, STOP or UNMAPPED."""
+    """Student id -> teacher id, STOP, UNMAPPED or DIGIT - d."""
     stu, tea = token_bytes(stu_tok), token_bytes(tea_tok)
     same = {b: i for i, b in reversed(list(enumerate(tea))) if b}
     out = torch.full((len(stu),), UNMAPPED, dtype=torch.long)
@@ -64,6 +66,10 @@ def candidate_map(stu_tok, tea_tok) -> torch.Tensor:
         for (i, _, b), ids in zip(todo, tea_tok([t for _, t, _ in todo], add_special_tokens=False)["input_ids"]):
             if ids and tea[ids[0]] and b.startswith(tea[ids[0]]):
                 out[i] = ids[0]
+    if any(b and len(b) > 1 and b.isdigit() for b in tea):
+        for i, b in enumerate(stu):
+            if b and len(b) == 1 and b.isdigit():
+                out[i] = DIGIT - int(b)
     out[stop_ids(stu_tok)] = STOP
     return out
 
@@ -92,18 +98,23 @@ def align(ids: list[int], stu_bytes: list, tea_bytes: list, tea_tok) -> tuple[li
 
 
 @torch.inference_mode()
-def score_teacher(model, seqs: list[dict], key: str, stops: list[int], *, pad: int, batch_size: int, device: str) -> None:
+def score_teacher(model, seqs: list[dict], key: str, tea_tok, *, batch_size: int, device: str) -> None:
     """seqs[i][key]: the teacher's log-probs at `tea_cand` (T, K), read at positions `tea_pos` (T,)."""
     from .offline_compiler import resolve_text_backbone_and_lm_head
 
     backbone, head = resolve_text_backbone_and_lm_head(model)
-    stop_t = torch.tensor(stops, device=device)
+    stops, numbers = stop_ids(tea_tok), {}
+    for t, b in enumerate(token_bytes(tea_tok)):
+        if b and b.isdigit():
+            numbers.setdefault(DIGIT - int(b[:1]), []).append(t)
+    # events that several teacher tokens can express: their probabilities add up
+    events = {code: torch.tensor(ids, device=device) for code, ids in {STOP: stops, **numbers}.items()}
     for i in range(len(seqs)):
         seqs[i][key] = torch.zeros(seqs[i]["tea_cand"].shape)
     order = sorted(range(len(seqs)), key=lambda i: len(seqs[i]["tea_ids"]))
     for st in range(0, len(order), batch_size):
         idx = order[st:st + batch_size]
-        inp = torch.full((len(idx), max(len(seqs[i]["tea_ids"]) for i in idx)), pad, dtype=torch.long)
+        inp = torch.full((len(idx), max(len(seqs[i]["tea_ids"]) for i in idx)), stops[0], dtype=torch.long)
         for b, i in enumerate(idx):
             inp[b, :len(seqs[i]["tea_ids"])] = seqs[i]["tea_ids"]
         # right padding cannot influence earlier positions of a causal model, so no mask is needed
@@ -114,7 +125,8 @@ def score_teacher(model, seqs: list[dict], key: str, stops: list[int], *, pad: i
                 lp = torch.log_softmax(head(h[b, seqs[i]["tea_pos"][c].to(device)]).float(), -1)
                 cand = seqs[i]["tea_cand"][c].to(device)
                 got = lp.gather(-1, cand.clamp_min(0))
-                got = torch.where(cand == STOP, lp[:, stop_t].logsumexp(-1, keepdim=True), got)
+                for code, ids in events.items():
+                    got = torch.where(cand == code, lp[:, ids].logsumexp(-1, keepdim=True), got)
                 seqs[i][key][c] = torch.where(cand == UNMAPPED, 0.0, got).cpu()
 
 

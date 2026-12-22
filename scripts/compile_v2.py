@@ -207,7 +207,7 @@ def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
 
 
 def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> None:
-    from src.compiler.cross_shift import prepare, score_teacher, stop_ids
+    from src.compiler.cross_shift import prepare, score_teacher
 
     stu_tok, tea_tok = tokenizer(args.pair, "student"), tokenizer(args.pair, "rl")
     if tokenizer(args.pair, "base").get_vocab() != tea_tok.get_vocab():
@@ -220,8 +220,7 @@ def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> No
     print(f"[v2] matching tokens: {prepare(flat, stu_tok, tea_tok, prompts)}", flush=True)
     for key, role in (("lp_m1_base", "base"), ("lp_m1_rl", "rl")):
         m = _load(repo_of(args.pair, role))
-        score_teacher(m, flat, key, stop_ids(tea_tok), pad=stop_ids(tea_tok)[0], batch_size=args.cache_batch,
-                      device=_device())
+        score_teacher(m, flat, key, tea_tok, batch_size=args.cache_batch, device=_device())
         del m
         _free()
 
@@ -311,6 +310,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
         for k in set(keys) - {"rank", "shift"}:
             setattr(args, k, like[k])
+    if args.shift != "rl" and not args.like:
+        sys.exit("controls need --like: they train with the settings and learning rate of the real adapter")
     settings = {k: getattr(args, k) for k in keys}
     todo = []
     for s in args.seeds:
@@ -335,7 +336,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
     for s in todo:
         info: dict = {}
         if args.arm == "port":
-            seqs = cut(cache[s], args.max_new_tokens)
+            seqs, lr = cut(cache[s], args.max_new_tokens), args.lr
             if is_cross(args.pair):
                 from src.compiler.cross_shift import fill_unmapped
 
@@ -344,12 +345,15 @@ def cmd_fit(args: argparse.Namespace) -> None:
             info["shift"] = shift_stats(seqs, args.clip)
             if args.shift != "rl":
                 targets, info["control"] = control_targets(seqs, targets, args.shift, args.clip, s)
+                # The automatic rate depends on the size of the shift. A control must not lose by training slower.
+                real = OUT_DIR / args.pair / f"{args.like}_s{s}.json"
+                lr = json.loads(real.read_text())["fit"]["lr_used"]
 
             def fit(mb: int) -> dict:
                 return fit_rank_adapter_kl(
                     student, adapters, seqs, targets, shared_vocab=n_vocab, pad_token_id=pad, epochs=args.epochs,
-                    batch_size=16, micro_batch_size=mb, lr=args.lr or 1e-3, eta_min=1e-5, warmup_frac=0.10,
-                    grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=args.lr is None, device=_device(),
+                    batch_size=16, micro_batch_size=mb, lr=lr or 1e-3, eta_min=1e-5, warmup_frac=0.10,
+                    grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=lr is None, device=_device(),
                     restore_best_epoch=True, stage_name=f"{args.arm} s{s}")
         else:
             rolls = {src: {q["prompt_idx"]: q for q in cut(

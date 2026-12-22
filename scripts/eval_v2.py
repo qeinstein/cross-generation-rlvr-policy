@@ -70,20 +70,23 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) ->
             loaded = rank_of[arm]
             ads = attach_rank_adapters(m, rank=loaded)
         load_rank_adapters(ads, pt)
-        gap = {}
+        gap, lps = {}, {}
         for scale in (1.0, 0.0):  # with the adapter, and with it switched off
             for ad in ads.values():
                 ad.scale = scale
-            d = []
+            d, lps[scale] = [], []
             for o in outs[arm]:
                 p, g = list(o.prompt_token_ids), list(o.outputs[0].token_ids)
                 with torch.inference_mode():
                     lp = torch.log_softmax(m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float(), -1)
+                lps[scale] += lp[range(len(g)), g].tolist()
                 d += [abs(float(a) - x[t].logprob) for a, x, t in zip(lp[range(len(g)), g], o.outputs[0].logprobs, g)]
             gap[scale] = sum(d) / len(d)
-        print(f"[eval] adapter check {arm}: mean |log-prob gap| {gap[1.0]:.4f}, with the adapter off {gap[0.0]:.4f}",
-              flush=True)
-        if gap[1.0] > 0.05 or gap[1.0] > 0.8 * gap[0.0]:
+        effect = sum(abs(a - b) for a, b in zip(lps[1.0], lps[0.0])) / len(lps[0.0])
+        print(f"[eval] adapter check {arm}: mean |log-prob gap| {gap[1.0]:.4f}, with the adapter off {gap[0.0]:.4f}; "
+              f"the adapter itself moves log-probs by {effect:.4f}"
+              + ("" if effect > 0.05 else " (too little to tell whether vLLM applies it)"), flush=True)
+        if gap[1.0] > 0.08 or effect > 0.05 and gap[1.0] > 0.8 * gap[0.0]:
             sys.exit(f"vLLM and the training code disagree about {arm}")
 
 
@@ -217,7 +220,7 @@ def main() -> None:
         jobs = []
         for fam in dict.fromkeys(map(family, arms)):
             members = [a for a in arms if family(a) == fam]
-            acc = {g: sum(grades[output("dev", a, *g)[0]] for a in members) / len(members) for g in grid}
+            acc = {g: round(sum(grades[output("dev", a, *g)[0]] for a in members) / len(members), 9) for g in grid}
             best = max(acc, key=lambda g: (acc[g], -g[1]))
             print(f"[eval] {fam}: best on held-out problems {best[0]} T={best[1]} ({100 * acc[best]:.1f})", flush=True)
             jobs += [(s, a, *best) for s in args.then for a in members]

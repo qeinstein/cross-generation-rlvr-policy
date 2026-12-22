@@ -105,7 +105,14 @@ def test_simple_prompt_answers_need_no_box():
     assert az.grade("so the answer is 7.", "7", "abel") and az.grade("we get 3 + 4 = 7", "7", "abel")
     assert not az.grade("the answer is 8", "7", "abel") and not az.grade("the answer is 7", "7", "simplerl")
     assert az.grade("first 7 then \\boxed{7}, not 8", "7", "abel")
-    assert az.grade("The answer is: $\\frac{1}{2}$.", "\\frac{1}{2}", "abel")
+    half = "\\frac{1}{2}"
+    for text, gold in ((f"The answer is: ${half}$.", half), ("The answer is $5$, so done", "5"),
+                       ("The answer is \\(5\\).", "5"), (f"The answer is ${half}$ because x.", half),
+                       ("The answer is:\n$$\n5\n$$", "5"), ("The answer is 5. The answer is correct.", "5"),
+                       ("The answer is 1,250 dollars.", "1250"), ("so the answer is $x = 3$. Check: 3 + 4 = 7", "3"),
+                       ("The answer is -2.5.", "-2.5"), ("the answer is 3/4.", "3/4")):
+        assert az.grade(text, gold, "abel"), text
+    assert not az.grade("The answer is $5$, not 7", "7", "abel")
 
 
 def test_knowledge_takes_the_most_likely_letter(tmp_path, monkeypatch, capsys):

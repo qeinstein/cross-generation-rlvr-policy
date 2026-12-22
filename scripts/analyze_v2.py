@@ -63,9 +63,24 @@ def grade(text: str, gold, prompt: str) -> int:
 
     if prompt != "abel" or "\\boxed" in text:
         return int(grade_v2(text, gold))
-    said = re.findall(r"answer is:?\s*(.+?)(?:\.\s|\.?$|\n)", text)
-    pred = said[-1].strip(" $*") if said else audit.last_number(text)
-    return int(math_answers_match_v2(pred, gold))
+    return int(math_answers_match_v2(stated_answer(text), gold))
+
+
+def stated_answer(text: str) -> str | None:
+    """What follows the last "answer is": the first formula, else the first number. Without one, the last number."""
+    math = r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]"
+    for m in reversed(list(re.finditer(r"answer is", text, re.I))):
+        rest = re.split(r"\n\s*\n", text[m.end():].lstrip(" :*\n"), maxsplit=1)[0]
+        first = re.search(math, rest, re.S)
+        number = re.search(r"-?\d[\d,]*(?:\.\d+)?(?:/\d+)?", rest)
+        if first and not (number and number.start() < first.start()):
+            return next(g for g in first.groups() if g).strip()
+        if number:
+            return number.group(0).rstrip(",")
+        plain = re.match(r"\(?([A-Za-z\\][^\s.,]{0,30})\)?\s*[.\n]?\s*$", rest)
+        if plain and plain.group(1).lower() not in ("correct", "right", "wrong"):
+            return plain.group(1)
+    return audit.last_number(text)
 
 
 def gen_path(model: str, suite: str, prompt: str, temp: float, tag: str = "") -> Path:
@@ -154,7 +169,7 @@ def cmd_compare(args) -> None:
     grade_many(sorted({p for spec in arms.values() for s in ("dev", args.suite) for ps in found(spec, s).values() for p in ps}))
     ids, mats, rows = None, {}, {}
     for label, spec in arms.items():
-        dev = {k: float(matrix(ps)[0].mean()) for k, ps in found(spec, "dev").items()}
+        dev = {k: round(float(matrix(ps)[0].mean()), 9) for k, ps in found(spec, "dev").items()}
         if not dev:
             sys.exit(f"{label}: no held-out runs for {spec}")
         best = max(dev, key=lambda k: (dev[k], -k[1]))
