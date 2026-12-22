@@ -67,19 +67,24 @@ def grade(text: str, gold, prompt: str) -> int:
 
 
 def stated_answer(text: str) -> str | None:
-    """What follows the last "answer is": the first formula, else the first number. Without one, the last number."""
+    """What follows the last "answer is": the first formula between $ signs, else the words up to the end of the
+    sentence, cut where prose begins ("5 apples" -> "5"). Without any, the last number in the text."""
     math = r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]"
     for m in reversed(list(re.finditer(r"answer is", text, re.I))):
         rest = re.split(r"\n\s*\n", text[m.end():].lstrip(" :*\n"), maxsplit=1)[0]
         first = re.search(math, rest, re.S)
-        number = re.search(r"-?\d[\d,]*(?:\.\d+)?(?:/\d+)?", rest)
-        if first and not (number and number.start() < first.start()):
+        sentence = re.split(r"\.(?=\s|$)|\n", rest, maxsplit=1)[0]
+        # LaTeX commands are not prose; blank them out, keeping every position
+        plain = re.sub(r"\\[A-Za-z]+(?:\{[A-Za-z ]*\})?", lambda c: " " * len(c.group(0)), sentence)
+        prose = re.search(r"[A-Za-z]{2,}", plain)
+        lead = (sentence[:prose.start()] if prose else sentence).strip(" ,;:*=$")
+        if first and not re.search(r"[\d\\]", rest[:first.start()]):
             return next(g for g in first.groups() if g).strip()
+        if lead and (re.search(r"[\d\\]", lead) or not prose):
+            return lead
+        number = re.search(r"-?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:/\d+)?", sentence)
         if number:
             return number.group(0).rstrip(",")
-        plain = re.match(r"\(?([A-Za-z\\][^\s.,]{0,30})\)?\s*[.\n]?\s*$", rest)
-        if plain and plain.group(1).lower() not in ("correct", "right", "wrong"):
-            return plain.group(1)
     return audit.last_number(text)
 
 
@@ -116,6 +121,11 @@ def draws(m: np.ndarray, prob_idx: np.ndarray, rng: np.random.Generator) -> np.n
     return np.array([m[si].mean(0)[pi].mean() for si, pi in zip(s, prob_idx)])
 
 
+def preference(acc: float, prompt: str, temp: float) -> tuple:
+    """Sort key for held-out choices, the same everywhere: accuracy, then the chat prompt, then the lower temperature."""
+    return round(acc, 9), prompt == "simplerl", -temp
+
+
 def pick(arm: str, name: str, args) -> tuple[str, float, float]:
     best = None
     grid = GRID.get(arm, [("simplerl", t) for t in TEMPS])
@@ -125,7 +135,7 @@ def pick(arm: str, name: str, args) -> tuple[str, float, float]:
         if missing:
             sys.exit(f"{arm}: held-out runs missing, cannot choose a temperature: {missing}")
         acc = float(matrix(paths)[0].mean())
-        if best is None or acc > best[2]:  # ties go to the lower temperature, and to the chat prompt
+        if best is None or preference(acc, prompt, temp) > preference(best[2], *best[:2]):
             best = (prompt, temp, acc)
     return best
 
@@ -172,7 +182,7 @@ def cmd_compare(args) -> None:
         dev = {k: round(float(matrix(ps)[0].mean()), 9) for k, ps in found(spec, "dev").items()}
         if not dev:
             sys.exit(f"{label}: no held-out runs for {spec}")
-        best = max(dev, key=lambda k: (dev[k], -k[1]))
+        best = max(dev, key=lambda k: preference(dev[k], *k))
         test = found(spec, args.suite).get(best)
         if not test:
             sys.exit(f"{label}: no {args.suite} run at its best held-out setting {best}")

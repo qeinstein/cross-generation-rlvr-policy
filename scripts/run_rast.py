@@ -92,7 +92,8 @@ def run_vllm(args) -> None:
     todo = [(t, out_path(args, t)) for t in args.temperature if not audit.already_done(
         out_path(args, t), repo=args.student, teachers=[args.teacher_rl, args.teacher_base],
         max_tokens=args.max_tokens, n=args.n if t > 0 else 1)]
-    if not todo:
+    unchecked = args.check and not engine_ok(args).exists()  # e.g. on a new machine that already has the answers
+    if not todo and not unchecked:
         return
     if not args.check:
         if not engine_ok(args).exists():
@@ -118,6 +119,8 @@ def run_vllm(args) -> None:
     prompts = [audit.build_prompt(it["problem"], "simplerl") for it in items]
     if args.check:
         check_vllm(llm, args, shared, prompts[:args.max_seqs])
+        if not todo:
+            return
     params = [SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
                              stop_token_ids=audit.CHATML_STOP_IDS)
               for temp, _ in todo for _ in prompts]

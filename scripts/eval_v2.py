@@ -64,9 +64,11 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) ->
     outs = {a: llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0), lora_request=r)
             for a, r in reqs.items()}
     rank_of = {a: torch.load(p, weights_only=True).popitem()[1]["lora_A"].shape[0] for a, p in pts.items()}
-    loaded = None
+    plain = llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0))
+    loaded = m = ads = None
     for arm, pt in sorted(pts.items(), key=lambda x: rank_of[x[0]]):
         if rank_of[arm] != loaded:
+            m = ads = None  # free the old model first: two 14B copies do not fit in host memory
             m = load_text_causal_lm(repo, device="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
             loaded = rank_of[arm]
             ads = attach_rank_adapters(m, rank=loaded)
@@ -87,6 +89,15 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) ->
         print(f"[eval] adapter check {arm}: mean |log-prob gap| {gap[1.0]:.4f}, with the adapter off {gap[0.0]:.4f}; "
               f"the adapter itself moves log-probs by {effect:.4f}"
               + ("" if effect > 0.05 else " (too little to tell whether vLLM applies it)"), flush=True)
+        moved = 0.0  # does vLLM itself give other log-probs with the adapter, on the same tokens?
+        for o, b in zip(outs[arm], plain):
+            for t, u, x, y in zip(o.outputs[0].token_ids, b.outputs[0].token_ids, o.outputs[0].logprobs, b.outputs[0].logprobs):
+                if t != u:
+                    moved = 1.0
+                    break
+                moved = max(moved, abs(x[t].logprob - y[u].logprob))
+        if effect > 0.002 and moved == 0:
+            sys.exit(f"vLLM ignores {arm}: identical log-probs with and without it")
         if gap[1.0] > 0.08 or effect > 0.05 and gap[1.0] > 0.8 * gap[0.0]:
             sys.exit(f"vLLM and the training code disagree about {arm}")
 
@@ -172,7 +183,9 @@ def main() -> None:
 
         tmp, rank, kw = Path(tempfile.mkdtemp(prefix="lora_")), 1, {}
         for i, (arm, pt) in enumerate((a, p) for a, p in arms.items() if p is not None):
-            d, r = export_adapters_as_peft_dir([AdapterSpec(path=pt)], tmp / arm)
+            # this checkpoint is a vision model, whose language part sits one level deeper than in the training code
+            names = ("model.layers.", "model.language_model.layers.") if args.model == "qwen35_9b" else None
+            d, r = export_adapters_as_peft_dir([AdapterSpec(path=pt)], tmp / arm, rename=names)
             loras[arm], rank = arm if args.native else LoRARequest(arm, i + 1, d), max(rank, r)
         if loras and not args.native:
             kw = {"enable_lora": True, "max_loras": min(len(loras), 16), "max_cpu_loras": len(loras) + 1,
@@ -236,14 +249,14 @@ def main() -> None:
 
     run([(s, a, style, temp) for s in args.suite for a in arms for style, temp in grid])
     if args.then:
-        from analyze_v2 import grade_many
+        from analyze_v2 import grade_many, preference
 
         grades = grade_many([output("dev", a, *g)[0] for a in arms for g in grid])
         jobs = []
         for fam in dict.fromkeys(map(family, arms)):
             members = [a for a in arms if family(a) == fam]
             acc = {g: round(sum(grades[output("dev", a, *g)[0]] for a in members) / len(members), 9) for g in grid}
-            best = max(acc, key=lambda g: (acc[g], -g[1]))
+            best = max(acc, key=lambda g: preference(acc[g], *g))
             print(f"[eval] {fam}: best on held-out problems {best[0]} T={best[1]} ({100 * acc[best]:.1f})", flush=True)
             jobs += [(s, a, *best) for s in args.then for a in members]
         run(jobs)

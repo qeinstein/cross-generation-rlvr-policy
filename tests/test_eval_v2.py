@@ -52,7 +52,7 @@ def install(monkeypatch, tmp_path, accuracy):
     monkeypatch.setitem(sys.modules, "vllm.lora.request", types.SimpleNamespace(
         LoRARequest=lambda name, i, path: types.SimpleNamespace(name=name)))
     ml = pytest.importorskip("src.eval_harness.model_loader")
-    monkeypatch.setattr(ml, "export_adapters_as_peft_dir", lambda specs, d: (str(d), 1))
+    monkeypatch.setattr(ml, "export_adapters_as_peft_dir", lambda specs, d, rename=None: (str(d), 1))
     monkeypatch.setattr(ev, "load_suite", lambda s: ITEMS[s])
     monkeypatch.setattr(ev.audit, "OUT_DIR", tmp_path)
     return calls
@@ -110,7 +110,10 @@ def test_simple_prompt_answers_need_no_box():
                        ("The answer is \\(5\\).", "5"), (f"The answer is ${half}$ because x.", half),
                        ("The answer is:\n$$\n5\n$$", "5"), ("The answer is 5. The answer is correct.", "5"),
                        ("The answer is 1,250 dollars.", "1250"), ("so the answer is $x = 3$. Check: 3 + 4 = 7", "3"),
-                       ("The answer is -2.5.", "-2.5"), ("the answer is 3/4.", "3/4")):
+                       ("The answer is -2.5.", "-2.5"), ("The answer is (3, 4).", "(3,4)"),
+                       ("The answer is 2\\sqrt{3}.", "2\\sqrt{3}"), (f"The answer is {half}.", half),
+                       ("The answer is 3x+2", "3x+2"), ("The answer is .5", "0.5"), ("the answer is 5 apples.", "5"),
+                       ("the answer is equal to 12, as shown", "12"), ("The answer is x = 3 because of that.", "3"), ("the answer is 3/4.", "3/4")):
         assert az.grade(text, gold, "abel"), text
     assert not az.grade("The answer is $5$, not 7", "7", "abel")
 
@@ -150,3 +153,16 @@ def test_knowledge_takes_the_most_likely_letter(tmp_path, monkeypatch, capsys):
 def test_llama_can_stop_under_the_chat_prompt():
     assert ev.audit.stop_rules("simplerl", "llama_8b") == ev.audit.stop_rules("simplerl", "rl_llama_8b") == {"stop": ["<|im_end|>"]}
     assert ev.audit.stop_rules("simplerl", "student_1.7b") == {"stop_token_ids": [151645, 151643]}
+
+
+def test_adapter_names_can_be_nested_deeper(tmp_path):
+    torch = pytest.importorskip("torch")
+    from safetensors.torch import load_file
+
+    from src.eval_harness.model_loader import AdapterSpec, export_adapters_as_peft_dir
+
+    torch.save({"model.layers.0.mlp.up_proj": {"lora_A": torch.ones(1, 4), "lora_B": torch.ones(3, 1)}}, tmp_path / "a.pt")
+    for names, want in ((None, "model.layers.0"), (("model.layers.", "model.language_model.layers."), "model.language_model.layers.0")):
+        d, _ = export_adapters_as_peft_dir([AdapterSpec(path=str(tmp_path / "a.pt"))], tmp_path / want, rename=names)
+        keys = set(load_file(Path(d) / "adapter_model.safetensors"))
+        assert keys == {f"base_model.model.{want}.mlp.up_proj.lora_{x}.weight" for x in "AB"}
