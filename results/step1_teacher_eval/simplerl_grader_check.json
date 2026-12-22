@@ -1,0 +1,6 @@
+{
+  "note": "MATH-500 confirm generations (teacher_7b, n=4, max 4096 tokens) regraded on CPU with SimpleRL's own parser.py/grader.py (hkust-nlp/simpleRL-reason, branch v1). Accuracy in percent; CI resamples problems.",
+  "harness_prompt_T0.7": {"our_grader": 63.55, "simplerl_grader": 65.75, "simplerl_grader_ci95": [62.4, 69.1], "accepted_only_by_simplerl": 48, "accepted_only_by_ours": 4, "n_answers": 2000},
+  "simplerl_prompt_T1.0": {"our_grader": 72.7, "simplerl_grader": 75.6, "simplerl_grader_ci95": [72.4, 78.9], "accepted_only_by_simplerl": 59, "accepted_only_by_ours": 1, "n_answers": 2000},
+  "published_simplerl_zoo_7b_math500": 78.2
+}
