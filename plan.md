@@ -217,3 +217,4 @@ The chance-level absorption result came from a simulation, so it needs a permuta
 6. Report negative results plainly, including ones that hurt the story.
 7. Ask before spending GPU money.
 8. After every GPU job, push results and raw generations to the private Hugging Face repo `Fluxx08/cross-generation-rlvr-artifacts`, check the file sizes, then stop the machine.
+9. Always run the full protocol. Never drop ranks, seeds, arms, baselines, samples or checks to save compute. Speed-ups must leave the results equivalent.

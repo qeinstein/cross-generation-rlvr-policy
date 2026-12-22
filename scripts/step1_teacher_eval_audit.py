@@ -59,6 +59,10 @@ MODELS = {
     "rl_1.5b": "hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo",
     "llama_8b": "NousResearch/Meta-Llama-3.1-8B",
     "rl_llama_8b": "hkust-nlp/Llama-3.1-8B-SimpleRL-Zoo",
+    "qwen35_9b": "Qwen/Qwen3.5-9B-Base",
+    "qwen3_8b": "Qwen/Qwen3-8B-Base",
+    "olmo_7b": "allenai/Olmo-3-1025-7B",
+    "rl_olmo_7b": "allenai/Olmo-3-7B-RL-Zero-Math",
 }
 
 # Verbatim "qwen-boxed" from hkust-nlp/simpleRL-reason (v1), examples/simplelr_math_eval/utils.py. A literal, not
@@ -75,6 +79,8 @@ HARNESS_STOPS = ["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"]
 # These checkpoints list only <|endoftext|> as EOS, so ChatML outputs would run past <|im_end|> without this.
 # A string stop would not work: vLLM strips special tokens from the text it matches against.
 CHATML_STOP_IDS = [151645, 151643]
+# <|im_end|> and <|endoftext|> have other ids in these vocabularies.
+OTHER_CHATML_STOP_IDS = {"qwen35_9b": [248046, 248044], "olmo_7b": [100265, 100257], "rl_olmo_7b": [100265, 100257]}
 
 LIMITS = [768, 2048, 4096]
 STAGES = {
@@ -99,7 +105,7 @@ def stop_rules(style: str, model: str = "") -> dict:
     if style == "simplerl" and "Llama" in MODELS.get(model, ""):
         return {"stop": ["<|im_end|>"]}  # ordinary text to Llama, whose vocabulary has no such token
     if style == "simplerl":
-        return {"stop_token_ids": CHATML_STOP_IDS}
+        return {"stop_token_ids": OTHER_CHATML_STOP_IDS.get(model, CHATML_STOP_IDS)}
     return {"stop": ABEL_STOPS if style == "abel" else HARNESS_STOPS}
 
 

@@ -40,6 +40,8 @@ PAIRS = {
     # Different families: each model reads the answer after the prompt that suits it, in its own tokens.
     "7b_llama8b": {"student": "llama_8b", "rl": "teacher_7b", "base": "teacher_7b_base",
                    "prompts": ("abel", "simplerl")},
+    "14b_llama8b": {"student": "llama_8b", "rl": "teacher", "base": "teacher_base", "prompts": ("abel", "simplerl")},
+    "14b_qwen35": {"student": "qwen35_9b", "rl": "teacher", "base": "teacher_base", "prompts": ("simplerl", "simplerl")},
     "llama8b_1.7b": {"student": "student_1.7b", "rl": "rl_llama_8b", "base": "llama_8b",
                      "prompts": ("simplerl", "abel")},
 }
@@ -114,7 +116,7 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
     t0 = time.time()
     outs = llm.generate(
         [r[2] for r in reqs],
-        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, **audit.stop_rules(style))] * len(reqs))
+        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, **audit.stop_rules(style, PAIRS[args.pair][role]))] * len(reqs))
     for s in todo:
         seqs, n_len = [], 0
         for (rs, k, _), o in zip(reqs, outs):

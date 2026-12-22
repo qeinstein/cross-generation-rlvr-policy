@@ -144,3 +144,19 @@ def test_unmapped_candidates_keep_their_probability():
     tgt = torch.softmax(lp + (f["lp_m1_rl"] - f["lp_m1_base"]).clamp(-3, 3), -1)
     assert torch.allclose((tgt * ~q["mapped"]).sum(-1), (lp.exp() * ~q["mapped"]).sum(-1), atol=1e-5)
     assert torch.allclose(tgt[0], lp[0].exp(), atol=1e-6) and not torch.allclose(tgt, lp.exp(), atol=0.05)
+
+
+def test_stop_ids_match_every_vocabulary():
+    a = cv.audit
+    for name in ("student_1.7b", "qwen3_8b", "qwen35_9b", "olmo_7b", "rl_olmo_7b"):
+        try:
+            v = transformers.AutoTokenizer.from_pretrained(a.MODELS[name]).get_vocab()
+        except OSError:
+            pytest.skip("tokenizers not available")
+        assert a.stop_rules("simplerl", name)["stop_token_ids"] == [v["<|im_end|>"], v["<|endoftext|>"]], name
+
+
+def test_every_cross_pair_has_byte_level_tokenizers():
+    for pair in (p for p in cv.PAIRS if cv.is_cross(p)):
+        m = cs.candidate_map(cv.tokenizer(pair, "student"), cv.tokenizer(pair, "rl"))
+        assert (m == cs.UNMAPPED).float().mean() < 0.35, pair
