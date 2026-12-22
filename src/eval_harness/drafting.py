@@ -98,7 +98,8 @@ def generate_rounds(llm, rounds: list[tuple], waves: bool = False):
     """Run several sampled calls (prompts, params, lora_request) without emptying the engine in between.
 
     All requests are queued at once, in order. Yields (round number, answers in the order of its prompts) as soon as every
-    answer of that round is there. A round is never yielded in part: its short answers finish first.
+    answer of that round is there. A round is never yielded in part, because its short answers finish first. After an
+    error the engine still holds the other requests: do not use it again.
     """
     todo, got = [], []
     for k, (prompts, params, reqs) in enumerate(rounds):
@@ -123,6 +124,11 @@ def generate_rounds(llm, rounds: list[tuple], waves: bool = False):
             k, r, j = todo[int(o.request_id) - first]
             if len(o.outputs) != 1 or got[k][r][j] is not None or getattr(o, "prompt", None) not in (None, rounds[k][0][r]):
                 raise RuntimeError(f"answer {j} of request {r} in round {k} does not belong there")
+            have, want = getattr(o, "lora_request", None), rounds[k][2][r] if rounds[k][2] else None
+            if hasattr(o, "lora_request") and getattr(have, "lora_name", None) != getattr(want, "lora_name", None):
+                raise RuntimeError(f"answer {j} of request {r} in round {k} came from another adapter")
+            if o.outputs[0].finish_reason not in ("stop", "length"):
+                raise RuntimeError(f"answer {j} of request {r} in round {k} ended with {o.outputs[0].finish_reason!r}")
             got[k][r][j] = o.outputs[0]
             left[k] -= 1
             if left[k] == 0:

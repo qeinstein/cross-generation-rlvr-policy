@@ -179,6 +179,8 @@ def main() -> None:
         ap.error("--native is for the 14B student and needs --check")
     if args.dtype != "bfloat16" and not os.environ.get("RLVR_EVAL_DIR"):
         ap.error("--dtype float16 needs RLVR_EVAL_DIR: its results must not mix with the bf16 ones")
+    if args.native and args.parts > 1:
+        ap.error("--native cannot be combined with --parts: its adapter is only switched by generate()")
     if args.then and args.suite not in (["dev"], ["code_dev"]):
         ap.error("--then needs --suite dev or code_dev")
 
@@ -229,10 +231,16 @@ def main() -> None:
             check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms.items() if p is not None},
                            [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]])
 
-    def run_in_parts(todo: list[tuple]) -> None:
-        """The same samples in several calls. A finished round survives a crash; the rest is then drawn from a new stream."""
+    def sampling(suite: str, arm: str, style: str, temp: float, n: int):
         from vllm import SamplingParams
 
+        rules = audit.stop_rules(style, args.model, suite)
+        if style == "harness" and arms[arm]:  # an adapter may end with the chat stop token it was trained with
+            rules["stop_token_ids"] = audit.stop_rules("simplerl", args.model).get("stop_token_ids")
+        return SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens, **rules)
+
+    def run_in_parts(todo: list[tuple]) -> None:
+        """The same samples in several calls. A finished round survives a crash; the rest is then drawn from a new stream."""
         def share(n: int, k: int) -> int:
             return n // args.parts + (k < n % args.parts)
 
@@ -262,8 +270,7 @@ def main() -> None:
                 for suite, arm, style, temp, out, n in now:
                     items.setdefault(suite, load_suite(suite))
                     prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
-                    params += [SamplingParams(n=share(n, k), temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                                              **audit.stop_rules(style, args.model, suite))] * len(items[suite])
+                    params += [sampling(suite, arm, style, temp, share(n, k))] * len(items[suite])
                     reqs += [loras.get(arm)] * len(items[suite])
                 rounds.append((k, now, prompts, params, reqs))
         if rounds and llm is None:
@@ -313,8 +320,6 @@ def main() -> None:
 
     def run(jobs: list[tuple[str, str, str, float]]) -> None:
         """Generate every (suite, arm, prompt, temperature) that does not exist yet, in one call."""
-        from vllm import SamplingParams
-
         todo = []
         for suite, arm, style, temp in jobs:
             out, n = output(suite, arm, style, temp)
@@ -330,12 +335,8 @@ def main() -> None:
         prompts, params, reqs = [], [], []
         for suite, arm, style, temp, out, n in todo:
             items.setdefault(suite, load_suite(suite))
-            rules = audit.stop_rules(style, args.model, suite)
-            if style == "harness" and arms[arm]:  # an adapter may end with the chat stop token it was trained with
-                rules["stop_token_ids"] = audit.stop_rules("simplerl", args.model).get("stop_token_ids")
-            sp = SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens, **rules)
             prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
-            params += [sp] * len(items[suite])
+            params += [sampling(suite, arm, style, temp, n)] * len(items[suite])
             reqs += [loras.get(arm)] * len(items[suite])
         t0 = time.time()
         outs = generate(llm, prompts, params, reqs if loras else None, waves=args.spec is not None)
