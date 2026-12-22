@@ -1,6 +1,6 @@
 # Literature Review: Cross-Generation RLVR Policy Migration (2023–2026)
 
-This document synthesizes **44 foundational and recent papers (2023–late 2026)** across RLVR optimization, parameter geometry, cross-model weight/adapter transfer, entropy dynamics, and weak-to-strong on-policy distillation.
+This document synthesizes **47 foundational and recent papers (2023–late 2026)** across RLVR optimization, parameter geometry, cross-model weight/adapter transfer, entropy dynamics, and weak-to-strong on-policy distillation.
 
 ---
 
@@ -96,6 +96,18 @@ Existing literature explores **three distinct transport spaces**—**Weight / Ac
 *(Additional late-2026 baselines tracked in [`goal.md`](goal.md) and implemented in [`src/online/`](src/online/) / [`src/compiler/cross_tokenizer.py`](src/compiler/cross_tokenizer.py): **S²D-OPD** [Not Every Token Is Worth Distilling, Sept 2026], **Byte-Prefix Marginalization** [`arXiv:2607.22334`, July 2026], and **Rethinking Cross-Tokenizer OPD** [`arXiv:2610.08448`, Oct 2026].)*
 
 ---
+
+### Closest prior work: adding a shift while decoding (added 2026-12-22)
+
+These were missing from the review, and RAST is the closest work we have found. All three add the difference between a tuned and an untuned small model to a larger model's scores at every decoding step. None trains the target model.
+
+| Paper | Authors / Date | Reference | What it does | Difference from ours |
+| :--- | :--- | :--- | :--- | :--- |
+| **RAST: Reasoning Activation in LLMs via Small-model Transfer** | Ouyang et al., May 2025 | `arXiv:2506.15710` | Adds a small model's RL shift to a larger base model. Reports that these shifts barely depend on model size. | Same signal as ours. It needs the teacher and its base loaded at inference time and one shared vocabulary; we compile the shift into a small adapter once. |
+| **Tuning Language Models by Proxy** | Liu et al., Jan 2024 | `arXiv:2401.08565` | Adds the shift from a tuned small model to a large, possibly black-box, model. | Not about RL. Same inference-time cost as RAST. |
+| **Logit Arithmetic Elicits Long Reasoning Capabilities Without Training** (ThinkLogit) | Zhang et al., Jul 2025 | `arXiv:2507.12759` | Uses a small reasoning model to push a large model towards long reasoning. | The shift comes from a distilled reasoning model. Same inference-time cost. |
+
+**What this means for novelty:** "the RL shift moves between models" is already published. What we can still claim, if the experiments support it, is that the shift fits in a very small adapter, that it survives a change of model family and tokenizer, and a measurement of how much of the gain it carries. RAST is therefore the main reference in [`plan.md`](plan.md).
 
 ### Explicit Positioning vs. Late-2026 Frontier (Jul–Nov 2026)
 

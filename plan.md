@@ -34,7 +34,7 @@ Q2 gives the headline number. Q5 gives the new understanding. An oral needs both
 - **Student:** the newer base model that receives the change.
 - **Shift:** teacher log-probs minus teacher-base log-probs, `Δ_RL`.
 - **Compile:** train a small adapter offline so the student reproduces the shift. The default is now **all tokens, raw shift, rank 1 per layer**.
-- **RAST** ([arXiv 2506.15710](https://arxiv.org/abs/2506.15710)): adds the same kind of shift at every decoding step, with no training. It needs the teacher and its base loaded at inference time. It is the closest prior work we have found, and it is missing from `LITERATURE_REVIEW.md`.
+- **RAST** ([arXiv 2506.15710](https://arxiv.org/abs/2506.15710)): adds the same kind of shift at every decoding step, with no training. It needs the teacher and its base loaded at inference time. It is the closest prior work we have found.
 
 ---
 
@@ -166,7 +166,7 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 ### Stage 3: Paper and release
 
 - [ ] **25. Permutation test for the old absorption claim**, for the appendix. GPU (short): the per-token log-probs were not saved.
-- [ ] **26. Update the related work.** Add RAST, proxy-tuning and ThinkLogit to `LITERATURE_REVIEW.md` and the bibliography, and say exactly what is new.
+- [ ] **26. Update the related work.** RAST, proxy-tuning and ThinkLogit are in `LITERATURE_REVIEW.md` (done 2026-12-22). Still to do: the bibliography, and say exactly what is new.
 - [ ] **27. Rewrite the paper** around Q1 to Q5, one main figure or table each.
 - [ ] **28. Verify every number** with an updated `scripts/verify_paper_numbers.py`.
 - [ ] **29. Release** a one-command tool with ready-made adapters.
