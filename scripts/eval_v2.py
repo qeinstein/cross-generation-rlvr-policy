@@ -29,6 +29,14 @@ SUITES = {"dev": None, "confirm": None, "gsm8k": "gsm8k", "amc23": "amc23", "aim
           "olympiad": "olympiadbench"}
 
 
+# Samples per problem. On held-out problems each adapter is one of three seeds, so 2 each gives 6 per problem.
+SAMPLES = {"dev": 4, "confirm": 8, "gsm8k": 1, "amc23": 16, "aime": 8, "olympiad": 2}
+
+
+def n_samples(suite: str, adapter: bool) -> int:
+    return 2 if suite == "dev" and adapter else SAMPLES[suite]
+
+
 def load_suite(suite: str) -> list[dict]:
     if SUITES[suite] is None:
         return audit.load_problems(suite, 300, 42)
@@ -80,10 +88,10 @@ def main() -> None:
     ap.add_argument("--suite", choices=SUITES, nargs="+", required=True)
     ap.add_argument("--settings", nargs="+", required=True, metavar="PROMPT:TEMP")
     ap.add_argument("--arms", nargs="+", default=["base"], metavar="NAME=PATH", help="'base' = no adapter")
-    ap.add_argument("--n", type=int, default=4)
+    ap.add_argument("--n", type=int, default=None, help="samples per problem; default: SAMPLES, by suite")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-tokens", type=int, default=4096)
-    ap.add_argument("--gpu-mem-util", type=float, default=0.90)
+    ap.add_argument("--gpu-mem-util", type=float, default=None, help="leave unset on a dedicated GPU")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
 
@@ -93,13 +101,14 @@ def main() -> None:
     for suite in args.suite:
         for arm, pt in arms:
             name = args.model if pt is None else f"{args.model}+{arm}"
+            n = args.n or n_samples(suite, pt is not None)
             for style, temp in settings:
                 out = audit.OUT_DIR / "generations" / (
-                    f"{name}__{suite}__{style}__T{temp}__s{args.seed}{audit.n_tag(args.n, temp)}.json.gz")
+                    f"{name}__{suite}__{style}__T{temp}__s{args.seed}{audit.n_tag(n, temp)}.json.gz")
                 if not audit.already_done(out, repo=audit.MODELS[args.model], max_tokens=args.max_tokens,
-                                          n=args.n if temp > 0 else 1,
+                                          n=n if temp > 0 else 1,
                                           **({"adapter_sha": audit.file_hash(pt)} if pt else {})):
-                    jobs.append((suite, name, arm, pt, style, temp, out))
+                    jobs.append((suite, name, arm, pt, style, temp, n, out))
     if not jobs:
         return
 
@@ -116,9 +125,9 @@ def main() -> None:
     kw = {}
     if loras:
         kw = {"enable_lora": True, "max_loras": min(len(loras), 16), "max_cpu_loras": len(loras) + 1,
-              "max_lora_rank": next(r for r in (8, 16, 32, 64) if r >= rank)}
+              "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
     llm = LLM(model=audit.MODELS[args.model], dtype="bfloat16", max_model_len=args.max_tokens + 2048, seed=args.seed,
-              gpu_memory_utilization=args.gpu_mem_util, enable_prefix_caching=True, **kw)
+              enable_prefix_caching=True, **audit.engine_memory(args.model, args.gpu_mem_util), **kw)
     tok = llm.get_tokenizer()
     items = {s: load_suite(s) for s in args.suite}
     if args.check and loras:
@@ -127,9 +136,9 @@ def main() -> None:
                       [audit.build_prompt(it["problem"], "simplerl") for it in items[args.suite[0]][:4]])
 
     prompts, params, reqs, spans = [], [], [], []
-    for suite, name, arm, pt, style, temp, out in jobs:
+    for suite, name, arm, pt, style, temp, n, out in jobs:
         chat = style == "simplerl"
-        sp = SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
+        sp = SamplingParams(n=n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
                             seed=audit.sampling_seed(args.seed, arm), stop=None if chat else audit.HARNESS_STOPS,
                             stop_token_ids=audit.CHATML_STOP_IDS if chat else None)
         spans.append((len(prompts), len(prompts) + len(items[suite])))
@@ -139,12 +148,12 @@ def main() -> None:
     t0 = time.time()
     outs = llm.generate(prompts, params, lora_request=reqs if loras else None)
     wall = round(time.time() - t0, 1)
-    for (suite, name, arm, pt, style, temp, out), (a, b) in zip(jobs, spans):
+    for (suite, name, arm, pt, style, temp, n, out), (a, b) in zip(jobs, spans):
         rows = [{**it, "samples": [audit.sample_record(o, tok) for o in req.outputs]}
                 for it, req in zip(items[suite], outs[a:b])]
         audit.write_generations(out, {
             "model": name, "repo": audit.MODELS[args.model], "adapter": pt,
-            "adapter_sha": audit.file_hash(pt) if pt else None, "n": args.n if temp > 0 else 1, "stage": suite, "prompt": style,
+            "adapter_sha": audit.file_hash(pt) if pt else None, "n": n if temp > 0 else 1, "stage": suite, "prompt": style,
             "temperature": temp, "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed,
             "example_prompt": prompts[a], "wall_sec": wall, "wall_sec_shared_by": len(jobs), "rows": rows})
         print(f"[eval] wrote {out.name}", flush=True)

@@ -16,6 +16,7 @@ import gzip
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
@@ -24,9 +25,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
+from eval_v2 import n_samples  # noqa: E402
 
 SEEDS = (42, 123, 456)
 TEMPS = (0.0, 0.3, 0.5, 0.7, 1.0)
+N_VARIANTS = {"port": 4, "sft": 2, "dpo": 3}
 GRID = {"base": [(p, t) for p in ("simplerl", "harness") for t in TEMPS]}
 
 
@@ -49,7 +52,7 @@ def grade_file(path: Path) -> dict:
 
 
 def gen_path(model: str, suite: str, prompt: str, temp: float, tag: str = "") -> Path:
-    n = 4 if suite == "dev" else 8  # the lock asks for at least 8 samples per problem on test sets
+    n = n_samples(suite, "+" in model)
     return audit.OUT_DIR / "generations" / f"{model}__{suite}__{prompt}__T{temp}__s42{tag}{audit.n_tag(n, temp)}.json.gz"
 
 
@@ -95,10 +98,31 @@ def pick(arm: str, name: str, args) -> tuple[str, float, float]:
     return best
 
 
+def cmd_variant(args) -> None:
+    """Print the best build settings for one arm: held-out accuracy with seed 42, averaged over T=0.7 and T=1.0."""
+    names = sorted({p.name.split("__")[0].split("+")[1] for p in (audit.OUT_DIR / "generations").glob(
+        f"{args.student}+{args.arm}_*_s42__dev__*.json.gz")})
+    if len(names) != N_VARIANTS[args.arm]:
+        sys.exit(f"{args.arm}: expected {N_VARIANTS[args.arm]} variants, found {names}")
+    acc = {}
+    for name in names:
+        ps = [audit.OUT_DIR / "generations" / f"{args.student}+{name}__dev__simplerl__T{t}__s42.json.gz" for t in (0.7, 1.0)]
+        acc[name.removesuffix("_s42")] = float(np.mean([matrix([p])[0].mean() for p in ps]))
+    print({k: round(100 * v, 1) for k, v in acc.items()}, file=sys.stderr)
+    print(max(acc, key=acc.get))
+
+
+def cmd_setting(args) -> None:
+    """Print PROMPT:TEMP chosen on held-out problems for one arm."""
+    prompt, temp, acc = pick(args.arm, args.arm, args)
+    print(f"{args.arm}: {prompt} T={temp}, held-out {100 * acc:.1f}", file=sys.stderr)
+    print(f"{prompt}:{temp}")
+
+
 def cmd_dev(args) -> None:
     files = sorted(p for p in (audit.OUT_DIR / "generations").glob("*__dev__*.json.gz")
                    if p.name.startswith((args.student + "__", args.student + "+", args.rast + "__")))
-    with ProcessPoolExecutor() as ex:
+    with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         for p, g in zip(files, ex.map(grade_file, files)):
             m = [np.mean(x) for x in g["grades"]]
             print(f"{100 * np.mean(m):5.1f} +-{196 * np.std(m) / len(m) ** 0.5:.1f}  cut off {100 * g['cut_off']:4.1f}%"
@@ -112,7 +136,7 @@ def cmd_gate(args) -> None:
     missing = [p.name for ps in paths.values() for p in ps if not p.exists()]
     if missing:
         sys.exit(f"missing runs at the chosen settings: {missing}")
-    with ProcessPoolExecutor() as ex:
+    with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         list(ex.map(grade_file, [p for ps in paths.values() for p in ps]))
     ids, mats = None, {}
     for a, ps in paths.items():
@@ -153,7 +177,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     d, g = sub.add_parser("dev"), sub.add_parser("gate")
-    for p in (d, g):
+    v, s = sub.add_parser("variant"), sub.add_parser("setting")
+    v.add_argument("--arm", choices=N_VARIANTS, required=True)
+    v.set_defaults(fn=cmd_variant)
+    s.add_argument("--arm", choices=("base", "rast", "port", "sft", "dpo"), required=True)
+    s.set_defaults(fn=cmd_setting)
+    for p in (d, g, v, s):
         p.add_argument("--student", required=True)
         p.add_argument("--rast", required=True)
     d.set_defaults(fn=cmd_dev)

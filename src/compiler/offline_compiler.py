@@ -1213,6 +1213,7 @@ def fit_rank_adapter_kl(
 
     backbone, lm_head = resolve_text_backbone_and_lm_head(student)
     use_unique_lm_head = backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear)
+    omit_mask = _can_omit_right_pad_mask(student)  # exact for right-padded causal models, and much faster attention
 
     def _set_model_use_cache(flag: bool) -> None:
         cfg = getattr(student, "config", None)
@@ -1287,7 +1288,7 @@ def fit_rank_adapter_kl(
         for micro_list in packed_buckets:
             for mb in micro_list:
                 if use_unique_lm_head:
-                    h = _call_backbone_no_cache(backbone, mb["inp"], mb["msk"])
+                    h = _call_backbone_no_cache(backbone, mb["inp"], None if omit_mask else mb["msk"])
                     h_sel = h[mb["b_idx"], mb["p_idx"]]
                     w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
                     b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None
@@ -1324,7 +1325,7 @@ def fit_rank_adapter_kl(
                 bloss_gpu = torch.zeros((), dtype=torch.float32, device=device)
                 for mb in packed_buckets[bi_grp]:
                     if use_unique_lm_head:
-                        h = _call_backbone_no_cache(backbone, mb["inp"], mb["msk"])
+                        h = _call_backbone_no_cache(backbone, mb["inp"], None if omit_mask else mb["msk"])
                         h_sel = h[mb["b_idx"], mb["p_idx"]]
                         w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
                         b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None

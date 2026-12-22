@@ -121,6 +121,15 @@ def sampling_seed(seed: int, arm: str = "") -> int:
     return seed * 100_003 + (int(m.group(1)) * 1009 if m else 0)
 
 
+def engine_memory(model: str, util: float | None = None) -> dict:
+    """vLLM sizes its KV cache best when utilisation is unset (it measures free memory after warm-up).
+
+    A 14B in bf16 leaves room for about 100 running answers on 40 GB; admitting more only causes evictions.
+    """
+    big = "14B" in MODELS[model]
+    return {"max_num_seqs": 112 if big else 512, **({"gpu_memory_utilization": util} if util else {})}
+
+
 def n_tag(n: int, temp: float) -> str:
     return "" if n == 4 or temp == 0 else f"__n{n}"
 
@@ -169,21 +178,28 @@ def cmd_gen(args: argparse.Namespace) -> None:
     items = load_problems(args.stage, args.n_dev, 42)  # always the same held-out problems
     repo = MODELS[args.model]
     llm = LLM(model=repo, dtype="bfloat16", max_model_len=cfg["max_tokens"] + 2048, seed=args.seed,
-              gpu_memory_utilization=args.gpu_mem_util, enable_prefix_caching=True)
+              enable_prefix_caching=True, **engine_memory(args.model, args.gpu_mem_util))
     tok = llm.get_tokenizer()
-    for style, temp, path in todo:
+    prompts, params = [], []
+    for style, temp, _ in todo:  # one call for all settings, so the GPU never idles on the last long answers of each
         chat = style == "simplerl"
         sp = SamplingParams(n=cfg["n"] if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=cfg["max_tokens"],
-                            seed=sampling_seed(args.seed),
-                            stop=None if chat else HARNESS_STOPS, stop_token_ids=CHATML_STOP_IDS if chat else None)
-        t0 = time.time()
-        outs = llm.generate([build_prompt(it["problem"], style) for it in items], sp)
+                            seed=sampling_seed(args.seed), stop=None if chat else HARNESS_STOPS,
+                            stop_token_ids=CHATML_STOP_IDS if chat else None)
+        prompts += [build_prompt(it["problem"], style) for it in items]
+        params += [sp] * len(items)
+    t0 = time.time()
+    all_outs = llm.generate(prompts, params)
+    wall = round(time.time() - t0, 1)
+    for k, (style, temp, path) in enumerate(todo):
+        outs = all_outs[k * len(items):(k + 1) * len(items)]
         write_generations(path, {
             "model": args.model, "repo": repo, "stage": args.stage, "prompt": style, "temperature": temp,
-            "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed, "n": sp.n,
-            "example_prompt": build_prompt(items[0]["problem"], style), "wall_sec": round(time.time() - t0, 1),
+            "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed, "n": cfg["n"] if temp > 0 else 1,
+            "example_prompt": build_prompt(items[0]["problem"], style), "wall_sec": wall, "wall_sec_shared_by": len(todo),
             "rows": [{**it, "samples": [sample_record(o, tok) for o in req.outputs]} for it, req in zip(items, outs)]})
-        print(f"[step1] wrote {path.name} in {time.time() - t0:.0f}s", flush=True)
+        print(f"[step1] wrote {path.name}", flush=True)
+    print(f"[step1] {len(prompts)} prompts in {wall}s", flush=True)
 
 
 # Scoring (CPU)
@@ -316,7 +332,7 @@ def main() -> None:
                    help="override the stage's settings, e.g. simplerl:0.3 (temperature 0 uses one sample)")
     g.add_argument("--n-dev", type=int, default=300)
     g.add_argument("--seed", type=int, default=42)
-    g.add_argument("--gpu-mem-util", type=float, default=0.90)
+    g.add_argument("--gpu-mem-util", type=float, default=None, help="leave unset on a dedicated GPU")
     g.set_defaults(fn=cmd_gen)
     s = sub.add_parser("score", help="score saved generations (CPU)")
     s.set_defaults(fn=cmd_score)

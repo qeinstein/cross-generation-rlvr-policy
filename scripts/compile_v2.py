@@ -73,7 +73,8 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
 
     problems = {s: calibration_problems(s) for s in todo}
     llm = LLM(model=repo_of(args.pair, "student" if args.source == "student" else "rl"), dtype="bfloat16",
-              max_model_len=args.cap + 2048, gpu_memory_utilization=0.90, enable_prefix_caching=True)
+              max_model_len=args.cap + 2048, enable_prefix_caching=True,
+              **audit.engine_memory(PAIRS[args.pair]["student" if args.source == "student" else "rl"]))
     reqs = [(s, k, audit.build_prompt(p["problem"], "simplerl")) for s in todo for k, p in enumerate(problems[s])]
     t0 = time.time()
     outs = llm.generate(
@@ -199,8 +200,14 @@ def cmd_fit(args: argparse.Namespace) -> None:
     def path(s: int) -> Path:
         return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
 
-    settings = {k: getattr(args, k) for k in
-                ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap")}
+    keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap")
+    if args.like:
+        like = json.loads((OUT_DIR / args.pair / f"{args.like}_s42.json").read_text())["config"]
+        if like["arm"] != args.arm:
+            sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
+        for k in keys:
+            setattr(args, k, like[k])
+    settings = {k: getattr(args, k) for k in keys}
     todo = []
     for s in args.seeds:
         if path(s).with_suffix(".json").exists():
@@ -278,6 +285,7 @@ def main() -> None:
     f = sub.add_parser("fit")
     f.add_argument("--arm", choices=("port", "sft", "dpo"), required=True)
     f.add_argument("--name", help="output name, when it is not just the arm")
+    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42")
     f.add_argument("--max-new-tokens", type=int, default=2048)
     f.add_argument("--clip", type=float, default=3.0)
     f.add_argument("--top-k", type=int, default=32)

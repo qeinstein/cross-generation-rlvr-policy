@@ -57,3 +57,20 @@ def test_fail(tmp_path, monkeypatch, acc, failing):
     make(tmp_path, monkeypatch, acc)
     r = gate(tmp_path, monkeypatch)
     assert not r["tests"][failing] and not r["gate_1_passes"]
+
+
+def test_variant_choice_and_setting(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(az.audit, "OUT_DIR", tmp_path)
+    rng = random.Random(1)
+    for name, p in (("sft_a", 0.3), ("sft_b", 0.6)):
+        for t in (0.7, 1.0):
+            az.audit.write_generations(tmp_path / "generations" / f"stu+{name}_s42__dev__simplerl__T{t}__s42.json.gz", {
+                "max_tokens": 1, "rows": [{"id": str(i), "gold": "7", "samples": [
+                    {"text": f"\\boxed{{{7 if rng.random() < p else 8}}}", "finish": "stop"}]} for i in range(100)]})
+    argv = ["x", "variant", "--student", "stu", "--rast", "r", "--arm", "sft"]
+    monkeypatch.setattr(sys, "argv", argv)
+    az.main()
+    assert capsys.readouterr().out.strip() == "sft_b"
+    monkeypatch.setattr(sys, "argv", argv[:-1] + ["port"])
+    with pytest.raises(SystemExit):
+        az.main()

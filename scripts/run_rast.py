@@ -86,8 +86,10 @@ def run_vllm(args) -> None:
 
     _, shared = shared_vocab(args)
     llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
-                    max_model_len=args.max_tokens + 2048, gpu_memory_utilization=args.gpu_mem_util, seed=args.seed,
-                    tensor_parallel_size=args.tensor_parallel, enforce_eager=True, max_num_seqs=128)
+                    max_model_len=args.max_tokens + 2048, seed=args.seed, tensor_parallel_size=args.tensor_parallel,
+                    max_num_seqs=args.max_seqs, **({"enforce_eager": True} if args.eager else {
+                        "compilation_config": {"mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}}),
+                    **({"gpu_memory_utilization": args.gpu_mem_util} if args.gpu_mem_util else {}))
     from vllm import SamplingParams
 
     tok = llm.get_tokenizer()
@@ -95,20 +97,22 @@ def run_vllm(args) -> None:
     prompts = [audit.build_prompt(it["problem"], "simplerl") for it in items]
     if args.check:
         check_vllm(llm, args, shared, prompts[:4])
-    for temp, out in todo:
-        t0 = time.time()
-        outs = llm.generate(prompts, SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95,
-                                                    max_tokens=args.max_tokens, seed=audit.sampling_seed(args.seed),
-                                                    stop_token_ids=audit.CHATML_STOP_IDS))
-        wall = time.time() - t0
-        ids = [i for r in outs for o in r.outputs for i in o.token_ids]
-        print(f"[rast] T={temp}: {len(ids)} tokens in {wall:.0f}s ({len(ids) / wall:.0f} tok/s), "
-              f"{sum(i >= shared for i in ids)} student-only tokens", flush=True)
+    params = [SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
+                             seed=audit.sampling_seed(args.seed), stop_token_ids=audit.CHATML_STOP_IDS)
+              for temp, _ in todo for _ in prompts]
+    t0 = time.time()
+    all_outs = llm.generate(prompts * len(todo), params)
+    wall = time.time() - t0
+    ids = [i for r in all_outs for o in r.outputs for i in o.token_ids]
+    print(f"[rast] {len(ids)} tokens in {wall:.0f}s ({len(ids) / wall:.0f} tok/s), "
+          f"{sum(i >= shared for i in ids)} student-only tokens", flush=True)
+    for k, (temp, out) in enumerate(todo):
+        outs = all_outs[k * len(prompts):(k + 1) * len(prompts)]
         audit.write_generations(out, {
             "model": args.name, "repo": args.student, "stage": args.stage, "prompt": "simplerl", "temperature": temp,
             "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": prompts[0],
-            "rast": vars(args),
-            "teachers": [args.teacher_rl, args.teacher_base], "n": args.n if temp > 0 else 1, "wall_sec": round(wall, 1),
+            "rast": vars(args), "teachers": [args.teacher_rl, args.teacher_base], "n": args.n if temp > 0 else 1,
+            "wall_sec": round(wall, 1), "wall_sec_shared_by": len(todo),
             "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
                      for it, r in zip(items, outs)]})
         print(f"[rast] wrote {out.name}", flush=True)
@@ -131,7 +135,9 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=None, help="first N problems only, for a smoke test")
     ap.add_argument("--devices", nargs=3, default=["cuda:0"] * 3, metavar=("STUDENT", "RL", "BASE"))
     ap.add_argument("--tensor-parallel", type=int, default=1)
-    ap.add_argument("--gpu-mem-util", type=float, default=0.96)
+    ap.add_argument("--gpu-mem-util", type=float, default=None)
+    ap.add_argument("--max-seqs", type=int, default=40)
+    ap.add_argument("--eager", action="store_true", help="no CUDA graphs: slower, for debugging")
     ap.add_argument("--check", action="store_true", help="compare vLLM's log-probs with plain forward passes (CPU)")
     args = ap.parse_args()
     if "__" in args.name:

@@ -102,3 +102,10 @@ def test_run_seeds_and_adapter_seeds_never_share_samples():
     starts = [a.sampling_seed(s, arm) for s in (42, 43) for arm in ("base", "port_s42", "port_s123", "port_s456")]
     used = [s + i for s in starts for i in range(64)]
     assert len(set(used)) == len(used)
+
+
+def test_like_copies_settings(pair, monkeypatch):
+    run(monkeypatch, "--arm", "sft", "--name", "sft_x", "--epochs", "1", "--lr", "0.002", "--max-new-tokens", "9")
+    run(monkeypatch, "--arm", "sft", "--like", "sft_x")
+    c = json.loads((pair / "out" / "7b_1.7b" / "sft_s42.json").read_text())["config"]
+    assert (c["lr"], c["epochs"], c["max_new_tokens"]) == (0.002, 1, 9)
