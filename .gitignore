@@ -235,3 +235,4 @@ results/adapters_v2/**/cache_*.pt
 *.partial.jsonl
 *.part
 *.json.gz.part*of*
+results/adapters_v2/**/*.pt

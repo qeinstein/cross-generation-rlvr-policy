@@ -1,0 +1,57 @@
+{
+  "fit": {
+    "method": "rank1_offline_dpo",
+    "n_pairs": 256,
+    "beta": 0.1,
+    "length_normalize": false,
+    "epochs": 6,
+    "lr": 0.0001,
+    "first_epoch_loss": 0.6728,
+    "last_epoch_loss": 0.03764,
+    "last_epoch_margin": 5.09492,
+    "epoch_losses": [
+      0.6728,
+      0.45818,
+      0.19132,
+      0.07573,
+      0.0462,
+      0.03764
+    ],
+    "epoch_margins": [
+      0.04516,
+      0.59792,
+      2.0146,
+      3.62916,
+      4.67927,
+      5.09492
+    ],
+    "fit_sec": 686.08
+  },
+  "seed": 42,
+  "seconds": 686.1,
+  "micro_batch": 8,
+  "config": {
+    "cmd": "fit",
+    "arm": "dpo",
+    "name": "dpo_lr1e-4",
+    "like": null,
+    "max_new_tokens": 2048,
+    "clip": 3.0,
+    "top_k": 32,
+    "rank": 1,
+    "shift": "rl",
+    "epochs": 6,
+    "lr": null,
+    "beta": 0.1,
+    "micro_batch": 8,
+    "cache_batch": 8,
+    "grad_ckpt": false,
+    "pass_tokens": 7164,
+    "pair": "7b_1.7b",
+    "seeds": [
+      42
+    ],
+    "cap": 2048,
+    "fn": null
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "shift": {
+    "tokens": 177220,
+    "student_mass_in_top_k": 0.9899,
+    "positions_with_a_clipped_token": 0.0,
+    "student_mass_clipped": 0.0,
+    "mean_abs_shift_top1": 0.1451
+  },
+  "fit": {
+    "n_seqs": 256,
+    "steps": 96,
+    "lr_used": 0.001,
+    "kl_init": 0.054485,
+    "first_kl": 0.065106,
+    "last_kl": 0.021713,
+    "n_trainable_params": 1089536,
+    "adapter_bytes": 4489219
+  },
+  "seed": 42,
+  "seconds": 272.3,
+  "micro_batch": 8,
+  "config": {
+    "cmd": "fit",
+    "arm": "port",
+    "name": "port_m2048_c1000",
+    "like": null,
+    "max_new_tokens": 2048,
+    "clip": 1000.0,
+    "top_k": 32,
+    "rank": 1,
+    "shift": "rl",
+    "epochs": 6,
+    "lr": null,
+    "beta": 0.1,
+    "micro_batch": 8,
+    "cache_batch": 8,
+    "grad_ckpt": false,
+    "pass_tokens": 7164,
+    "pair": "7b_1.7b",
+    "seeds": [
+      42
+    ],
+    "cap": 2048,
+    "fn": null
+  }
+}
