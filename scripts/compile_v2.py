@@ -170,6 +170,23 @@ def _free() -> None:
     torch.cuda.empty_cache()
 
 
+_FIT_MODEL: dict = {}
+
+
+def fit_model(pair: str, rank: int):
+    """The frozen student with adapters attached, kept between fits (every fit re-initialises the adapters)."""
+    if (pair, rank) not in _FIT_MODEL:
+        from src.compiler.rank_adapter import attach_rank_adapters
+
+        _FIT_MODEL.clear()
+        _free()
+        student = _load(repo_of(pair, "student"))
+        for p in student.parameters():
+            p.requires_grad = False
+        _FIT_MODEL[pair, rank] = student, attach_rank_adapters(student, rank=rank)
+    return _FIT_MODEL[pair, rank]
+
+
 def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
     """Student top-k log-probs and both teachers' log-probs at the same tokens, for every seed. Cached on disk."""
     import torch
@@ -186,6 +203,8 @@ def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
     todo = [s for s in args.seeds if s not in out]
     if todo:
         n_vocab, pad = _shared_vocab(args.pair)
+        _FIT_MODEL.clear()  # it carries an adapter, and its memory is needed here
+        _free()
         for s in todo:
             out[s] = torch.load(rollout_path(args.pair, "student", s, args.cap), weights_only=False)["seqs"]
         flat = [q for s in todo for q in out[s]]
@@ -295,7 +314,6 @@ def cmd_fit(args: argparse.Namespace) -> None:
     import torch
     from src.compiler.offline_baselines import fit_rank1_offline_dpo, fit_rank1_offline_sft
     from src.compiler.offline_compiler import fit_rank_adapter_kl
-    from src.compiler.rank_adapter import attach_rank_adapters
     from src.compiler.targets import build_target_probs
 
     def path(s: int) -> Path:
@@ -327,10 +345,14 @@ def cmd_fit(args: argparse.Namespace) -> None:
     n_vocab, pad = _shared_vocab(args.pair)
     if args.arm == "port":
         cache = cached_shift(args)
-    student = _load(repo_of(args.pair, "student"))
-    for p in student.parameters():
-        p.requires_grad = False
-    adapters = attach_rank_adapters(student, rank=args.rank)
+    student, adapters = fit_model(args.pair, args.rank)
+    free = None
+    if args.pass_tokens is not None and _device() == "cuda":
+        from src.compiler.fit_passes import measure_free_tokens
+
+        free = measure_free_tokens(student, n_vocab)
+    if args.pass_tokens == 0:
+        args.pass_tokens = min(free or 2200, 8800)  # passes that need no recomputing are the cheapest
 
     for s in todo:
         info: dict = {}
@@ -353,7 +375,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
                     student, adapters, seqs, targets, shared_vocab=n_vocab, pad_token_id=pad, epochs=args.epochs,
                     batch_size=16, micro_batch_size=mb, lr=lr or 1e-3, eta_min=1e-5, warmup_frac=0.10,
                     grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=lr is None, device=_device(),
-                    restore_best_epoch=True, stage_name=f"{args.arm} s{s}")
+                    restore_best_epoch=True, stage_name=f"{args.arm} s{s}",
+                    pass_tokens=args.pass_tokens, free_tokens=free)
         else:
             rolls = {src: {q["prompt_idx"]: q for q in cut(
                 torch.load(rollout_path(args.pair, src, s, args.cap), weights_only=False)["seqs"],
@@ -361,14 +384,15 @@ def cmd_fit(args: argparse.Namespace) -> None:
             common = sorted(set.intersection(*(set(r) for r in rolls.values())))
             chosen = [rolls["teacher"][i] for i in common]
             kw = dict(pad_token_id=pad, epochs=args.epochs, batch_size=16, grad_checkpointing=args.grad_ckpt,
-                      seed=s, save_path=path(s), device=_device())
+                      seed=s, save_path=path(s), device=_device(), pass_tokens=args.pass_tokens)
 
             def fit(mb: int) -> dict:
                 if args.arm == "sft":
-                    return fit_rank1_offline_sft(student, adapters, chosen, micro_batch_size=mb,
+                    return fit_rank1_offline_sft(student, adapters, chosen, micro_batch_size=mb, free_tokens=free,
                                                  lr=args.lr or 3e-4, **kw)
                 return fit_rank1_offline_dpo(student, adapters, chosen, [rolls["student"][i] for i in common],
-                                             micro_batch_size=mb, lr=args.lr or 1e-4, beta=args.beta, **kw)
+                                             micro_batch_size=mb, lr=args.lr or 1e-4, beta=args.beta,
+                                             free_tokens=free, **kw)
 
         mb = args.micro_batch
         while True:
@@ -377,16 +401,39 @@ def cmd_fit(args: argparse.Namespace) -> None:
                 info["fit"] = fit(mb)
                 break
             except torch.OutOfMemoryError:
-                if mb == 1:
+                if free is not None and free > 100:  # gradients do not depend on what is recomputed
+                    free = int(0.6 * free)
+                    print(f"[v2] out of memory, restarting with {free} tokens free of checkpointing", flush=True)
+                elif mb == 1 or args.pass_tokens:
                     raise
-                mb //= 2  # gradients do not depend on the micro-batch size, so restarting is safe
-                print(f"[v2] out of memory, restarting with micro-batch {mb}", flush=True)
+                else:
+                    mb //= 2  # gradients do not depend on the micro-batch size, so restarting is safe
+                    print(f"[v2] out of memory, restarting with micro-batch {mb}", flush=True)
             student.zero_grad(set_to_none=True)
             _free()
         info.update(seed=s, seconds=round(time.time() - t0, 1), micro_batch=mb, config=vars(args) | {"fn": None})
         path(s).with_suffix(".json").write_text(json.dumps(info, indent=2, default=str), encoding="utf-8")
         print(f"[v2] wrote {path(s).name}: {json.dumps({k: info[k] for k in info if k != 'config'})}", flush=True)
         _free()
+
+
+def fit_many(ap: argparse.ArgumentParser, file: Path) -> None:
+    import shlex
+    import traceback
+
+    lines = [ln for ln in file.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+    jobs, failed = [ap.parse_args(["fit", *shlex.split(ln)]) for ln in lines], []  # a typo stops everything at once
+    for ln, job in zip(lines, jobs):
+        print(f"[v2] fit {ln}", flush=True)
+        try:
+            cmd_fit(job)
+        except (Exception, SystemExit) as e:  # one bad fit must not cost the others
+            traceback.print_exc()
+            failed.append(f"{ln}: {e!r}")
+            _FIT_MODEL.clear()
+            _free()
+    if failed:
+        sys.exit("[v2] failed fits:\n" + "\n".join(failed))
 
 
 def main() -> None:
@@ -410,7 +457,13 @@ def main() -> None:
     f.add_argument("--micro-batch", type=int, default=8)
     f.add_argument("--cache-batch", type=int, default=8)
     f.add_argument("--grad-ckpt", action="store_true")
+    f.add_argument("--pass-tokens", type=int, default=None, metavar="N",
+                   help="split each step by padded tokens instead of --micro-batch, and checkpoint only when "
+                        "needed; 0 = as many tokens as fit without checkpointing")
     f.set_defaults(fn=cmd_fit)
+    m = sub.add_parser("fit-many", help="several fits in one process: one `fit` argument line per line of the file")
+    m.add_argument("file", type=Path)
+    m.set_defaults(fn=lambda args: fit_many(ap, args.file))
     for p in (r, f):
         p.add_argument("--pair", choices=PAIRS, required=True)
         p.add_argument("--seeds", type=int, nargs="+", default=[42])

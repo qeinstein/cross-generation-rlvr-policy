@@ -41,6 +41,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.eval_harness.benchmarks import format_math_prompt  # noqa: E402
+from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
 from src.eval_harness.math_grader_v2 import math_answers_match_v2  # noqa: E402
 from src.eval_harness.verifiers import extract_boxed, math_answers_match  # noqa: E402
 
@@ -197,9 +198,13 @@ def cmd_gen(args: argparse.Namespace) -> None:
 
     items = load_problems(args.stage, args.n_dev, 42)  # always the same held-out problems
     repo = MODELS[args.model]
+    mem = engine_memory(args.model, args.gpu_mem_util)
+    kw = speculation(args.spec, mem["max_num_seqs"])
+    if args.spec is not None:
+        kw["compilation_config"] = graph_limits(args.spec, mem["max_num_seqs"])
     llm = LLM(model=repo, dtype="bfloat16", max_model_len=cfg["max_tokens"] + 2048,
               seed=engine_seed(args.model, args.stage, [(style, temp) for style, temp, _ in todo], args.seed),
-              enable_prefix_caching=True, **engine_memory(args.model, args.gpu_mem_util))
+              enable_prefix_caching=True, **mem, **kw)
     tok = llm.get_tokenizer()
     prompts, params = [], []
     for style, temp, _ in todo:  # one call for all settings, so the GPU never idles on the last long answers of each
@@ -208,7 +213,7 @@ def cmd_gen(args: argparse.Namespace) -> None:
         prompts += [build_prompt(it["problem"], style) for it in items]
         params += [sp] * len(items)
     t0 = time.time()
-    all_outs = llm.generate(prompts, params)
+    all_outs = generate(llm, prompts, params, waves=args.spec is not None)
     wall = round(time.time() - t0, 1)
     for k, (style, temp, path) in enumerate(todo):
         outs = all_outs[k * len(items):(k + 1) * len(items)]
@@ -216,7 +221,7 @@ def cmd_gen(args: argparse.Namespace) -> None:
             "model": args.model, "repo": repo, "stage": args.stage, "prompt": style, "temperature": temp,
             "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed, "n": cfg["n"] if temp > 0 else 1,
             "example_prompt": build_prompt(items[0]["problem"], style), "wall_sec": wall, "wall_sec_shared_by": len(todo),
-            "rows": [{**it, "samples": [sample_record(o, tok) for o in req.outputs]} for it, req in zip(items, outs)]})
+            "spec": args.spec, "rows": [{**it, "samples": [sample_record(o, tok) for o in req.outputs]} for it, req in zip(items, outs)]})
         print(f"[step1] wrote {path.name}", flush=True)
     print(f"[step1] {len(prompts)} prompts in {wall}s", flush=True)
 
@@ -352,6 +357,9 @@ def main() -> None:
     g.add_argument("--n-dev", type=int, default=300)
     g.add_argument("--seed", type=int, default=42)
     g.add_argument("--gpu-mem-util", type=float, default=None, help="leave unset on a dedicated GPU")
+    g.add_argument("--spec", type=int, default=None, metavar="K",
+                   help="draft K tokens per step from finished answers (same distribution, faster). 0 = only while "
+                        "the last answers finish. Default: off")
     g.set_defaults(fn=cmd_gen)
     s = sub.add_parser("score", help="score saved generations (CPU)")
     s.set_defaults(fn=cmd_score)

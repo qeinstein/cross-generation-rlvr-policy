@@ -31,6 +31,7 @@ from .offline_compiler import (
     _can_omit_right_pad_mask,
     forward_selected_chosen_logprobs,
 )
+from .fit_passes import PassMemory, micro_batches
 from .rank_adapter import RankKLinear, save_rank_adapters
 
 
@@ -111,6 +112,8 @@ def fit_rank1_offline_sft(
     device: str = "cuda",
     save_path: str | Path | None = None,
     tracker: ComputeTracker | None = None,
+    pass_tokens: int | None = None,
+    free_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Fit a Rank-1 LoRA adapter via response-only NLL SFT on donor M1_RL rollouts."""
     torch.manual_seed(seed)
@@ -143,6 +146,7 @@ def fit_rank1_offline_sft(
             student.enable_input_require_grads()
             student._rlvr_irg = True
         student.gradient_checkpointing_enable()
+    memory = PassMemory(student, free_tokens)
     student.train()
     _set_use_cache(student, False)
 
@@ -161,8 +165,11 @@ def fit_rank1_offline_sft(
             total_toks = max(1, sum(int(teacher_seqs[i]["g_len"]) for i in b_idxs))
 
             opt.zero_grad(set_to_none=True)
-            for mst in range(0, len(b_idxs), micro_batch_size):
-                mb_seqs = [teacher_seqs[i] for i in b_idxs[mst : mst + micro_batch_size]]
+            groups = (micro_batches([len(teacher_seqs[i]["ids"]) for i in b_idxs], pass_tokens) if pass_tokens else
+                      [list(range(s, min(s + micro_batch_size, len(b_idxs)))) for s in range(0, len(b_idxs), micro_batch_size)])
+            for g in groups:
+                mb_seqs = [teacher_seqs[b_idxs[i]] for i in g]
+                memory.set(len(mb_seqs) * max(len(q["ids"]) for q in mb_seqs))
                 seq_sum_lps, g_lens = _batch_sequence_logps(
                     student, mb_seqs, pad_token_id=pad_token_id, device=device, return_mean_per_token=False,
                     chunk_size=lm_chunk,
@@ -184,7 +191,7 @@ def fit_rank1_offline_sft(
 
     student.eval()
     _set_use_cache(student, True)
-    if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+    if (grad_checkpointing or memory.layers) and hasattr(student, "gradient_checkpointing_disable"):
         student.gradient_checkpointing_disable()
 
     summary = {
@@ -223,6 +230,8 @@ def fit_rank1_offline_dpo(
     device: str = "cuda",
     save_path: str | Path | None = None,
     tracker: ComputeTracker | None = None,
+    pass_tokens: int | None = None,
+    free_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Fit a Rank-1 LoRA adapter via offline DPO on paired (M1_RL chosen, M2_base rejected) rollouts."""
     if len(chosen_seqs) != len(rejected_seqs):
@@ -294,6 +303,7 @@ def fit_rank1_offline_dpo(
             student.enable_input_require_grads()
             student._rlvr_irg = True
         student.gradient_checkpointing_enable()
+    memory = PassMemory(student, free_tokens)
     student.train()
 
     epoch_losses: list[float] = []
@@ -312,13 +322,17 @@ def fit_rank1_offline_dpo(
             b_len = len(b_idxs)
             opt.zero_grad(set_to_none=True)
 
-            for mst in range(0, b_len, micro_batch_size):
-                sub_idxs = b_idxs[mst : mst + micro_batch_size]
+            groups = (micro_batches([2 * max(len(chosen_seqs[i]["ids"]), len(rejected_seqs[i]["ids"])) for i in b_idxs],
+                                    pass_tokens) if pass_tokens else
+                      [list(range(s, min(s + micro_batch_size, b_len))) for s in range(0, b_len, micro_batch_size)])
+            for g in groups:
+                sub_idxs = [b_idxs[i] for i in g]
                 k_sub = len(sub_idxs)
                 mb_w = [chosen_seqs[i] for i in sub_idxs]
                 mb_l = [rejected_seqs[i] for i in sub_idxs]
                 max_w = max(int(len(s["ids"])) for s in mb_w)
                 max_l = max(int(len(s["ids"])) for s in mb_l)
+                memory.set(k_sub * (max_w + max_l))
 
                 # Smart DPO split: when chosen & rejected lengths differ sharply, splitting avoids padding
                 # all short chosen seqs to max_l (up to 35% fewer FLOPs & 50% lower peak activation VRAM!).
@@ -363,7 +377,7 @@ def fit_rank1_offline_dpo(
 
     student.eval()
     _set_use_cache(student, True)
-    if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+    if (grad_checkpointing or memory.layers) and hasattr(student, "gradient_checkpointing_disable"):
         student.gradient_checkpointing_disable()
 
     summary = {

@@ -130,3 +130,25 @@ def test_controls():
     near = torch.cdist(used, d).argmin(-1)
     assert torch.allclose(d[near], used, atol=1e-3)
     assert sorted(near.tolist()) == list(range(1041)) and (near != torch.arange(1041)).all()  # each used once, none in place
+
+
+def test_many_fits_in_one_process_equal_separate_runs(pair, monkeypatch, tmp_path):
+    base = "--pair 7b_1.7b --cap 64 --top-k 16 --micro-batch 4 --epochs 2"
+    lines = [f"{base} --arm port --name a", f"{base} --arm sft --name b --lr 0.002", f"{base} --arm dpo --name c",
+             f"{base} --arm port --name d --clip 1000 --pass-tokens 90", f"{base} --arm port --name r2 --rank 2"]
+    f = tmp_path / "fits.txt"
+    f.write_text("# comment\n" + "\n".join(lines[:2] + [f"{base} --arm sft --like missing"] + lines[2:]))
+    monkeypatch.setattr(sys, "argv", ["compile_v2.py", "fit-many", str(f)])
+    with pytest.raises(SystemExit, match="missing"):  # reported at the end; the others are still built
+        cv.main()
+    out, one = pair / "out" / "7b_1.7b", {}
+    for n in "a b c d r2".split():
+        one[n] = torch.load(out / f"{n}_s42.pt", weights_only=True)
+        (out / f"{n}_s42.pt").unlink(), (out / f"{n}_s42.json").unlink()
+    for n, ln in zip(one, lines):
+        cv._FIT_MODEL.clear()
+        monkeypatch.setattr(sys, "argv", ["compile_v2.py", "fit", *ln.split()])
+        cv.main()
+        two = torch.load(out / f"{n}_s42.pt", weights_only=True)
+        for k in two:
+            assert torch.equal(two[k]["lora_A"], one[n][k]["lora_A"]) and torch.equal(two[k]["lora_B"], one[n][k]["lora_B"])

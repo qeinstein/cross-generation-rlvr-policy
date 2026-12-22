@@ -1165,6 +1165,8 @@ def fit_rank_adapter_kl(
     restore_best_epoch: bool = False,
     stage_name: str = "adapter_fit",
     alpha: float = 1.0,
+    pass_tokens: int | None = None,
+    free_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Fit attached RankKLinear adapters via vectorized response-only forward KL on top-K targets."""
     if len(seqs) != len(targets):
@@ -1235,6 +1237,9 @@ def fit_rank_adapter_kl(
             student.enable_input_require_grads()
             student._rlvr_irg = True
 
+    from .fit_passes import PassMemory, micro_batches
+
+    memory = PassMemory(student, free_tokens)
     # Pre-pack every length bucket ONCE on device: zero CPU->GPU copies, zero padding/cat,
     # and zero repeated torch.unique() sorts inside the epoch loop!
     packed_buckets: list[list[dict[str, Any]]] = []
@@ -1242,8 +1247,10 @@ def fit_rank_adapter_kl(
         n_batch = len(batch_idxs)
         bucket_total_toks = sum(int(seqs[i]["g_len"]) for i in batch_idxs)
         micro_list: list[dict[str, Any]] = []
-        for mst in range(0, n_batch, micro_batch_size):
-            sub_idxs = batch_idxs[mst : mst + micro_batch_size]
+        groups = ([[batch_idxs[i] for i in g] for g in micro_batches([len(seqs[i]["ids"]) for i in batch_idxs], pass_tokens)]
+                  if pass_tokens else
+                  [batch_idxs[mst : mst + micro_batch_size] for mst in range(0, n_batch, micro_batch_size)])
+        for sub_idxs in groups:
             max_l = max(int(seqs[i]["ids"].shape[0]) for i in sub_idxs)
             inp = torch.full((len(sub_idxs), max_l), pad_token_id, dtype=torch.long)
             msk = torch.zeros((len(sub_idxs), max_l), dtype=torch.long)
@@ -1324,6 +1331,7 @@ def fit_rank_adapter_kl(
                 opt.zero_grad(set_to_none=True)
                 bloss_gpu = torch.zeros((), dtype=torch.float32, device=device)
                 for mb in packed_buckets[bi_grp]:
+                    memory.set(mb["inp"].numel())
                     if use_unique_lm_head:
                         h = _call_backbone_no_cache(backbone, mb["inp"], None if omit_mask else mb["msk"])
                         h_sel = h[mb["b_idx"], mb["p_idx"]]
@@ -1388,7 +1396,7 @@ def fit_rank_adapter_kl(
         else:
             _run_fit()
     finally:
-        if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+        if (grad_checkpointing or memory.layers) and hasattr(student, "gradient_checkpointing_disable"):
             student.gradient_checkpointing_disable()
         _set_model_use_cache(True)
         student.eval()

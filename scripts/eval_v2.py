@@ -24,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
+from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
 
 SUITES = {"dev": None, "confirm": None, "gsm8k": "gsm8k", "amc23": "amc23", "aime": "aime_24_26",
           "olympiad": "olympiadbench"}
@@ -139,7 +140,16 @@ def main() -> None:
     ap.add_argument("--gpu-mem-util", type=float, default=None, help="leave unset on a dedicated GPU")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--knowledge", action="store_true", help="also run the forgetting tests (MMLU, ARC-Challenge)")
+    ap.add_argument("--spec", type=int, default=None, metavar="K",
+                    help="draft K tokens per step from finished answers (same distribution, faster). 0 = only while "
+                         "the last answers finish. Default: off")
+    ap.add_argument("--native", action="store_true",
+                    help="Qwen3 14B: build the adapter into the model, one at a time, and let vLLM adapt --spec")
     args = ap.parse_args()
+    if args.native and args.spec is None:
+        args.spec = 1
+    if args.native and (audit.MODELS[args.model] != audit.MODELS["student"] or not args.check):
+        ap.error("--native is for the 14B student and needs --check")
     if args.then and args.suite != ["dev"]:
         ap.error("--then needs --suite dev")
 
@@ -163,13 +173,23 @@ def main() -> None:
         tmp, rank, kw = Path(tempfile.mkdtemp(prefix="lora_")), 1, {}
         for i, (arm, pt) in enumerate((a, p) for a, p in arms.items() if p is not None):
             d, r = export_adapters_as_peft_dir([AdapterSpec(path=pt)], tmp / arm)
-            loras[arm], rank = LoRARequest(arm, i + 1, d), max(rank, r)
-        if loras:
+            loras[arm], rank = arm if args.native else LoRARequest(arm, i + 1, d), max(rank, r)
+        if loras and not args.native:
             kw = {"enable_lora": True, "max_loras": min(len(loras), 16), "max_cpu_loras": len(loras) + 1,
                   "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
-        llm = LLM(model=audit.MODELS[args.model], dtype="bfloat16", max_model_len=args.max_tokens + 2048,
-                  seed=audit.engine_seed(args.model, sorted(arms), args.suite, args.then, grid, args.seed),
-                  enable_prefix_caching=True, **audit.engine_memory(args.model, args.gpu_mem_util), **kw)
+        mem = audit.engine_memory(args.model, args.gpu_mem_util)
+        kw |= speculation(args.spec, mem["max_num_seqs"], adaptive=args.native)
+        if args.spec is not None:
+            kw["compilation_config"] = graph_limits(args.spec, mem["max_num_seqs"])
+        common = dict(model=audit.MODELS[args.model], dtype="bfloat16", max_model_len=args.max_tokens + 2048,
+                      seed=audit.engine_seed(args.model, sorted(arms), args.suite, args.then, grid, args.seed),
+                      enable_prefix_caching=True, **mem, **kw)
+        if args.native:
+            from src.eval_harness.native_adapter import build_llm
+
+            llm = build_llm(paths={a: p for a, p in arms.items() if p}, rank=rank, host_embed=True, **common)
+        else:
+            llm = LLM(**common)
         if args.check and loras:
             check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms.items() if p is not None},
                            [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]])
@@ -197,7 +217,8 @@ def main() -> None:
             params += [sp] * len(items[suite])
             reqs += [loras.get(arm)] * len(items[suite])
         t0 = time.time()
-        outs, tok = llm.generate(prompts, params, lora_request=reqs if loras else None), llm.get_tokenizer()
+        outs = generate(llm, prompts, params, reqs if loras else None, waves=args.spec is not None)
+        tok = llm.get_tokenizer()
         wall, at = round(time.time() - t0, 1), 0
         n_tok = sum(len(o.token_ids) for r in outs for o in r.outputs)
         for suite, arm, style, temp, out, n in todo:
@@ -207,7 +228,7 @@ def main() -> None:
                 "adapter_sha": audit.file_hash(arms[arm]) if arms[arm] else None, "n": n, "stage": suite,
                 "prompt": style, "temperature": temp, "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed,
                 "example_prompt": audit.build_prompt(items[suite][0]["problem"], style), "wall_sec": wall,
-                "wall_sec_shared_by": len(todo),
+                "wall_sec_shared_by": len(todo), "spec": args.spec,
                 "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
                          for it, r in zip(items[suite], part)]})
             print(f"[eval] wrote {out.name}", flush=True)

@@ -20,14 +20,16 @@ from torch import nn
 ROLES = ("student", "rl", "base")
 
 
-def build_llm(student: str, teacher_rl: str, teacher_base: str, *, lam: float, shared_vocab: int, **kw):
+def build_llm(student: str, teacher_rl: str, teacher_base: str, *, lam: float, shared_vocab: int, host_embed: bool = False,
+              **kw):
     """A vLLM engine that samples from the RAST distribution."""
     # The model class is registered in this process only, so the engine has to live here too.
     os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
     from vllm import LLM, ModelRegistry
 
     ModelRegistry.register_model("RastForCausalLM", RastForCausalLM)
-    rast = {"rl": teacher_rl, "base": teacher_base, "lam": lam, "shared_vocab": shared_vocab}
+    rast = {"rl": teacher_rl, "base": teacher_base, "lam": lam, "shared_vocab": shared_vocab,
+            "host_embed": host_embed}
     return LLM(model=student, dtype="bfloat16", enable_prefix_caching=True,
                hf_overrides={"architectures": ["RastForCausalLM"], "rast": rast}, **kw)
 
@@ -75,4 +77,34 @@ class RastForCausalLM(nn.Module):
         for r, part in groupby(weights, key=role):  # sources arrive one after another
             names = getattr(self, r).load_weights((n.removeprefix(f"{r}."), w) for n, w in part)
             loaded |= {f"{r}.{n}" for n in names}
+        if self.rast.get("host_embed"):  # inside the loading window, so vLLM gives the freed memory to the KV cache
+            for r in ROLES[1:]:
+                embeddings_to_host(getattr(self, r))
         return loaded
+
+
+def embeddings_to_host(model) -> int:
+    """Move an input embedding table to pinned host memory; the GPU reads the few rows it needs over PCIe.
+
+    Only for models whose output layer has its own weights: a tied table is read in full at every step.
+    Returns the bytes freed on the GPU.
+    """
+    from vllm.utils.torch_utils import get_accelerator_view_from_cpu_tensor
+
+    emb, head = model.model.embed_tokens, model.lm_head
+    w = emb.weight
+    if head is emb or head.weight is w or head.weight.data_ptr() == w.data_ptr():
+        raise ValueError("this model ties its output layer to the embedding table")
+    host = w.data.cpu().pin_memory()
+    view = get_accelerator_view_from_cpu_tensor(host)
+    if view.shape != w.shape or view.dtype != w.dtype or view.device != w.device:
+        raise RuntimeError(f"host view is {view.shape} {view.dtype} {view.device}")
+    probe = torch.tensor([0, 1, w.shape[0] - 1], device=w.device)
+    want = w.data[probe].clone()
+    emb.host_copy = host  # keeps the pinned memory alive
+    w.data = view
+    if not torch.equal(w.data[probe], want):
+        raise RuntimeError("the embedding table changed while moving to host memory")
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return host.numel() * host.element_size()

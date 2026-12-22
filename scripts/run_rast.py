@@ -27,6 +27,7 @@ sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
 from eval_v2 import SUITES, load_suite  # noqa: E402
+from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
 
 
 def out_path(args, temperature: float) -> Path:
@@ -75,7 +76,10 @@ def check_vllm(llm, args, shared: int, prompts: list[str]) -> None:
           f"{same}/{total}; differs from the student alone at {moved}/{total}", flush=True)
     if sum(gaps) / total > 0.08 or same < 0.95 * total:
         sys.exit("the vLLM engine does not match the reference formula")
-    engine_ok(args).write_text(json.dumps({"eager": args.eager}), encoding="utf-8")
+    engine_ok(args).write_text(json.dumps({k: getattr(args, k) for k in ENGINE_MODE}), encoding="utf-8")
+
+
+ENGINE_MODE = ("eager", "spec", "adaptive", "host_embed", "max_seqs")
 
 
 def engine_ok(args) -> Path:
@@ -93,16 +97,19 @@ def run_vllm(args) -> None:
     if not args.check:
         if not engine_ok(args).exists():
             sys.exit("no engine mode has passed --check for these models yet")
-        args.eager = json.loads(engine_ok(args).read_text())["eager"]
+        mode = json.loads(engine_ok(args).read_text())
+        for k in ENGINE_MODE:
+            setattr(args, k, mode.get(k, getattr(args, k)))
     from src.eval_harness.rast_vllm import build_llm
 
     _, shared = shared_vocab(args)
     llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
-                    max_model_len=args.max_tokens + 2048,
-                    seed=audit.engine_seed(args.name, args.stage, [t for t, _ in todo], args.seed), tensor_parallel_size=args.tensor_parallel,
-                    max_num_seqs=args.max_seqs, max_num_batched_tokens=args.max_batch_tokens,
-                    **({"enforce_eager": True} if args.eager else {
-                        "compilation_config": {"mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}}),
+                    max_model_len=args.max_tokens + 2048, tensor_parallel_size=args.tensor_parallel,
+                    seed=audit.engine_seed(args.name, args.stage, [t for t, _ in todo], args.seed),
+                    max_num_seqs=args.max_seqs, max_num_batched_tokens=args.max_batch_tokens, host_embed=args.host_embed,
+                    **speculation(args.spec, args.max_seqs, args.adaptive),
+                    **({"enforce_eager": True} if args.eager else {"compilation_config": {
+                        "mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY", **graph_limits(args.spec, args.max_seqs)}}),
                     **({"gpu_memory_utilization": args.gpu_mem_util} if args.gpu_mem_util else {}))
     from vllm import SamplingParams
 
@@ -115,7 +122,7 @@ def run_vllm(args) -> None:
                              stop_token_ids=audit.CHATML_STOP_IDS)
               for temp, _ in todo for _ in prompts]
     t0 = time.time()
-    all_outs = llm.generate(prompts * len(todo), params)
+    all_outs = generate(llm, prompts * len(todo), params, waves=args.spec is not None)
     wall = time.time() - t0
     ids = [i for r in all_outs for o in r.outputs for i in o.token_ids]
     print(f"[rast] {len(ids)} tokens in {wall:.0f}s ({len(ids) / wall:.0f} tok/s), "
@@ -153,10 +160,17 @@ def main() -> None:
     ap.add_argument("--max-seqs", type=int, default=40)
     ap.add_argument("--max-batch-tokens", type=int, default=1024, help="working memory grows with this; prompts are short")
     ap.add_argument("--eager", action="store_true", help="no CUDA graphs: slower, for debugging")
+    ap.add_argument("--spec", type=int, default=None, metavar="K",
+                    help="draft K tokens per step from finished answers (same distribution, faster). 0 = only while "
+                         "the last answers finish. Default: off")
+    ap.add_argument("--adaptive", action="store_true", help="with --spec: vLLM chooses how many drafts to verify")
+    ap.add_argument("--host-embed", action="store_true", help="keep the teachers' input embeddings in host memory")
     ap.add_argument("--check", action="store_true", help="compare vLLM's log-probs with plain forward passes (CPU)")
     args = ap.parse_args()
     if "__" in args.name:
         ap.error("--name must not contain '__'")
+    if args.adaptive and (args.eager or args.spec is None):
+        ap.error("--adaptive needs --spec and CUDA graphs")
     if args.engine == "vllm":
         return run_vllm(args)
     if len(args.temperature) != 1:
