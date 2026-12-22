@@ -1,0 +1,108 @@
+"""eval_v2 end to end with a fake engine whose accuracy depends on the prompt and temperature."""
+
+import gzip
+import json
+import random
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "scripts")]
+
+import analyze_v2 as az  # noqa: E402
+import eval_v2 as ev  # noqa: E402
+
+ITEMS = {s: [{"id": f"{s}{i}", "problem": f"{s} problem {i}", "gold": "7", "level": 1} for i in range(150)]
+         for s in ("dev", "confirm")}
+
+
+class SamplingParams:
+    def __init__(self, **k):
+        self.__dict__.update(k)
+
+
+def install(monkeypatch, tmp_path, accuracy):
+    calls = []
+
+    class LLM:
+        def __init__(self, **k):
+            calls.append("start")
+
+        def get_tokenizer(self):
+            return types.SimpleNamespace(decode=lambda ids, **k: "")
+
+        def generate(self, prompts, params, lora_request=None):
+            calls.append(len(prompts))
+            outs = []
+            for i, (p, sp) in enumerate(zip(prompts, params)):
+                rng = random.Random(f"{p}{sp.seed}{sp.temperature}")
+                style = "simplerl" if "<|im_start|>" in p else "abel"
+                arm = lora_request[i].name if lora_request and lora_request[i] else "base"
+                acc = accuracy(arm, style, sp.temperature)
+                outs.append(types.SimpleNamespace(outputs=[types.SimpleNamespace(
+                    text=f"\\boxed{{{7 if rng.random() < acc else 8}}}", token_ids=[1, 2], finish_reason="stop",
+                    stop_reason=None) for _ in range(sp.n)]))
+            return outs
+
+    monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(LLM=LLM, SamplingParams=SamplingParams))
+    monkeypatch.setitem(sys.modules, "vllm.lora", types.ModuleType("vllm.lora"))
+    monkeypatch.setitem(sys.modules, "vllm.lora.request", types.SimpleNamespace(
+        LoRARequest=lambda name, i, path: types.SimpleNamespace(name=name)))
+    ml = pytest.importorskip("src.eval_harness.model_loader")
+    monkeypatch.setattr(ml, "export_adapters_as_peft_dir", lambda specs, d: (str(d), 1))
+    monkeypatch.setattr(ev, "load_suite", lambda s: ITEMS[s])
+    monkeypatch.setattr(ev.audit, "OUT_DIR", tmp_path)
+    return calls
+
+
+def run(monkeypatch, mod, *argv):
+    monkeypatch.setattr(sys, "argv", ["x", *map(str, argv)])
+    mod.main()
+
+
+def test_dev_then_confirm_then_compare(tmp_path, monkeypatch, capsys):
+    def accuracy(arm, style, temp):
+        if arm == "base":
+            return 0.3 + (0.2 if (style, temp) == ("abel", 0.5) else 0)
+        return {"port": 0.6, "ref": 0.8}[arm.split("_")[0]] + (0.1 if (style, temp) == ("simplerl", 1.0) else 0)
+
+    calls = install(monkeypatch, tmp_path, accuracy)
+    arms = ["base"]
+    for a in ("port", "ref"):
+        for s in (42, 123, 456):
+            (tmp_path / f"{a}_s{s}.pt").write_text(f"{a}{s}")
+            arms.append(f"{a}_s{s}={tmp_path}/{a}_s{s}.pt")
+    argv = ["--model", "q25_1.5b", "--suite", "dev", "--then", "confirm", "--settings",
+            "simplerl:0.5", "simplerl:1.0", "abel:0.5", "--arms", *arms]
+    run(monkeypatch, ev, *argv)
+    assert calls == ["start", 7 * 3 * 150, 7 * 150]
+    names = {p.name for p in (tmp_path / "generations").glob("*__confirm__*")}
+    assert names == {"q25_1.5b__confirm__abel__T0.5__s42__n8.json.gz"} | {
+        f"q25_1.5b+{a}_s{s}__confirm__simplerl__T1.0__s42__n8.json.gz" for a in ("port", "ref") for s in (42, 123, 456)}
+    with gzip.open(tmp_path / "generations/q25_1.5b+port_s42__confirm__simplerl__T1.0__s42__n8.json.gz", "rt") as f:
+        d = json.load(f)
+    assert len(d["rows"]) == 150 and len(d["rows"][0]["samples"]) == 8 and d["adapter_sha"] and d["prompt"] == "simplerl"
+    assert "confirm problem 0" in d["example_prompt"]
+    run(monkeypatch, ev, *argv)  # everything exists
+    assert calls == ["start", 7 * 3 * 150, 7 * 150]
+
+    run(monkeypatch, az, "compare", "--name", "t", "--reference", "ref", "--draws", "500", "--arms", "base=q25_1.5b",
+        "port=q25_1.5b+port_s*", "ref=q25_1.5b+ref_s*")
+    r = json.loads((tmp_path / "compare_t_confirm.json").read_text())["arms"]
+    assert (r["base"]["prompt"], r["base"]["temperature"]) == ("abel", 0.5)
+    assert abs(r["base"]["accuracy"] - 50) < 5 and abs(r["port"]["accuracy"] - 70) < 4 and len(r["port"]["per_seed"]) == 3
+    assert 0.35 < r["port"]["share_of_reference_gain"] < 0.65 and r["port"]["minus_first_ci95"][0] > 0
+
+    (tmp_path / "port_s42.pt").write_text("rebuilt")
+    with pytest.raises(SystemExit, match="other settings"):
+        run(monkeypatch, ev, *argv)
+
+
+def test_simple_prompt_answers_need_no_box():
+    assert az.grade("so the answer is 7.", "7", "abel") and az.grade("we get 3 + 4 = 7", "7", "abel")
+    assert not az.grade("the answer is 8", "7", "abel") and not az.grade("the answer is 7", "7", "simplerl")
+    assert az.grade("first 7 then \\boxed{7}, not 8", "7", "abel")
+    assert az.grade("The answer is: $\\frac{1}{2}$.", "\\frac{1}{2}", "abel")

@@ -52,6 +52,11 @@ MODELS = {
     "teacher_7b_base": "Qwen/Qwen2.5-7B",
     "student": "Qwen/Qwen3-14B-Base",
     "student_1.7b": "Qwen/Qwen3-1.7B-Base",
+    # Bases with a published RL version trained the same way: a real RL reference that costs us no training.
+    "q25_1.5b": "Qwen/Qwen2.5-1.5B",
+    "rl_1.5b": "hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo",
+    "llama_8b": "NousResearch/Meta-Llama-3.1-8B",
+    "rl_llama_8b": "hkust-nlp/Llama-3.1-8B-SimpleRL-Zoo",
 }
 
 # Verbatim "qwen-boxed" from hkust-nlp/simpleRL-reason (v1), examples/simplelr_math_eval/utils.py. A literal, not
@@ -61,6 +66,9 @@ SIMPLERL_PROMPT = (
     "<|im_start|>user\n{input}\nPlease reason step by step, and put your final answer within \\boxed{{}}.<|im_end|>\n"
     "<|im_start|>assistant\n"
 )
+# SimpleRL's simple prompt ("abel"), used to train Qwen2.5-0.5B/1.5B, Llama-3.1-8B and Mistral-7B.
+ABEL_PROMPT = "Question:\n{input}\nAnswer:\nLet's think step by step.\n"
+ABEL_STOPS = ["\nQuestion:"]
 HARNESS_STOPS = ["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"]
 # These checkpoints list only <|endoftext|> as EOS, so ChatML outputs would run past <|im_end|> without this.
 # A string stop would not work: vLLM strips special tokens from the text it matches against.
@@ -77,7 +85,18 @@ STAGES = {
 
 
 def build_prompt(problem: str, style: str) -> str:
-    return SIMPLERL_PROMPT.format(input=problem) if style == "simplerl" else format_math_prompt(problem)
+    if style in ("simplerl", "abel"):
+        return (SIMPLERL_PROMPT if style == "simplerl" else ABEL_PROMPT).format(input=problem)
+    if style == "harness":
+        return format_math_prompt(problem)
+    raise ValueError(f"unknown prompt style {style}")
+
+
+def stop_rules(style: str) -> dict:
+    """Stop settings for vLLM. Every model's own end-of-text token always stops too."""
+    if style == "simplerl":
+        return {"stop_token_ids": CHATML_STOP_IDS}
+    return {"stop": ABEL_STOPS if style == "abel" else HARNESS_STOPS}
 
 
 def load_problems(stage: str, n_dev: int, seed: int) -> list[dict]:
@@ -182,10 +201,8 @@ def cmd_gen(args: argparse.Namespace) -> None:
     tok = llm.get_tokenizer()
     prompts, params = [], []
     for style, temp, _ in todo:  # one call for all settings, so the GPU never idles on the last long answers of each
-        chat = style == "simplerl"
         sp = SamplingParams(n=cfg["n"] if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=cfg["max_tokens"],
-                            seed=sampling_seed(args.seed), stop=None if chat else HARNESS_STOPS,
-                            stop_token_ids=CHATML_STOP_IDS if chat else None)
+                            seed=sampling_seed(args.seed), **stop_rules(style))
         prompts += [build_prompt(it["problem"], style) for it in items]
         params += [sp] * len(items)
     t0 = time.time()

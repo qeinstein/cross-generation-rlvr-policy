@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
@@ -35,20 +36,36 @@ GRID = {"base": [(p, t) for p in ("simplerl", "harness") for t in TEMPS]}
 
 def grade_file(path: Path) -> dict:
     """Per-problem list of 0/1 grades, plus the share of answers cut off at the limit."""
-    from src.eval_harness.math_grader_v2 import grade_v2
-
     cache = path.parent.parent / "grades_v2" / path.name.replace(".json.gz", ".json")
     if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
         return json.loads(cache.read_text())
     with gzip.open(path, "rt", encoding="utf-8") as f:
         d = json.load(f)
     out = {"ids": [r["id"] for r in d["rows"]],
-           "grades": [[int(grade_v2(s["text"], r["gold"])) for s in r["samples"]] for r in d["rows"]],
+           "grades": [[grade(s["text"], r["gold"], d.get("prompt", "simplerl")) for s in r["samples"]] for r in d["rows"]],
            "cut_off": float(np.mean([s["finish"] == "length" for r in d["rows"] for s in r["samples"]])),
            "max_tokens": d["max_tokens"], "adapter_sha": d.get("adapter_sha")}
     cache.parent.mkdir(exist_ok=True)
     cache.write_text(json.dumps(out))
     return out
+
+
+def grade_many(paths: list[Path]) -> dict[Path, float]:
+    """Mean accuracy per file, graded in parallel."""
+    with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
+        return {p: float(np.mean([np.mean(x) for x in g["grades"]])) for p, g in zip(paths, ex.map(grade_file, paths))}
+
+
+def grade(text: str, gold, prompt: str) -> int:
+    """Grader v2 on the last \\boxed{} answer. The simple prompt does not ask for a box, so there the answer may also
+    follow "answer is", or be the last number, as in SimpleRL's own evaluation."""
+    from src.eval_harness.math_grader_v2 import grade_v2, math_answers_match_v2
+
+    if prompt != "abel" or "\\boxed" in text:
+        return int(grade_v2(text, gold))
+    said = re.findall(r"answer is:?\s*(.+?)(?:\.\s|\.?$|\n)", text)
+    pred = said[-1].strip(" $*") if said else audit.last_number(text)
+    return int(math_answers_match_v2(pred, gold))
 
 
 def gen_path(model: str, suite: str, prompt: str, temp: float, tag: str = "") -> Path:
@@ -117,6 +134,63 @@ def cmd_setting(args) -> None:
     prompt, temp, acc = pick(args.arm, args.arm, args)
     print(f"{args.arm}: {prompt} T={temp}, held-out {100 * acc:.1f}", file=sys.stderr)
     print(f"{prompt}:{temp}")
+
+
+def found(spec: str, suite: str) -> dict[tuple[str, float], list[Path]]:
+    """All complete runs of an arm: {(prompt, temperature): one file per adapter seed}. '*' in spec = the three seeds."""
+    names = [spec.replace("*", str(s)) for s in SEEDS] if "*" in spec else [spec]
+    runs: dict[tuple[str, float], dict[str, Path]] = {}
+    for name in names:
+        for p in (audit.OUT_DIR / "generations").glob(f"{name}__{suite}__*.json.gz"):
+            m = re.fullmatch(r"(\w+?)__T([\d.]+)__s42(?:__lam1)?(__n\d+)?", p.name[len(f"{name}__{suite}__"):-8])
+            if m and (m.group(3) or "") == audit.n_tag(n_samples(suite, "+" in name), float(m.group(2))):
+                runs.setdefault((m.group(1), float(m.group(2))), {})[name] = p
+    return {k: [v[n] for n in names] for k, v in runs.items() if len(v) == len(names)}
+
+
+def cmd_compare(args) -> None:
+    """Any set of arms on a test suite, each at its best held-out setting, with paired differences from the first."""
+    arms = dict(a.split("=", 1) for a in args.arms)
+    grade_many(sorted({p for spec in arms.values() for s in ("dev", args.suite) for ps in found(spec, s).values() for p in ps}))
+    ids, mats, rows = None, {}, {}
+    for label, spec in arms.items():
+        dev = {k: float(matrix(ps)[0].mean()) for k, ps in found(spec, "dev").items()}
+        if not dev:
+            sys.exit(f"{label}: no held-out runs for {spec}")
+        best = max(dev, key=lambda k: (dev[k], -k[1]))
+        test = found(spec, args.suite).get(best)
+        if not test:
+            sys.exit(f"{label}: no {args.suite} run at its best held-out setting {best}")
+        if [grade_file(p)["adapter_sha"] for p in test] != [grade_file(p)["adapter_sha"] for p in found(spec, "dev")[best]]:
+            sys.exit(f"{label}: held-out and test scores come from different adapters")
+        mats[label], ids = matrix(test, ids)
+        rows[label] = {"prompt": best[0], "temperature": best[1], "held_out": round(100 * dev[best], 1),
+                       "held_out_settings_tried": len(dev), "cut_off": round(
+                           100 * float(np.mean([grade_file(p)["cut_off"] for p in test])), 1),
+                       "per_seed": [round(100 * float(x), 1) for x in mats[label].mean(1)]}
+    rng = np.random.default_rng(0)
+    idx = rng.integers(0, len(ids), (args.draws, len(ids)))
+    boot = {a: draws(m, idx, rng) for a, m in mats.items()}
+    first, ref = next(iter(arms)), args.reference
+
+    def ci(x) -> list[float]:
+        return [round(float(v), 3) for v in np.percentile(x, [2.5, 97.5], method="nearest")]
+
+    for a, m in mats.items():
+        rows[a].update(accuracy=round(100 * float(m.mean()), 1), ci95=ci(100 * boot[a]),
+                       minus_first=round(100 * float(m.mean() - mats[first].mean()), 1),
+                       minus_first_ci95=ci(100 * (boot[a] - boot[first])))
+        if ref and a not in (first, ref):
+            gain = float(mats[ref].mean() - mats[first].mean())
+            gb = boot[ref] - boot[first]
+            rows[a].update(share_of_reference_gain=round(float(m.mean() - mats[first].mean()) / gain, 3) if gain > 0 else None,
+                           share_ci95=ci(np.where(gb > 0, (boot[a] - boot[first]) / np.where(gb > 0, gb, 1), -np.inf)))
+    out = {"suite": args.suite, "problems": len(ids), "first": first, "reference": ref, "arms": rows}
+    (audit.OUT_DIR / f"compare_{args.name}_{args.suite}.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    for a, r in rows.items():
+        share = f"  share of {ref} gain {r['share_of_reference_gain']} {r['share_ci95']}" if "share_ci95" in r else ""
+        print(f"{a:12s} {r['accuracy']:5.1f} {r['ci95']}  vs {first} {r['minus_first']:+.1f} {r['minus_first_ci95']}{share}"
+              f"  [{r['prompt']} T={r['temperature']}, seeds {r['per_seed']}, cut off {r['cut_off']}%]")
 
 
 def cmd_dev(args) -> None:
@@ -189,6 +263,14 @@ def main() -> None:
     v.set_defaults(fn=cmd_variant)
     s.add_argument("--arm", choices=("base", "rast", "port", "sft", "dpo"), required=True)
     s.set_defaults(fn=cmd_setting)
+    c = sub.add_parser("compare")
+    c.add_argument("--name", required=True, help="label for the output file")
+    c.add_argument("--arms", nargs="+", required=True, metavar="LABEL=MODEL",
+                   help="e.g. base=student_1.7b port=student_1.7b+port_s* rast=rast_7b_1.7b; the first is the baseline")
+    c.add_argument("--reference", help="label whose gain over the baseline counts as 100%%")
+    c.add_argument("--suite", default="confirm")
+    c.add_argument("--draws", type=int, default=10000)
+    c.set_defaults(fn=cmd_compare)
     for p in (d, g, v, s):
         p.add_argument("--student", required=True)
         p.add_argument("--rast", required=True)

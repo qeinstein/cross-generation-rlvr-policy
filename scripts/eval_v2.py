@@ -13,8 +13,7 @@ Adapters run as LoRA modules, not merged into the bf16 weights: merging would ro
 from __future__ import annotations
 
 import argparse
-import gzip
-import json
+import re
 import sys
 import tempfile
 import time
@@ -62,12 +61,13 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) ->
 
     outs = {a: llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0), lora_request=r)
             for a, r in reqs.items()}
-    m = load_text_causal_lm(repo, device="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
-    ranks = {torch.load(p, weights_only=True).popitem()[1]["lora_A"].shape[0] for p in pts.values()}
-    if len(ranks) != 1:
-        sys.exit("--check needs adapters of one rank")
-    ads = attach_rank_adapters(m, rank=ranks.pop())
-    for arm, pt in pts.items():
+    rank_of = {a: torch.load(p, weights_only=True).popitem()[1]["lora_A"].shape[0] for a, p in pts.items()}
+    loaded = None
+    for arm, pt in sorted(pts.items(), key=lambda x: rank_of[x[0]]):
+        if rank_of[arm] != loaded:
+            m = load_text_causal_lm(repo, device="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
+            loaded = rank_of[arm]
+            ads = attach_rank_adapters(m, rank=loaded)
         load_rank_adapters(ads, pt)
         gap = {}
         for scale in (1.0, 0.0):  # with the adapter, and with it switched off
@@ -86,11 +86,18 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) ->
             sys.exit(f"vLLM and the training code disagree about {arm}")
 
 
+def family(arm: str) -> str:
+    """port_s42, port_s123 and port_s456 are one arm built with three seeds."""
+    return re.sub(r"_s\d+$", "", arm)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", choices=audit.MODELS, required=True)
     ap.add_argument("--suite", choices=SUITES, nargs="+", required=True)
     ap.add_argument("--settings", nargs="+", required=True, metavar="PROMPT:TEMP")
+    ap.add_argument("--then", choices=SUITES, nargs="+", default=[], metavar="SUITE",
+                    help="after --suite dev: run these at the prompt and temperature that scored best on dev, per arm")
     ap.add_argument("--arms", nargs="+", default=["base"], metavar="NAME=PATH", help="'base' = no adapter")
     ap.add_argument("--n", type=int, default=None, help="samples per problem; default: SAMPLES, by suite")
     ap.add_argument("--seed", type=int, default=42)
@@ -98,69 +105,91 @@ def main() -> None:
     ap.add_argument("--gpu-mem-util", type=float, default=None, help="leave unset on a dedicated GPU")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
+    if args.then and args.suite != ["dev"]:
+        ap.error("--then needs --suite dev")
 
-    arms = [(a.split("=", 1) + [None])[:2] if "=" in a else [a, None] for a in args.arms]
-    settings = [(s.split(":")[0], float(s.split(":")[1])) for s in args.settings]
-    jobs = []
-    for suite in args.suite:
-        for arm, pt in arms:
-            name = args.model if pt is None else f"{args.model}+{arm}"
-            n = args.n or n_samples(suite, pt is not None)
-            for style, temp in settings:
-                out = audit.OUT_DIR / "generations" / (
-                    f"{name}__{suite}__{style}__T{temp}__s{args.seed}{audit.n_tag(n, temp)}.json.gz")
-                if not audit.already_done(out, repo=audit.MODELS[args.model], max_tokens=args.max_tokens,
-                                          n=n if temp > 0 else 1,
-                                          **({"adapter_sha": audit.file_hash(pt)} if pt else {})):
-                    jobs.append((suite, name, arm, pt, style, temp, n, out))
-    if not jobs:
-        return
+    arms = dict(a.split("=", 1) if "=" in a else (a, None) for a in args.arms)
+    grid = [(s.split(":")[0], float(s.split(":")[1])) for s in args.settings]
+    llm, loras, items = None, {}, {}
 
-    from vllm import LLM, SamplingParams
-    from vllm.lora.request import LoRARequest
+    def output(suite: str, arm: str, style: str, temp: float) -> tuple[Path, int]:
+        n = args.n or n_samples(suite, arms[arm] is not None)
+        name = args.model if arms[arm] is None else f"{args.model}+{arm}"
+        return (audit.OUT_DIR / "generations"
+                / f"{name}__{suite}__{style}__T{temp}__s{args.seed}{audit.n_tag(n, temp)}.json.gz"), n if temp > 0 else 1
 
-    from src.eval_harness.model_loader import AdapterSpec, export_adapters_as_peft_dir
+    def start_engine() -> None:
+        nonlocal llm
+        from vllm import LLM
+        from vllm.lora.request import LoRARequest
 
-    tmp = Path(tempfile.mkdtemp(prefix="lora_"))
-    loras, rank = {}, 1
-    for i, (arm, pt) in enumerate((a, p) for a, p in arms if p is not None):
-        d, r = export_adapters_as_peft_dir([AdapterSpec(path=pt)], tmp / arm)
-        loras[arm], rank = LoRARequest(arm, i + 1, d), max(rank, r)
-    kw = {}
-    if loras:
-        kw = {"enable_lora": True, "max_loras": min(len(loras), 16), "max_cpu_loras": len(loras) + 1,
-              "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
-    llm = LLM(model=audit.MODELS[args.model], dtype="bfloat16", max_model_len=args.max_tokens + 2048, seed=args.seed,
-              enable_prefix_caching=True, **audit.engine_memory(args.model, args.gpu_mem_util), **kw)
-    tok = llm.get_tokenizer()
-    items = {s: load_suite(s) for s in args.suite}
-    if args.check and loras:
-        check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms if p is not None},
-                       [audit.build_prompt(it["problem"], "simplerl") for it in items[args.suite[0]][:2]])
+        from src.eval_harness.model_loader import AdapterSpec, export_adapters_as_peft_dir
 
-    prompts, params, reqs, spans = [], [], [], []
-    for suite, name, arm, pt, style, temp, n, out in jobs:
-        chat = style == "simplerl"
-        sp = SamplingParams(n=n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                            seed=audit.sampling_seed(args.seed, arm), stop=None if chat else audit.HARNESS_STOPS,
-                            stop_token_ids=audit.CHATML_STOP_IDS if chat else None)
-        spans.append((len(prompts), len(prompts) + len(items[suite])))
-        prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
-        params += [sp] * len(items[suite])
-        reqs += [loras.get(arm)] * len(items[suite])
-    t0 = time.time()
-    outs = llm.generate(prompts, params, lora_request=reqs if loras else None)
-    wall = round(time.time() - t0, 1)
-    for (suite, name, arm, pt, style, temp, n, out), (a, b) in zip(jobs, spans):
-        rows = [{**it, "samples": [audit.sample_record(o, tok) for o in req.outputs]}
-                for it, req in zip(items[suite], outs[a:b])]
-        audit.write_generations(out, {
-            "model": name, "repo": audit.MODELS[args.model], "adapter": pt,
-            "adapter_sha": audit.file_hash(pt) if pt else None, "n": n if temp > 0 else 1, "stage": suite, "prompt": style,
-            "temperature": temp, "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed,
-            "example_prompt": prompts[a], "wall_sec": wall, "wall_sec_shared_by": len(jobs), "rows": rows})
-        print(f"[eval] wrote {out.name}", flush=True)
-    print(f"[eval] {len(prompts)} prompts in {wall}s", flush=True)
+        tmp, rank, kw = Path(tempfile.mkdtemp(prefix="lora_")), 1, {}
+        for i, (arm, pt) in enumerate((a, p) for a, p in arms.items() if p is not None):
+            d, r = export_adapters_as_peft_dir([AdapterSpec(path=pt)], tmp / arm)
+            loras[arm], rank = LoRARequest(arm, i + 1, d), max(rank, r)
+        if loras:
+            kw = {"enable_lora": True, "max_loras": min(len(loras), 16), "max_cpu_loras": len(loras) + 1,
+                  "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
+        llm = LLM(model=audit.MODELS[args.model], dtype="bfloat16", max_model_len=args.max_tokens + 2048,
+                  seed=args.seed, enable_prefix_caching=True, **audit.engine_memory(args.model, args.gpu_mem_util), **kw)
+        if args.check and loras:
+            check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms.items() if p is not None},
+                           [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]])
+
+    def run(jobs: list[tuple[str, str, str, float]]) -> None:
+        """Generate every (suite, arm, prompt, temperature) that does not exist yet, in one call."""
+        from vllm import SamplingParams
+
+        todo = []
+        for suite, arm, style, temp in jobs:
+            out, n = output(suite, arm, style, temp)
+            sha = {"adapter_sha": audit.file_hash(arms[arm])} if arms[arm] else {}
+            if not audit.already_done(out, repo=audit.MODELS[args.model], max_tokens=args.max_tokens, n=n, **sha):
+                todo.append((suite, arm, style, temp, out, n))
+        if not todo:
+            return
+        if llm is None:
+            start_engine()
+        prompts, params, reqs = [], [], []
+        for suite, arm, style, temp, out, n in todo:
+            items.setdefault(suite, load_suite(suite))
+            sp = SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
+                                seed=audit.sampling_seed(args.seed, arm), **audit.stop_rules(style))
+            prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
+            params += [sp] * len(items[suite])
+            reqs += [loras.get(arm)] * len(items[suite])
+        t0 = time.time()
+        outs, tok = llm.generate(prompts, params, lora_request=reqs if loras else None), llm.get_tokenizer()
+        wall, at = round(time.time() - t0, 1), 0
+        n_tok = sum(len(o.token_ids) for r in outs for o in r.outputs)
+        for suite, arm, style, temp, out, n in todo:
+            part, at = outs[at:at + len(items[suite])], at + len(items[suite])
+            audit.write_generations(out, {
+                "model": out.name.split("__")[0], "repo": audit.MODELS[args.model], "adapter": arms[arm],
+                "adapter_sha": audit.file_hash(arms[arm]) if arms[arm] else None, "n": n, "stage": suite,
+                "prompt": style, "temperature": temp, "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed,
+                "example_prompt": audit.build_prompt(items[suite][0]["problem"], style), "wall_sec": wall,
+                "wall_sec_shared_by": len(todo),
+                "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
+                         for it, r in zip(items[suite], part)]})
+            print(f"[eval] wrote {out.name}", flush=True)
+        print(f"[eval] {n_tok} tokens in {wall}s ({n_tok / max(wall, 0.1):.0f} tok/s)", flush=True)
+
+    run([(s, a, style, temp) for s in args.suite for a in arms for style, temp in grid])
+    if args.then:
+        from analyze_v2 import grade_many
+
+        grades = grade_many([output("dev", a, *g)[0] for a in arms for g in grid])
+        jobs = []
+        for fam in dict.fromkeys(map(family, arms)):
+            members = [a for a in arms if family(a) == fam]
+            acc = {g: sum(grades[output("dev", a, *g)[0]] for a in members) / len(members) for g in grid}
+            best = max(acc, key=lambda g: (acc[g], -g[1]))
+            print(f"[eval] {fam}: best on held-out problems {best[0]} T={best[1]} ({100 * acc[best]:.1f})", flush=True)
+            jobs += [(s, a, *best) for s in args.then for a in members]
+        run(jobs)
 
 
 if __name__ == "__main__":
