@@ -137,6 +137,16 @@
       "status": "done",
       "rc": 0,
       "wall_sec": 20858.1
+    },
+    "13e_code_inst_v2": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 2090.2
+    },
+    "15_offline_1.7B_code_inst_v2": {
+      "status": "failed",
+      "rc": 1,
+      "wall_sec": 2391.6
     }
   }
 }
