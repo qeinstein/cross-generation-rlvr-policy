@@ -37,12 +37,41 @@ PAIRS = {
     # The student has its own published RL version (rl_1.5b) to compare with.
     "7b_1.5b": {"student": "q25_1.5b", "rl": "teacher_7b", "base": "teacher_7b_base"},
     "14b_14b": {"student": "student", "rl": "teacher", "base": "teacher_base"},
+    # Different families: each model reads the answer after the prompt that suits it, in its own tokens.
+    "7b_llama8b": {"student": "llama_8b", "rl": "teacher_7b", "base": "teacher_7b_base",
+                   "prompts": ("abel", "simplerl")},
+    "llama8b_1.7b": {"student": "student_1.7b", "rl": "rl_llama_8b", "base": "llama_8b",
+                     "prompts": ("simplerl", "abel")},
 }
 N_PROMPTS = 256
 
 
 def repo_of(pair: str, role: str) -> str:
     return audit.MODELS[PAIRS[pair][role]]
+
+
+def prompt_style(pair: str, role: str) -> str:
+    """Prompt used by the student, or by both teachers."""
+    return PAIRS[pair].get("prompts", ("simplerl", "simplerl"))[role != "student"]
+
+
+def is_cross(pair: str) -> bool:
+    return "prompts" in PAIRS[pair]
+
+
+def tokenizer(pair: str, role: str):
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(repo_of(pair, role))
+
+
+def in_student_tokens(pair: str, p: dict, out, stu_tok) -> tuple[list[int], list[int]]:
+    """A teacher answer as the student would have written it: its own prompt, tokens and stop token."""
+    from src.compiler.cross_shift import stop_ids
+
+    prompt = stu_tok(audit.build_prompt(p["problem"], prompt_style(pair, "student")))["input_ids"]
+    gen = stu_tok(out.text, add_special_tokens=False)["input_ids"]
+    return prompt, gen + (stop_ids(stu_tok)[:1] if out.finish_reason == "stop" else [])
 
 
 def calibration_problems(seed: int, n: int = N_PROMPTS) -> list[dict]:
@@ -76,15 +105,17 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
     from vllm import LLM, SamplingParams
 
     problems = {s: calibration_problems(s) for s in todo}
-    llm = LLM(model=repo_of(args.pair, "student" if args.source == "student" else "rl"), dtype="bfloat16",
-              max_model_len=args.cap + 2048, enable_prefix_caching=True,
-              **audit.engine_memory(PAIRS[args.pair]["student" if args.source == "student" else "rl"]))
-    reqs = [(s, k, audit.build_prompt(p["problem"], "simplerl")) for s in todo for k, p in enumerate(problems[s])]
+    role = "student" if args.source == "student" else "rl"
+    style = prompt_style(args.pair, role)
+    llm = LLM(model=repo_of(args.pair, role), dtype="bfloat16", max_model_len=args.cap + 2048,
+              enable_prefix_caching=True, **audit.engine_memory(PAIRS[args.pair][role]))
+    reqs = [(s, k, audit.build_prompt(p["problem"], style)) for s in todo for k, p in enumerate(problems[s])]
+    stu_tok = tokenizer(args.pair, "student") if is_cross(args.pair) and role == "rl" else None
     t0 = time.time()
     outs = llm.generate(
         [r[2] for r in reqs],
         [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, seed=s * 100_003 + k,
-                        stop_token_ids=audit.CHATML_STOP_IDS) for s, k, _ in reqs])
+                        **audit.stop_rules(style)) for s, k, _ in reqs])
     for s in todo:
         seqs, n_len = [], 0
         for (rs, k, _), o in zip(reqs, outs):
@@ -92,8 +123,10 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
                 continue
             gen = list(o.outputs[0].token_ids)  # includes the stop token, so learning to stop is part of the target
             n_len += o.outputs[0].finish_reason == "length"
+            p = list(o.prompt_token_ids)
+            if stu_tok:
+                p, gen = in_student_tokens(args.pair, problems[s][k], o.outputs[0], stu_tok)
             if gen:
-                p = list(o.prompt_token_ids)
                 seqs.append({"ids": torch.tensor(p + gen), "p_len": len(p), "g_len": len(gen), "prompt_idx": k})
         path = rollout_path(args.pair, args.source, s, args.cap)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -103,9 +136,12 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
 
 
 def _shared_vocab(pair: str):
-    from transformers import AutoTokenizer
+    if is_cross(pair):
+        from src.compiler.cross_shift import stop_ids
 
-    toks = [AutoTokenizer.from_pretrained(repo_of(pair, r)) for r in ("student", "rl", "base")]
+        tok = tokenizer(pair, "student")
+        return max(tok.get_vocab().values()) + 1, stop_ids(tok)[0]
+    toks = [tokenizer(pair, r) for r in ("student", "rl", "base")]
     vocabs = [t.get_vocab() for t in toks]
     n = min(len(v) for v in vocabs)
     ref = {i: t for t, i in vocabs[0].items() if i < n}
@@ -160,12 +196,34 @@ def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
             cache_m2_topk_batched(m, flat, top_k=args.top_k, **kw)
         del m
         _free()
-        for key, role in (("lp_m1_base", "base"), ("lp_m1_rl", "rl")):
+        if is_cross(args.pair):
+            _cross_teachers(args, {s: out[s] for s in todo})
+        for key, role in (() if is_cross(args.pair) else (("lp_m1_base", "base"), ("lp_m1_rl", "rl"))):
             cache_teacher_at_topidx_batched(repo_of(args.pair, role), flat, key=key, eos_token_id=pad, **kw)
             _free()
         for s in todo:
             torch.save(out[s], path(s))
     return out
+
+
+def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> None:
+    from src.compiler.cross_shift import prepare, score_teacher, stop_ids
+
+    stu_tok, tea_tok = tokenizer(args.pair, "student"), tokenizer(args.pair, "rl")
+    if tokenizer(args.pair, "base").get_vocab() != tea_tok.get_vocab():
+        sys.exit("the teacher and its base have different vocabularies")
+    flat, prompts = [], []
+    for s, qs in seqs.items():
+        problems = calibration_problems(s)
+        flat += qs
+        prompts += [audit.build_prompt(problems[q["prompt_idx"]]["problem"], prompt_style(args.pair, "rl")) for q in qs]
+    print(f"[v2] matching tokens: {prepare(flat, stu_tok, tea_tok, prompts)}", flush=True)
+    for key, role in (("lp_m1_base", "base"), ("lp_m1_rl", "rl")):
+        m = _load(repo_of(args.pair, role))
+        score_teacher(m, flat, key, stop_ids(tea_tok), pad=stop_ids(tea_tok)[0], batch_size=args.cache_batch,
+                      device=_device())
+        del m
+        _free()
 
 
 def cut(seqs: list[dict], limit: int) -> list[dict]:
@@ -174,7 +232,7 @@ def cut(seqs: list[dict], limit: int) -> list[dict]:
     for q in seqs:
         g = min(int(q["g_len"]), limit)
         r = {**q, "g_len": g, "ids": q["ids"][: q["p_len"] + g]}
-        for k in ("ent_m2", "lp_m2", "top_idx", "lp_m1_base", "lp_m1_rl"):
+        for k in ("ent_m2", "lp_m2", "top_idx", "lp_m1_base", "lp_m1_rl", "mapped"):
             if k in q:
                 r[k] = q[k][:g]
         out.append(r)
@@ -278,6 +336,10 @@ def cmd_fit(args: argparse.Namespace) -> None:
         info: dict = {}
         if args.arm == "port":
             seqs = cut(cache[s], args.max_new_tokens)
+            if is_cross(args.pair):
+                from src.compiler.cross_shift import fill_unmapped
+
+                seqs = fill_unmapped(seqs, args.clip)
             targets, _ = build_target_probs(seqs, shift_mode="raw_rl", mask_mode="alltok", clip_val=args.clip, seed=s)
             info["shift"] = shift_stats(seqs, args.clip)
             if args.shift != "rl":
