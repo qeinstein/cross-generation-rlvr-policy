@@ -1,0 +1,11 @@
+import subprocess as s
+r=lambda c:s.run(c,shell=True,capture_output=True,text=True).stdout.strip()
+print('QUEUE',r('pgrep -fc "[q]ueue.sh"'), 'REMOTE14', r('pgrep -fc "[r]emote_14b.sh"'))
+print('CUR',r('cat /content/current 2>/dev/null'))
+print('BOOT',r('tail -c 200 /content/boot.log 2>/dev/null | tail -1; ls /content/booted 2>/dev/null'))
+for h in r('cat /content/history 2>/dev/null').splitlines(): print('HIST',h)
+print('PEND',r('cd /content/jobs; for f in *.sh; do [ -e $f.done ] || [ -e $f.failed ] || printf "%s " $f; done'))
+for f in r("cd /content/step1 && find results/step1_teacher_eval/generations results/step1_teacher_eval/knowledge results/step1_teacher_eval/rast_engine_ok__* results/adapters_v2 results/step1_teacher_eval/grades_code.tgz results/step1_teacher_eval/compare_* results/step1_teacher_eval/knowledge_* results/step1_teacher_eval/gate1_* -type f \\( -name '*.json.gz' -o -name '*.json.gz.part*of*' -o -name '*.pt' -o -name '*.json' -o -name '*.tgz' \\) ! -name 'cache_shift*' ! -name '*.tmp' -printf '%p %s\\n' 2>/dev/null").splitlines(): print("FILE",f)
+print('GPU',r('nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader'), 'DISK', r("df -h /content | awk 'NR==2{print $4}'"))
+print('TAIL',r("L=/content/logs/$(cut -d' ' -f1 /content/current 2>/dev/null).log; [ -e \"$L\" ] || L=/content/job.log; tr '\\r' '\\n' < $L | grep -v '^$' | tail -n 3 | cut -c1-220"))
+print('GRADE',r('for f in /content/logs/grade*.log; do [ -e $f ] && echo $f $(tail -n 1 $f | cut -c1-120); done'))

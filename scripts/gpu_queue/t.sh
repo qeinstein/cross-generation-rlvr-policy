@@ -1,0 +1,1 @@
+exec uv run --no-project --python 3.12 --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match --with torch --with transformers --with datasets --with safetensors --with sympy --with numpy --with psutil --with pytest --with accelerate python -m pytest -q "$@"
