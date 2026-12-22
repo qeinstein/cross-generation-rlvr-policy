@@ -109,3 +109,25 @@ def test_like_copies_settings(pair, monkeypatch):
     run(monkeypatch, "--arm", "sft", "--like", "sft_x")
     c = json.loads((pair / "out" / "7b_1.7b" / "sft_s42.json").read_text())["config"]
     assert (c["lr"], c["epochs"], c["max_new_tokens"]) == (0.002, 1, 9)
+
+
+def test_controls():
+    g = torch.Generator().manual_seed(0)
+    seqs = []
+    for n in (300, 41, 700):
+        lp = torch.log_softmax(torch.randn(n, 16, generator=g) * 2, -1).sort(-1, descending=True).values
+        rl = torch.randn(n, 16, generator=g) * 0.5 + torch.linspace(0.6, -0.6, 16)  # a shift that also sharpens
+        seqs.append({"g_len": n, "lp_m2": lp, "lp_m1_base": torch.zeros(n, 16), "lp_m1_rl": rl,
+                     "ent_m2": -(lp.exp() * lp).sum(-1)})
+    real = [torch.softmax(q["lp_m2"] + q["lp_m1_rl"].clamp(-3, 3), -1) for q in seqs]
+    p, info = cv.control_targets(seqs, real, "sharpen", 3.0, 42)
+    assert [len(x) for x in p] == [300, 41, 700]
+    assert abs(info["entropy_control_targets"] - info["entropy_real_targets"]) < 1e-3
+    assert info["inverse_temperature"] > 1
+    p, info = cv.control_targets(seqs, real, "shuffled", 3.0, 42)
+    used = torch.cat(p).log() - torch.cat([q["lp_m2"] for q in seqs])
+    used, d = used - used.mean(-1, keepdim=True), torch.cat([q["lp_m1_rl"] for q in seqs]).clamp(-3, 3)
+    d = d - d.mean(-1, keepdim=True)
+    near = torch.cdist(used, d).argmin(-1)
+    assert torch.allclose(d[near], used, atol=1e-3)
+    assert sorted(near.tolist()) == list(range(1041)) and (near != torch.arange(1041)).all()  # each used once, none in place

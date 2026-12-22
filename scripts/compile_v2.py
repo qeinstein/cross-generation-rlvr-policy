@@ -32,6 +32,10 @@ import step1_teacher_eval_audit as audit  # noqa: E402
 OUT_DIR = REPO_ROOT / "results" / "adapters_v2"
 PAIRS = {
     "7b_1.7b": {"student": "student_1.7b", "rl": "teacher_7b", "base": "teacher_7b_base"},
+    # The teacher's own base: transfer loses nothing, so any gap to the teacher is what a small adapter cannot hold.
+    "7b_self": {"student": "teacher_7b_base", "rl": "teacher_7b", "base": "teacher_7b_base"},
+    # The student has its own published RL version (rl_1.5b) to compare with.
+    "7b_1.5b": {"student": "q25_1.5b", "rl": "teacher_7b", "base": "teacher_7b_base"},
     "14b_14b": {"student": "student", "rl": "teacher", "base": "teacher_base"},
 }
 N_PROMPTS = 256
@@ -190,6 +194,47 @@ def shift_stats(seqs: list[dict], clip: float) -> dict:
             "mean_abs_shift_top1": round(float(top1.mean()), 4)}
 
 
+def control_targets(seqs: list[dict], targets: list, kind: str, clip: float, seed: int) -> tuple[list, dict]:
+    """Targets for the two controls (plan steps 21 and 22), in place of the real shift.
+
+    sharpen   the student's own distribution at one lower temperature, chosen so that the mean entropy equals that of
+              the real targets. Same confidence, no information from the teacher.
+    shuffled  the real shifts, dealt out to other tokens with nearly the same student entropy (blocks of 64 in entropy
+              order). Same sizes and same sharpening on average, but the content no longer fits the context.
+    """
+    import torch
+
+    lp = torch.cat([q["lp_m2"] for q in seqs]).float()
+    lens = [int(q["g_len"]) for q in seqs]
+
+    def entropy(p) -> float:
+        return float(-(p * p.clamp_min(1e-12).log()).sum(-1).mean())
+
+    want = entropy(torch.cat(targets).float())
+    if kind == "sharpen":
+        lo, hi = 0.05, 20.0
+        for _ in range(60):
+            beta = (lo * hi) ** 0.5
+            lo, hi = (beta, hi) if entropy(torch.softmax(beta * lp, -1)) > want else (lo, beta)
+        p, info = torch.softmax(beta * lp, -1), {"inverse_temperature": round(beta, 4)}
+    else:
+        d = torch.cat([q["lp_m1_rl"] - q["lp_m1_base"] for q in seqs]).float().clamp(-clip, clip)
+        order = torch.cat([q["ent_m2"] for q in seqs]).float().argsort(stable=True)
+        g = torch.Generator().manual_seed(seed)
+        source = order.clone()
+        for block in range(0, len(order), 64):
+            n = len(order[block:block + 64])
+            # a random cyclic order moves every shift to a different token
+            perm = torch.randperm(n, generator=g)
+            source[block:block + n][perm] = order[block:block + n][perm.roll(1)]
+        moved = torch.empty_like(d)
+        moved[order] = d[source]
+        p, info = torch.softmax(lp + moved, -1), {}
+    info.update(entropy_real_targets=round(want, 4), entropy_control_targets=round(entropy(p), 4),
+                entropy_student=round(entropy(torch.softmax(lp, -1)), 4))
+    return list(p.split(lens)), info
+
+
 def cmd_fit(args: argparse.Namespace) -> None:
     import torch
     from src.compiler.offline_baselines import fit_rank1_offline_dpo, fit_rank1_offline_sft
@@ -200,12 +245,13 @@ def cmd_fit(args: argparse.Namespace) -> None:
     def path(s: int) -> Path:
         return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
 
-    keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap")
+    keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift")
     if args.like:
-        like = json.loads((OUT_DIR / args.pair / f"{args.like}_s42.json").read_text())["config"]
+        pair, _, name = args.like.rpartition("/")
+        like = json.loads((OUT_DIR / (pair or args.pair) / f"{name}_s42.json").read_text())["config"]
         if like["arm"] != args.arm:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
-        for k in keys:
+        for k in set(keys) - {"rank", "shift"}:
             setattr(args, k, like[k])
     settings = {k: getattr(args, k) for k in keys}
     todo = []
@@ -234,6 +280,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
             seqs = cut(cache[s], args.max_new_tokens)
             targets, _ = build_target_probs(seqs, shift_mode="raw_rl", mask_mode="alltok", clip_val=args.clip, seed=s)
             info["shift"] = shift_stats(seqs, args.clip)
+            if args.shift != "rl":
+                targets, info["control"] = control_targets(seqs, targets, args.shift, args.clip, s)
 
             def fit(mb: int) -> dict:
                 return fit_rank_adapter_kl(
@@ -285,11 +333,12 @@ def main() -> None:
     f = sub.add_parser("fit")
     f.add_argument("--arm", choices=("port", "sft", "dpo"), required=True)
     f.add_argument("--name", help="output name, when it is not just the arm")
-    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42")
+    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank and --shift")
     f.add_argument("--max-new-tokens", type=int, default=2048)
     f.add_argument("--clip", type=float, default=3.0)
     f.add_argument("--top-k", type=int, default=32)
     f.add_argument("--rank", type=int, default=1)
+    f.add_argument("--shift", choices=("rl", "sharpen", "shuffled"), default="rl", help="controls, port arm only")
     f.add_argument("--epochs", type=int, default=6)
     f.add_argument("--lr", type=float, default=None, help="default: 1e-3 port, 3e-4 sft, 1e-4 dpo")
     f.add_argument("--beta", type=float, default=0.1)
