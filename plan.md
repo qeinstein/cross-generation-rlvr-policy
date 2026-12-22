@@ -1,85 +1,208 @@
-# Execution Plan — Turning `goal.md` into an ICML 2027 Oral / Best Paper Contender
+# Plan: How much of RL is small and portable?
 
-Follow strictly in order (`1` → `28`). Do not jump ahead until the current box is checked `[x]` and its artifacts are verified.
+> **This is the only live plan.** Updated 2026-12-22. It replaces the 28-step plan, which is kept as a record in [`archive/plan_v1_history.md`](archive/plan_v1_history.md).
+>
+> **Where we are:** step 2 of 30. Section 3 is the to-do list; follow it from top to bottom.
+>
+> **Do not run `scripts/pod_bootstrap.sh` or `scripts/gpu_pipeline.py`.** They launch the old plan's GPU jobs.
 
----
-
-### Phase 0: Shared Evaluation & Accounting Infrastructure
-1. [x] Build the unified `vLLM` / `SGLang` merged-weight evaluation harness covering all full benchmarks with zero subsampling (`MATH-500` N=500, `GSM8K` N=1,319, `AMC23` N=40 at `k=64`, `AIME 2024–2026` N=90 at `4096–8192` tokens, `OlympiadBench-Math` N=675, `HumanEval+` N=164 at `k=64`, `MBPP+` N=378, `LiveCodeBench`, `MMLU-Redux/500`, `ARC-C`), saving 100% per-problem outcome arrays for every run.
-2. [x] Standardize the wall-clock & GPU-hour logger across all compile and online training scripts so every scale logs exact seconds for `(a) prefix generation`, `(b) teacher logit caching`, `(c) adapter fit`, `(d) end-to-end offline compile`, and `(e) online RL / OPD`.
-
----
-
-### Phase 1: Gate A — Mechanism Proof & Locking One Unified Default Algorithm (§3.1)
-3. [x] Run the **2×2 Causal Factorial + Two Negative Controls** (`AllTok + raw Δ_RL`, `AllTok + Δ_AF`, `Fork-20% + raw Δ_RL`, `Fork-20% + Δ_AF`, `Random-20% + Δ_AF`, `Bottom-80% Routine-Only + Δ_AF`) on `1.7B` and `4B` (3 seeds, full `MATH-500` N=500 + `AMC23 k=64`).
-4. [x] Run the **Pass@1 vs. Pass@64 Pareto Frontier Sweep** over fork budget $p \in \{5\%, 10\%, 20\%, 40\%, 100\%\}$ on `1.7B` and `4B` to confirm `Fork` dominates the Pass@1–Pass@64 frontier.
-5. [x] Lock the single zero-tuning **`ForkCompile-Default`** recipe (automatic 1R vs. 2R trigger from Step-0 `median(|Δ_RL|) < τ_Δ`, fixed `α = 1.0`, automatic continuous routine anchor / format-gap handling) and verify zero missing cells on `0.6B`, `1.7B`, and `4B`.
 
 ---
 
-### Phase 2: Gate B — Cross-Tokenizer & Cross-Architecture Proof-of-Concept (§3.4)
-6. [x] Run the Step-0 **Tokenizer Invariance of Decision Forks** audit across `Qwen2.5 (151k)` ↔ `Llama-3.1 (128k)` ↔ `OLMo 3 (100k)` ↔ `Qwen3.5 (248k)`, measuring UTF-8 byte-boundary alignment and shared top-$K$ probability mass on top-20% forks vs. routine-80% tokens.
-7. [x] Implement **Cross-Tokenizer Offline Fork Compilation** (Variant A: Exact Shared-Support Fork Projection; Variant B: Offline Byte-Prefix Marginalization on Forks) with zero learned projections and zero verifiers.
-8. [x] Run Gate B prototype compiles on **`Qwen2.5-14B-SimpleRL → Llama-3.1-8B-Base`** and **`Qwen2.5-14B-SimpleRL → Qwen3.5-9B-Base`** (Transformer → Gated DeltaNet) to verify offline cross-tokenizer / cross-architecture transfer works before full scaling.
+## 1. The one story
+
+**Question:** when RL improves a model, how much of that improvement is a small change that can be moved to a different model?
+
+**Claim we are testing, not assuming:**
+
+> Most of what RL teaches a model is a small, portable change. You can extract it once and move it to new models in minutes.
+
+**Rule for scope:** every experiment answers one of the five questions below, or it is cut.
+
+| # | Question | Main evidence | If the answer is no |
+|---|---|---|---|
+| Q1 | Is the gain real? | Compiled adapter vs best base temperature and offline DPO | The method is not the contribution; stop and rethink |
+| Q2 | How much of it moves? | Compiled adapter vs decode-time RAST and a properly trained RL run | "Most" becomes "some"; weaker paper |
+| Q3 | How small is it? | Adapter rank sweep | Report the size it really needs |
+| Q4 | Does it move widely? | New model families, tokenizers and code | Limit the claim to related models |
+| Q5 | What is it? | Sharpening and shuffled-shift controls, token analysis | Useful paper, less insight |
+
+Q2 gives the headline number. Q5 gives the new understanding. An oral needs both, and even then it is not guaranteed.
+
+**Terms**
+- **Teacher:** an RL-trained model and the base it was trained from.
+- **Student:** the newer base model that receives the change.
+- **Shift:** teacher log-probs minus teacher-base log-probs, `Δ_RL`.
+- **Compile:** train a small adapter offline so the student reproduces the shift. The default is now **all tokens, raw shift, rank 1 per layer**.
+- **RAST** ([arXiv 2506.15710](https://arxiv.org/abs/2506.15710)): adds the same kind of shift at every decoding step, with no training. It needs the teacher and its base loaded at inference time. It is the closest prior work we have found, and it is missing from `LITERATURE_REVIEW.md`.
 
 ---
 
-### Phase 3: Gate C — Fixing Existing Baseline & Hybrid Weak Spots (§3.2, §4.4)
-9. [x] Debug and tune **`7B → 1.7B` Online Direct-OPD** (diagnose the `51.4%` collapse via LR / KL β / clipping sweep) so `Online Direct-OPD` is a genuinely strong, non-strawman baseline.
-10. [x] Fix **`Compile → RELEX`** by anchoring GRPO's KL reference to the compiled policy $\pi_{\text{compiled}}$ (instead of frozen $M_2^{\mathrm{base}}$) and run matched GPU-minute curves (`5, 10, 15, 25, 50, 100%` budget) on `1.7B` vs. Standalone Scratch GRPO / RELEX.
-    - **Correction (2026-12-10):** the Step 10 RELEX numbers (`step10_*_relex_eval.json`: 45.0 / 41.7 MATH-500) came from a non-faithful RELEX (only steps 15 and 20 observed, coefficient fit forced through the origin), which extrapolated *below* its own step-20 checkpoints. They are withdrawn. `src/online/relex.py` now implements the published algorithm (every step 1..T_cut, uncentered per-tensor rank-1 SVD, affine OLS c(t)=at+b; verified against a reference port); Step 15 re-runs Standalone RELEX and Compile → RELEX with T_cut = 20 of 80.
+## 2. What we have now
+
+All scores below used the old evaluation settings (plain prompt, 768-token limit on MATH-500, temperature 0.7). **Treat them as provisional until re-run.**
+
+| Evidence | Result | Status |
+|---|---|---|
+| Qwen2.5-14B → Qwen3-14B, MATH-500, 3 seeds | 56.6 → 61.7 forks / 62.2 all tokens | Best result; re-run needed |
+| Forgetting at 14B (MMLU-500, ARC-C) | No measurable loss | Re-check if the adapter is rebuilt |
+| Code at 1.7B, 3 seeds, forks | HumanEval+ 15.3 → 17.2, MBPP+ 51.6 → 53.4, LiveCodeBench flat | Small gains |
+| Qwen2.5-14B → Qwen3.5-9B, 1 seed | MATH-500 47.8 → 52.2 | Pilot only |
+| Qwen2.5-14B → Llama-3.1-8B, 1 seed | Base scored 2.2% | Inconclusive; the prompt was failing |
+| Rank-1 offline DPO at 1.7B | MATH-500 53.2 vs 52.4 for forks | **Threat:** a simple baseline ties us |
+
+**Are we starting over?** The measurements, yes. The work, no: the compiler, the harness, the teachers and the lessons all carry over. Old scores are pilot evidence and do not go in the paper's main tables.
+
+### Teacher check, 7B (done 2026-12-22)
+
+SimpleRL-7B on MATH-500, 500 problems x 4 samples. Each row adds one change to the row above.
+
+| Setup | Accuracy | Gain |
+|---|---|---|
+| Old setup: plain prompt, 768 tokens, T=0.7 | 57.6 (old harness run: 57.2) | |
+| Limit raised to 4,096 tokens | 63.5 | +5.9 |
+| SimpleRL's chat prompt and T=1.0 | 72.7 | +9.2 |
+| Same answers, grader v2 | **76.4** | +3.7 |
+| Same answers, SimpleRL's own grader, for reference | 75.6 (95% CI 72.4 to 78.9) | |
+| Published | 78.2 | |
+
+- **About the graders:** SimpleRL's grader is loose in places. It accepts `99990` for `99997` and `[2,\infty)` for `(2,\infty)`, so we do not adopt it.
+- **Cause:** our setup, not the teacher. The prompt matters most, then the token limit, then the grader.
+- **Prompt and limit interact.** With the chat prompt, a 768-token limit cuts off 26% of answers.
+- **Temperature** made no clear difference with the chat prompt on held-out problems (83.5 at 0.7, 83.2 at 1.0).
+- **20 random failures read by hand (old grader):** 16 real mistakes, 4 grader errors (missing degree sign or unit), none cut off.
+- **Consequence:** adapters were compiled from a teacher that was given the wrong prompt. "Student beats teacher" is unsupported until everything is re-run.
+
+Files: `results/step1_teacher_eval/`, also on Hugging Face under `pod_results/step1_teacher_eval/`.
 
 ---
 
-### Phase 4: Prospective Pre-Registration Lock (§4.2)
-11. [x] Run **Step-0 audits ONLY** (excess fork absorption, $T^*$, and $\gamma_{\mathrm{CSH}}$) on all unseen pairs: `Qwen2.5-7B → Qwen3-8B`, `Qwen2.5-14B → Qwen3-14B`, `OLMo-3 Stage 1 → Stage 2 (7B)`, `Qwen2.5-14B → Llama-3.1-8B`, `OLMo-3-7B-RLZero-Math → Qwen3-8B`, and `Qwen2.5-14B → Qwen3.5-9B`.
-12. [x] Write binary out-of-sample regime predictions (using the frozen $\gamma_{\mathrm{CSH}}^* = 10\%$ threshold) into `PREREGISTERED_PREDICTIONS.json` and lock it with a timestamped `git commit` **before** running any unseen transfers or RELEX baselines.
+## 3. The plan, in order
+
+Do the steps from top to bottom. Do not start a step until the one before it is ticked. A **gate** is a stop sign: if it fails, we stop and rethink instead of moving on. Every step marked **GPU** needs approval before it spends money.
+
+**You are here: step 2.**
+
+### Stage 0: Trustworthy measurement
+
+- [x] **1. Check the 7B teacher.** Done 2026-12-22: 57.6 → 76.4 with the right setup and grader v2. Published: 78.2.
+- [ ] **2. Check the 14B teacher and Qwen3-14B-Base.** GPU (A100). Old setup against fixed setup, MATH-500. Read 20 failed outputs per model.
+- [x] **3. Build grader v2.** `src/eval_harness/math_grader_v2.py`. Accepts degree signs, units, `x=5`, matrices and re-ordered solution lists; stays strict on intervals and real mistakes. Old scores keep the old grader.
+- [x] **4. Build decode-time RAST.** `src/eval_harness/rast.py`, run with `scripts/run_rast.py`. Tested on tiny models only; not yet run on real ones.
+- [ ] **5. Check the other base models.** GPU. Qwen3-1.7B, Qwen2.5-7B and Qwen2.5-14B, both setups. The first two fit an L4.
+- [ ] **6. Prompt check for the students.** GPU. Score each student base with the plain and the chat prompt on held-out problems. If plain wins, we always also report the base at its best prompt. Otherwise part of our gain could just be the adapter teaching the chat format.
+
+**Gate 0:** both teachers score close to their published MATH-500 results (7B: 78.2, passed; 14B: 78.2 in RAST, 80.2 in SimpleRL-Zoo, open), or we can explain the gap.
+
+**The fixed setup, used for every model from here on ("protocol v2"):** SimpleRL's `qwen-boxed` chat prompt written out literally, 4,096-token limit, top-p 0.95, stop on `<|im_end|>` or `<|endoftext|>`, grader v2, every raw answer saved. Models that do not use Qwen's chat tokens (Llama, OLMo) get their own prompt, chosen on held-out problems.
+
+### Stage 1: The deciding experiment (Q1, first half of Q2)
+
+**Pairs:** Qwen2.5-7B → Qwen3-1.7B and Qwen2.5-14B → Qwen3-14B. Three seeds.
+
+- [ ] **7. Update the compiler to the fixed setup.** All tokens, raw shift, rank 1. Check two settings once on held-out problems: the 640-token cap on calibration answers, and clipping the shift at 3.0 over the top 32 tokens.
+- [ ] **8. Lock the Gate 1 rule** in `PREREGISTERED_V2.json` and commit it, before any test-set result below exists.
+- [ ] **9. Rebuild the adapters.** GPU. Compiled adapter, offline SFT and offline DPO, all rank 1, on the same 256 prompts.
+- [ ] **10. Pick temperatures on held-out problems.** GPU. Same grid (0 to 1.0) for every arm. Never use a test set, and exclude problems used to build adapters.
+- [ ] **11. Run the 1.7B pair on the test sets.** GPU (A100). All arms in the table below. Cheapest, so it goes first.
+- [ ] **12. Run the 14B pair on the test sets.** GPU. RAST here needs about 89 GB for the three models' weights alone, so it does not fit one Colab A100. It needs a multi-GPU machine; get a price and approval first.
+
+| Arm | Why it is here |
+|---|---|
+| Student base, best temperature and best prompt | Is the gain just more confident sampling, or the chat format? |
+| Teacher and teacher base | How much RL gained in the original model |
+| Decode-time RAST | The gain available without compiling |
+| **Compiled adapter** | Our method |
+| Rank-1 offline SFT and DPO | Simple alternatives with the same data and size |
+
+**Main score:** mean accuracy on MATH-500, 8 samples per problem, 3 seeds. The old 14B gain had a CI of about ±1.4 points, so differences under about 1.5 points cannot be resolved. If DPO is that close, call it a tie. **Always also report:** AIME 24–26, OlympiadBench, GSM8K, AMC23.
+
+**Retention** = (compiled − base) / (RAST − base). RAST uses strength 1.0 and no clipping, as published.
+
+**Held-out caveat:** SimpleRL trained on MATH-type problems, so its held-out scores may be inflated. Use held-out problems to choose settings, never as evidence.
+
+**Gate 1:** continue only if all four hold on both pairs.
+1. RAST beats the base, paired 95% CI above zero. Otherwise retention means nothing.
+2. Retention is at least 80%, and the lower end of its 95% CI is above 50%. Below that we could not honestly say "most". The 80% is a judgement call, which is why it is fixed in advance.
+3. The compiled adapter beats the best base, paired 95% CI above zero.
+4. The compiled adapter beats offline DPO, paired 95% CI above zero.
+
+| If this happens | We do this |
+|---|---|
+| All pass | Go to step 13 |
+| Low temperature closes the gap | Drop the porting story; consider "much of the RL gain is sharpening" |
+| DPO ties | The method is not the contribution; consider a paper on portability itself |
+| Compiled keeps under 80% | Check rank and prompt count once, on held-out problems, then decide |
+| The two pairs disagree | Report both and find out why before scaling |
+
+### Stage 2: The oral-level evidence
+
+**Across model families (Q4).** This goes first because it is what sets us apart: RAST as published adds token scores directly, so it needs teacher and student to share a vocabulary. Compiling does not. RAST therefore cannot be the reference here; compare against the best base, offline DPO, and how much RL gained in the teacher.
+
+- [ ] **13. Find a working prompt for Llama-3.1-8B and OLMo-3-7B**, and a token limit for OLMo, on held-out problems. GPU. Our old Llama pilot failed because the base scored 2.2%, and 41–45% of OLMo teacher answers were still cut off at 4,096 tokens.
+- [ ] **14. Cross-family pilot, one seed each.** GPU. All three pairs below. Drop or fix a pair here, before paying for three seeds.
+- [ ] **15. Qwen2.5-14B → Llama-3.1-8B, three seeds.** GPU. **New model family** and new tokenizer.
+- [ ] **16. OLMo-3-7B RL-Zero-Math → Qwen3-8B, three seeds.** GPU. **The teacher is a different family**, with a different RL recipe.
+- [ ] **17. Qwen2.5-14B → Qwen3.5-9B, three seeds.** GPU. New tokenizer and a new architecture.
+- [ ] **18. One code pair, three seeds.** GPU. Tests the idea beyond maths.
+
+**How small is it? (Q3)**
+
+- [ ] **19. Rank sweep: 1, 2, 4, 8, 16** on 1.7B and 14B. GPU. Plot retention against adapter size.
+
+**A real RL reference (second half of Q2)**
+
+- [ ] **20. Train proper RL on Qwen3-1.7B-Base.** GPU, the most expensive step, so get a cost estimate first. Follow the published SimpleRL recipe until held-out accuracy stops improving. The old "100% GRPO" run (80 steps of 4 prompts) does not count. Report what share of its gain the adapter reaches and what each costs, and say clearly that compiling needs an existing teacher.
+
+**What is the thing that moves? (Q5)**
+
+- [ ] **21. Sharpening control.** GPU. Compile an adapter that only makes the student more confident, matched in entropy. If it does as well, the shift carries little beyond confidence.
+- [ ] **22. Shuffled control.** GPU. Compile with shifts shuffled between tokens of similar entropy. This should fail if the content of the shift matters.
+- [ ] **23. Analysis.** Which tokens and behaviours change, whether they match across students and families, and pass@k next to mean accuracy.
+- [ ] **24. Forgetting tests on the final adapters** (MMLU-500, ARC-Challenge). GPU.
+
+**Gate 2:** the headline says "most" only if step 20 supports it, and "across model families" only if steps 15 and 16 do. Otherwise narrow the claim.
+
+### Stage 3: Paper and release
+
+- [ ] **25. Permutation test for the old absorption claim**, for the appendix. GPU (short): the per-token log-probs were not saved.
+- [ ] **26. Update the related work.** Add RAST, proxy-tuning and ThinkLogit to `LITERATURE_REVIEW.md` and the bibliography, and say exactly what is new.
+- [ ] **27. Rewrite the paper** around Q1 to Q5, one main figure or table each.
+- [ ] **28. Verify every number** with an updated `scripts/verify_paper_numbers.py`.
+- [ ] **29. Release** a one-command tool with ready-made adapters.
+- [ ] **30. Submit.** Check the official ICML 2027 deadline now. If Gate 1 is not clear by mid-January, aim for NeurIPS instead of rushing.
 
 ---
 
-### Phase 5: Pillar 1 — Core & Forward Same-Size `Qwen2.5 → Qwen3` (3 Seeds, Full Benchmarks, 100% Online Baselines)
-13. [x] Upgrade existing small/mid pairs (`0.6B`, `1.7B`, `4B` Math + `1.7B` Code `Instruct → Base` and `Instruct → Instruct` on `LiveCodeBench`) to `ForkCompile-Default`, 3 seeds (`42, 123, 456`), and full benchmarks (`N=500` MATH-500, `N=1,319` GSM8K, `N=90` AIME 24–26, `HE+`/`MBPP+`/`LiveCodeBench`).
-    - **Completed (2026-12-11).** Math 0.6B/1.7B/4B: `step5_default_*` (3 seeds, full suites). Code 1.7B: `step13_code_base_*` (AceCoder-7B → Qwen3-1.7B-Base, base prompts) and `step13_code_inst_*` (→ Qwen3-1.7B, chat prompts), 3 seeds, HE+ k=64 / MBPP+ / LiveCodeBench, each with the AllTok-raw arm on shared prefixes. Code γ_CSH re-measured: `step13_code_step0_audit.json` (supersedes `phase6_step0_code_rlvr`). Evaluation-format diagnostic: `diag_math_eval_format.json` (OLMo models; the Llama run was skipped, already settled by Step 11's 4-shot result).
-    - **Sandbox correction (2026-12-11).** On the 256-core pod, OpenBLAS's per-core thread pool hung `import numpy` under the 1 GB RLIMIT_AS, so every HE+/MBPP+ program (their checkers import numpy) timed out and scored 0. Fixed in `verifiers.py` (single-threaded BLAS in test programs); all 13d/13e code scores were re-verified from the archived generations with `scripts/rescore_code_from_generations.py` (each entry carries a `rescored` record with the previous value). The 13f audit ran after the fix.
-    - **Pending, not part of the original Step 13:** the AllTok-raw arm on the math pairs (`13g_alltok_*`) did not fit the remaining credit; it runs first on the next GPU session.
-    - **Addition (2026-12-10): AllTok-raw comparison arm.** Gate A showed AllTok on the raw shift beats Fork-20% on pass@1 (1.7B 53.61 vs 52.68; 4B 48.31 vs 45.47). Every ForkCompile-Default compile job (13d/13e, 14, 16) and the completed Step 13 math pairs (`13g_alltok_*`, keys `alltok_raw_compile` / `alltok_raw_eval` in `step5_default_*`) now also fit and evaluate an AllTok-raw arm: the locked Round-1 fit with every token shifted, one round. This is a comparison arm only; the locked recipe and the pre-registered predictions are unchanged. For the Step 13 math pairs the Round-1 caches no longer existed, so the arm regenerates them from the same prompts and seeds (`prefixes_shared_with_default: false`).
-    - **Locked v2 Code pillar fix (2026-12-19):** Step 13 v1 code went flat/negative due to three root causes: (i) Qwen3 `<think>`/`</think>` tokens (`>= 151665`) were clipped to `<|im_end|>` during `code_inst` teacher scoring (`offline_compiler.py`), (ii) `code_base` scored Instruct teachers (`AceCoder-7B-Ins`) on raw base prompts where AceCoder collapses (`74.6% → 12.8%` on MBPP+) while calibration used MBPP format only, and (iii) `load_unlabeled_code_calibration_prompts` leaked 147/378 (38.9%) MBPP+ test `task_id`s. All three are now fixed in code (attention-masking OOV tokens, `task_id` dedup, 50/50 MBPP + HumanEval-docstring base prompts, harder Alpaca instruct prompts), and `gpu_pipeline.py` runs clean v2 jobs: `13d_code_base_v2` using the true **Base → Base RLVR pair** (`Qwen/Qwen2.5-Coder-7B` → `TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Base-Rule`), `13e_code_inst_v2` (Instruct → Instruct after `<think>` fix), and `13f_code_step0_base_v2`.
-14. [ ] Run forward same-size **`Qwen2.5-7B-SimpleRL → Qwen3-8B-Base`** and **`Qwen2.5-14B-SimpleRL → Qwen3-14B-Base`** (3 seeds, `ForkCompile-Default` + `AllTok-raw`) on full Math + `AIME 24–26` (`4096–8192` tokens) + `OlympiadBench`, plus **`14c_teacher_hard_math_{7b,14b}`** (evaluating `M1_RL` on `AIME 24–26` + `OlympiadBench` to compute frontier-difficulty $\gamma_{\mathrm{CSH}}$ on forward upgrades).
-15. [ ] Implement and run **100%-budget properly tuned online baselines** AND **matched-data Rank-1 offline baselines** across Pillar 1 (`0.6B`, `1.7B`, `4B`, `8B`, `1.7B_code_base_v2` using `AceCoder-Base`): `Rank-1 LoRA SFT` (donor $M_1^{\mathrm{RL}}$ rollouts on exact same 256 prompts), `Rank-1 Offline DPO` ($M_1^{\mathrm{RL}}$ vs. $M_1^{\mathrm{base}} / M_2^{\mathrm{base}}$ on exact same 256 prompts), `100% Scratch GRPO`, `Standalone RELEX`, `100% Online Direct-OPD`, `100% Online S²D-OPD`, and `Compile → RELEX` (with full wall-clock logging on every scale).
-    - **Locked upgrades (2026-12-19):** (i) `run_offline_baselines.py` preserves `eos_token_id` on retokenized `chosen_seqs` and excludes vLLM eval from SFT/DPO `gpu_hours`; (ii) all single-GPU scripts pass `n_gpus=1` and log eval-excluded, apples-to-apples wall-clock (`online_train_sec` excluding vLLM startup & CPU RELEX); (iii) `Standalone RELEX` / `Compile → RELEX` use the faithful Wei et al. `1..20` prefix with KL anchored to $\pi_{\text{compiled}}$; and (iv) **matched-GPU-minute compute curves** (`--curve-steps 10 20 40 --eval-curve`) are enabled on `s42` for `1.7B`, `8B`, and `14B` (`grpo` and `compile_relex`, including new `15_compile_relex_14B_s42`) to resolve Upgrade Inversion across the full compute frontier.
+## 4. What changed from the old plan
+
+Step numbers in the "Old item" column are from the archived plan.
+
+| Old item | Decision | Reason |
+|---|---|---|
+| Absorption as the main explanation | Appendix, as a negative result | Overlap looked no better than chance in a simulation |
+| Forks as the method | Appendix ablation | All-token shifting matched or beat them |
+| Pre-registered predictions and the γ boundary | Appendix, scored honestly | Locked commitments must be reported, but they are not the story |
+| Theorem 1 and Propositions 2–3 (step 23) | Cut from the main paper | They do not answer Q1 to Q5 |
+| Remaining RELEX, OPD and small-budget GRPO runs (step 15) | Cut | Replaced by one properly trained RL reference |
+| OLMo Stage 1 → Stage 2 (step 16) | Cut | The teacher scores only about 6% on MATH-500 |
+| Combining math and code adapters (step 17) | Cut for this paper | A separate story |
+| Cross-family tests (steps 18–19) | Keep, now steps 13–17 | Needed for Q4, and RAST as published cannot do them |
+| Rank sweep (step 20) | Keep | Answers Q3 |
+| Forgetting tests (step 21) | Keep, on final adapters | Supports practical use |
+| Adding RAST, base temperature sweep, 14B DPO, real RL run | **New** | The comparisons reviewers will ask for first |
+
+The chance-level absorption result came from a simulation, so it needs a permutation test on real tokens before we publish it, even in an appendix. That is step 25.
 
 ---
 
-### Phase 6: Pillar 2 — Open-Data Causal `OLMo 3 7B` & Same-Format Functional Composition (§3.3, §4.1)
-16. [ ] Execute **`OLMo-3-1025-7B` Stage 1 (`stage1-step1413814`) → Stage 2 (`stage2-step47684`)** pre-registered causal migration (`16_olmo_compile` + 3-seed `16_grpo_olmo_s*` Standalone RELEX at `--eval-max-new-tokens 4096`).
-    - **Locked Option 1 (2026-12-19):** `diag_math_eval_format.json` proved OLMo-3 models truncate by 62–97% at `max_new_tokens=768` (`stage2` 23.6% → 42.2% at 4096; `RL-Zero-Math` 9.0% → 50.4–62.0% at 4096), while the Stage-1 teacher `olmo3_s1_rl_teacher_s42.pt` stays at **6.4%** even at 4096 (vs 42.2% Stage-2 base). Step 16 therefore runs `16_olmo_compile` + `16_grpo_olmo_s*` at 4096 eval tokens to cleanly score the locked `relex_dominant` prediction in `PREREGISTERED_PREDICTIONS.json` (directly demonstrating Dolmino midtraining saturation), omits the 6 uninformative `16_direct_opd`/`16_s2d_opd` jobs on the 6.4% teacher, and leaves strong OLMo-3 RLVR transfer to Steps 17 & 18.
-17. [ ] Run **Same-Format Multi-Domain Functional Composition** (`W_2 + ΔW_math + ΔW_code`, zero joint training) on `OLMo-3-7B` (`RLZero-Math + RLZero-Code`) and `Qwen3-8B` (`Qwen2.5-7B-SimpleRL + AceCoder-Qwen2.5-Coder-7B-Base-Rule`), comparing `Fork + Fork` vs. `AllTok + AllTok` on task retention, MMLU, and **routine-token functional KL drift** $D_{\mathrm{KL}}(\pi_A \| \pi_{A+B})$ / $\|\Delta z_B\|$.
-    - **Locked upgrades (2026-12-19):** Pass `--eval-math-max-new-tokens 4096` for `OLMo-3-7B` (math suites only, preserving 512-tok speed on code suites), and switch `17_qwen3_8b` to strictly Base → Base `Qwen/Qwen2.5-Coder-7B` → `TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Base-Rule` so both composition families have zero Instruct → Base format mismatch.
+## 5. Rules
 
----
-
-### Phase 7: Pillars 3 & 4 — Cross-Lab, Cross-Tokenizer & Cross-Architecture Transfers (§3.4, §4.1)
-18. [ ] Run **Pillar 3 (Cross-Lab + Cross-Tokenizer)** full 3-seed evaluations on **`Qwen2.5-14B-SimpleRL → Llama-3.1-8B-Base`** (`151k → 128k`) and **`OLMo-3-7B-RLZero-Math → Qwen3-8B-Base`** (`100k → 151k`), including `Standalone RELEX`, full-budget **Online CT-OPD** head-to-head, and a 1-seed **`AllTok` cross-tokenizer ablation** (`18_ct_alltok_llama31_8b_s42`, `fork_frac=1.0`, 1R) to isolate Fork vs. AllTok across disjoint tokenizers.
-19. [ ] Run **Pillar 4 (Cross-Architecture + Cross-Tokenizer)** full 3-seed evaluations on **`Qwen2.5-14B-SimpleRL → Qwen3.5-9B-Base`** (`151k → 248k`, Transformer → Gated DeltaNet), including `Standalone RELEX`, full-budget **Online CT-OPD** head-to-head, and a 1-seed **`AllTok` cross-tokenizer ablation** (`19_ct_alltok_qwen35_9b_s42`, `fork_frac=1.0`, 1R).
-    - **Locked fixes (2026-12-19):** `run_online_baselines.py` keeps `drop_vision_tower=False` when saving `Qwen3.5-9B` GRPO/RELEX checkpoints, and `run_online_ct_opd.py` sets `student.eval()` during reference scoring and excludes vLLM eval from logged `gpu_hours`.
-
----
-
-### Phase 8: Mechanism Sweeps, Forgetting Audits & Statistical Verification (§4.2, §4.3, §4.5)
-20. [ ] Run the **Adapter Rank Sweep** $r \in \{1, 2, 4, 8, 16, 32\}$ on `4B` and `8B` and the **Unlabeled Prefix Budget Sweep** $N_{\mathrm{prefix}} \in \{32, 64, 128, 256, 512, 1024\}$ for the 2-panel mechanism figure.
-    - **Audit note (2026-12-18):** Explicitly tagged as a 1-round mechanism sweep (`sweep_rounds: 1`) so `r=1, N=256` is not miscompared against 2-round `ForkCompile-Default` on 4B/8B.
-21. [ ] Run the **Non-Domain Forgetting Audit** (`MMLU-Redux / MMLU-500` + `ARC-Challenge`) across `1.7B`, `8B`, `14B`, `OLMo 3 7B`, and the composed multi-domain adapters — evaluating **both `ForkCompile-Default` AND `AllTok-raw`** (`--alltok-adapters`) in the same single-session vLLM call to directly test whether routine-80% anchoring reduces non-domain forgetting.
-22. [ ] Score **`PREREGISTERED_PREDICTIONS.json`** against all unseen Pillar 1–4 outcomes and run the **Problem-Level Statistical Significance Suite** (10,000-resample paired bootstrap 95% CIs, two-sided paired sign-permutation tests, exact McNemar tests) on 100% per-problem arrays across every headline comparison.
-    - **Audit transparency requirement (2026-12-18):** Never edit the locked `PREREGISTERED_PREDICTIONS.json`; report the two OLMo-3 measurement post-mortems (`olmo3_7b_rlzero_to_qwen3_8b` 768-token truncation: 9.0% vs 50.4–62.0% at 4096; `olmo3_s1_to_s2_7b` 6.4% degenerate S1 teacher) alongside the locked scorecard, and explicitly document the on-policy vs. off-policy entropy confounder behind `Qwen3.5-9B`'s `-36.3 pp` Step-0 excess absorption ($T^* = 0.60$).
-
----
-
-### Phase 9: Theory Proofs, Paper Rewrite & Automated Verification (§5, §6)
-23. [ ] Write complete, line-by-line proofs for **Proposition 2** (Shared-Support Cross-Tokenizer Invariance & Distortion Bound) and **Proposition 3** (First-Order Logit-Space Compositional Non-Interference Bound) and integrate them into `paper/main.tex`.
-24. [ ] Fix the three code-vs-paper notation items in `paper/main.tex`: (i) clarify inference-time adapter scaling $\alpha$ vs. target shift, (ii) match AllTok equation to actual unmasked target, (iii) state spectral-energy effective rank $p_i = \sigma_i^2 / \sum_j \sigma_j^2$ explicitly.
-25. [ ] Write the **Offline Economics & Compute Accounting** subsection grounded in exact multi-scale wall-clock logs (`0.6B–14B`) and rewrite `paper/main.tex` around a single honest, unified story calibrated to the data.
-    - **Oral/Best-Paper framing calibration (2026-12-18):** Do **not** overclaim `Δ_AF` or universal single-domain Pass@1/Pass@64 dominance of `Fork-20%` over `AllTok-raw` (Gate A proved `raw Δ_RL` beats `Δ_AF`, and `AllTok-raw` beats `Fork-20%` on 4B on both MATH-500 and AMC23 Pass@64). Instead: (i) position **absorption** as the scientific diagnostic/measurement (explaining OLMo-3 midtraining saturation and `+11–30 pp` pretraining absorption above the sharpening null), and (ii) position **Fork Localization** where it genuinely wins—causal ablation over `Random-20%`/`Routine-80%`, zero-interference multi-domain composition (Step 17 + Prop 3), and zero-projection cross-tokenizer/cross-architecture offline transfer (Steps 18–19 + Prop 2).
-26. [ ] Regenerate all publication-ready vector PDF figures (`scripts/generate_paper_figures.py`) and LaTeX tables (`scripts/paper_tables.py`) directly from the raw JSON artifacts.
-27. [ ] Update `scripts/verify_paper_numbers.py` for every new table/figure/prose claim, rebuild `paper/main.pdf`, and confirm **0 mismatches** and **0 double-blind leaks**.
-    - **Audit fixes (2026-12-18):** Point `verify_paper_numbers.py` to `paper/main.tex` (fixing the `PAPER.md` `FileNotFoundError`), stop stripping column 0 (method name) in table checks, and verify all headline numbers in Abstract, Intro, Figure captions, and Conclusion against Step 5–21 JSONs.
-28. [ ] Final pre-submission check: clean repo, push all verified results & code to GitHub / HuggingFace, and drill the 45-second live proof defense (§6.2).
+1. Never edit `PREREGISTERED_PREDICTIONS.json`. New commitments go in `PREREGISTERED_V2.json`.
+2. Never overwrite old results; write new files.
+3. Never choose prompts, temperatures, ranks or anything else on a test set.
+4. Never compare numbers from the old and new evaluation protocols.
+5. Use paired 95% confidence intervals on per-problem results for every headline comparison.
+6. Report negative results plainly, including ones that hurt the story.
+7. Ask before spending GPU money.
+8. After every GPU job, push results and raw generations to the private Hugging Face repo `Fluxx08/cross-generation-rlvr-artifacts`, check the file sizes, then stop the machine.
