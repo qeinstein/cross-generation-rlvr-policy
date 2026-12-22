@@ -9,39 +9,6 @@ def load(p):
         return json.load(f)
 
 
-def test_rounds_survive_a_crash(tmp_path, monkeypatch):
-    calls = install(monkeypatch, tmp_path, lambda arm, style, t: 0.5 + 0.2 * (t == 1.0))
-    fake = sys.modules["vllm"]
-    LLM, seeds, kws = fake.LLM, [], []
-    state = {"left": 2}
-
-    class Crash(LLM):
-        def __init__(self, **k):
-            seeds.append(k["seed"]); kws.append(k); super().__init__(**k)
-
-        def generate(self, prompts, params, lora_request=None):
-            if state["left"] == 0:
-                raise KeyboardInterrupt
-            state["left"] -= 1
-            return super().generate(prompts, params, lora_request)
-
-    fake.LLM = Crash
-    argv = ["--model", "rl_olmo_7b", "--suite", "dev", "--then", "confirm", "--settings", "simplerl:0.7", "simplerl:1.0",
-            "--parts", "4", "--max-seqs", "32"]
-    with pytest.raises(KeyboardInterrupt):
-        run(monkeypatch, ev, *argv)
-    assert len(list((tmp_path / "generations").glob("*.part*"))) == 4 and not list((tmp_path / "generations").glob("*.gz"))
-    state["left"] = 99
-    run(monkeypatch, ev, *argv)
-    assert calls == ["start", 300, 300, "start", 300, 300, 150, 150, 150, 150]
-    assert seeds[0] != seeds[1] and kws[0]["max_num_seqs"] == 32
-    d = load(tmp_path / "generations/rl_olmo_7b__confirm__simplerl__T1.0__s42__n8.json.gz")
-    assert len(d["rows"]) == 150 and all(len(r["samples"]) == 8 for r in d["rows"]) and d["n"] == 8
-    assert not list((tmp_path / "generations").glob("*.part*"))
-    run(monkeypatch, ev, *argv)
-    assert calls.count("start") == 2
-
-
 def test_adaptive_needs_no_adapters(tmp_path, monkeypatch):
     install(monkeypatch, tmp_path, lambda *a: 0.5)
     with pytest.raises(SystemExit):

@@ -92,3 +92,41 @@ def generate_waves(llm, prompts: list[str], params: list, lora_request: list | N
             raise RuntimeError(f"answer {j} of request {r} came back for another prompt")
         got[r][j] = o.outputs[0]
     return [SimpleNamespace(outputs=g) for g in got]
+
+
+def generate_rounds(llm, rounds: list[tuple], waves: bool = False):
+    """Run several sampled calls (prompts, params, lora_request) without emptying the engine in between.
+
+    All requests are queued at once, in order. Yields (round number, answers in the order of its prompts) as soon as every
+    answer of that round is there. A round is never yielded in part: its short answers finish first.
+    """
+    todo, got = [], []
+    for k, (prompts, params, reqs) in enumerate(rounds):
+        got.append([[None] * p.n for p in params])
+        pairs = [(j, r) for r, p in enumerate(params) for j in range(p.n)]
+        todo += [(k, r, j) for j, r in (sorted(pairs) if waves else pairs)]
+    left = [sum(p.n for p in params) for _, params, _ in rounds]
+    subs = []
+    for k, r, j in todo:
+        sp = copy.copy(rounds[k][1][r])
+        sp.n = 1
+        if getattr(sp, "seed", None) is not None:
+            sp.seed += j
+        subs.append(sp)
+    first = int(next(llm.request_counter)) + 1  # request ids are consecutive numbers
+    llm.enqueue([rounds[k][0][r] for k, r, _ in todo], subs,
+                lora_request=[rounds[k][2][r] for k, r, _ in todo] if any(x[2] for x in rounds) else None)
+    while llm.llm_engine.has_unfinished_requests():
+        for o in llm.llm_engine.step():
+            if not o.finished:
+                continue
+            k, r, j = todo[int(o.request_id) - first]
+            if len(o.outputs) != 1 or got[k][r][j] is not None or getattr(o, "prompt", None) not in (None, rounds[k][0][r]):
+                raise RuntimeError(f"answer {j} of request {r} in round {k} does not belong there")
+            got[k][r][j] = o.outputs[0]
+            left[k] -= 1
+            if left[k] == 0:
+                yield k, [SimpleNamespace(outputs=g) for g in got[k]]
+                got[k] = None
+    if any(left):
+        raise RuntimeError(f"answers missing at the end: {left}")

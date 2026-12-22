@@ -26,7 +26,7 @@ sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
 from src.eval_harness import code_suites  # noqa: E402
-from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
+from src.eval_harness.drafting import generate, generate_rounds, graph_limits, speculation  # noqa: E402
 
 SUITES = {"dev": None, "confirm": None, "gsm8k": "gsm8k", "amc23": "amc23", "aime": "aime_24_26",
           "olympiad": "olympiadbench", **code_suites.SUITES}
@@ -155,6 +155,8 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-tokens", type=int, default=4096)
     ap.add_argument("--gpu-mem-util", type=float, default=None, help="leave unset on a dedicated GPU")
+    ap.add_argument("--at", nargs="+", default=[], metavar="FAMILY=PROMPT:TEMP",
+                    help="run this arm (all its seeds) at one setting of its own instead of --settings")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--knowledge", action="store_true", help="also run the forgetting tests (MMLU, ARC-Challenge)")
     ap.add_argument("--spec", type=int, default=None, metavar="K",
@@ -182,7 +184,10 @@ def main() -> None:
 
     arms = dict(a.split("=", 1) if "=" in a else (a, None) for a in args.arms)
     grid = [(s.split(":")[0], float(s.split(":")[1])) for s in args.settings]
-    llm, loras, items, resumed = None, {}, {}, []
+    at = {f: [(v.split(":")[0], float(v.split(":")[1]))] for f, v in (x.split("=", 1) for x in args.at)}
+    if set(at) - set(map(family, arms)) or at and args.then:
+        ap.error("--at names an arm that is not in --arms, or was combined with --then")
+    llm, loras, items, resumed = None, {}, {}, [sorted(at.items())] if at else []
 
     def output(suite: str, arm: str, style: str, temp: float) -> tuple[Path, int]:
         n = args.n or n_samples(suite, arms[arm] is not None)
@@ -247,22 +252,30 @@ def main() -> None:
                         sys.exit(f"{part(job[4], k).name} was made with other settings. Move it away.")
         if saved and llm is None:  # the same engine seed would repeat the random numbers of the saved rounds
             resumed.append(sorted((p.name, k) for p, k in saved))
+        rounds = []  # (part, jobs, prompts, params, adapters); T=0 answers go first, in a call of their own
         for k in range(args.parts):
-            now = [job for job in todo if share(job[5], k) and (job[4], k) not in saved]
-            if not now:
-                continue
-            if llm is None:
-                start_engine()
-            prompts, params, reqs = [], [], []
-            for suite, arm, style, temp, out, n in now:
-                items.setdefault(suite, load_suite(suite))
-                prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
-                params += [SamplingParams(n=share(n, k), temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                                          **audit.stop_rules(style, args.model, suite))] * len(items[suite])
-                reqs += [loras.get(arm)] * len(items[suite])
-            t0 = time.time()
-            outs = generate(llm, prompts, params, reqs if loras else None, waves=args.spec is not None)
+            for greedy in (True, False):
+                now = [job for job in todo if share(job[5], k) and (job[4], k) not in saved and (job[3] == 0) == greedy]
+                if not now:
+                    continue
+                prompts, params, reqs = [], [], []
+                for suite, arm, style, temp, out, n in now:
+                    items.setdefault(suite, load_suite(suite))
+                    prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
+                    params += [SamplingParams(n=share(n, k), temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
+                                              **audit.stop_rules(style, args.model, suite))] * len(items[suite])
+                    reqs += [loras.get(arm)] * len(items[suite])
+                rounds.append((k, now, prompts, params, reqs))
+        if rounds and llm is None:
+            start_engine()
+            rounds = [(k, now, prompts, params, [loras.get(job[1]) for job in now for _ in items[job[0]]])
+                      for k, now, prompts, params, _ in rounds]  # the adapters exist only now
+        t0 = time.time()
+
+        def save(k: int, now: list[tuple], outs: list) -> None:
+            nonlocal t0
             tok, wall, at = llm.get_tokenizer(), round(time.time() - t0, 1), 0
+            t0 = time.time()
             for suite, arm, style, temp, out, n in now:
                 mine, at = outs[at:at + len(items[suite])], at + len(items[suite])
                 d = {"repo": audit.MODELS[args.model], "max_tokens": args.max_tokens, "wall_sec": wall / len(now),
@@ -274,7 +287,16 @@ def main() -> None:
                 path.with_name(path.name + ".tmp").replace(path)
                 saved[out, k] = json.loads(path.read_text())
             n_tok = sum(len(o.token_ids) for r in outs for o in r.outputs)
-            print(f"[eval] round {k + 1}/{args.parts}: {n_tok} tokens in {wall}s ({n_tok / max(wall, 0.1):.0f} tok/s)", flush=True)
+            print(f"[eval] round {k + 1}/{args.parts}: {n_tok} tokens, saved {wall}s after the one before", flush=True)
+
+        sampled = [r for r in rounds if r[1][0][3] > 0]
+        for k, now, prompts, params, reqs in rounds:
+            if now[0][3] == 0:
+                save(k, now, generate(llm, prompts, params, reqs if loras else None))
+        if sampled:
+            for i, outs in generate_rounds(llm, [(p, sp, q if loras else None) for _, _, p, sp, q in sampled],
+                                           waves=args.spec is not None):
+                save(sampled[i][0], sampled[i][1], outs)
         for suite, arm, style, temp, out, n in todo:
             items.setdefault(suite, load_suite(suite))
             got = [saved[out, k] for k in range(args.parts) if share(n, k)]
@@ -333,7 +355,7 @@ def main() -> None:
             print(f"[eval] wrote {out.name}", flush=True)
         print(f"[eval] {n_tok} tokens in {wall}s ({n_tok / max(wall, 0.1):.0f} tok/s)", flush=True)
 
-    run([(s, a, style, temp) for s in args.suite for a in arms for style, temp in grid])
+    run([(s, a, style, temp) for s in args.suite for a in arms for style, temp in at.get(family(a), grid)])
     if args.then:
         from analyze_v2 import grade_many, preference
 
