@@ -133,7 +133,7 @@ def pick(arm: str, name: str, args) -> tuple[str, float, float]:
 def cmd_variant(args) -> None:
     """Print the best build settings for one arm: held-out accuracy with seed 42, averaged over T=0.7 and T=1.0."""
     names = sorted({p.name.split("__")[0].split("+")[1] for p in (audit.OUT_DIR / "generations").glob(
-        f"{args.student}+{args.arm}_*_s42__dev__*.json.gz")})
+        f"{args.student}+{args.arm}_*_s42__dev__*.json.gz") if not re.search(r"_r\d+_s42__", p.name)})  # not the rank sweep
     if len(names) != N_VARIANTS[args.arm]:
         sys.exit(f"{args.arm}: expected {N_VARIANTS[args.arm]} variants, found {names}")
     acc = {}
