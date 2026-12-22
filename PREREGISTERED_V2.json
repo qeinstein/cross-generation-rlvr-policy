@@ -1,0 +1,48 @@
+{
+  "title": "Gate 1: does a compiled rank-1 adapter carry most of the portable RL gain?",
+  "locked_on": "2026-12-22",
+  "status_when_locked": "No adapter built under protocol v2 exists. No protocol v2 test-set score exists for any adapter, for RAST, or for a student base. Known MATH-500 scores under protocol v2: SimpleRL-7B 76.4 and SimpleRL-14B 80.0.",
+  "never_edit_after_lock": true,
+  "protocol_v2": {
+    "prompt": "SimpleRL qwen-boxed chat prompt, written literally",
+    "max_new_tokens": 4096,
+    "top_p": 0.95,
+    "stop_token_ids": [151645, 151643],
+    "grader": "src/eval_harness/math_grader_v2.py",
+    "raw_answers_saved": true
+  },
+  "pairs": {
+    "7b_1.7b": "Qwen2.5-7B -> Qwen2.5-7B-SimpleRL, student Qwen3-1.7B-Base",
+    "14b_14b": "Qwen2.5-14B -> Qwen2.5-14B-SimpleRL, student Qwen3-14B-Base. RAST needs several GPUs, so this pair may be judged later than the first."
+  },
+  "arms": {
+    "base": "student without an adapter, at its best temperature and best prompt (chat or plain)",
+    "rast": "decode-time RAST, lambda 1.0, no clipping",
+    "port": "compiled adapter: all tokens, raw shift, rank 1, 256 unlabelled prompts",
+    "sft": "rank-1 offline SFT on the teacher's answers to the same 256 prompts",
+    "dpo": "rank-1 offline DPO, teacher's answers preferred over the student's, same 256 prompts"
+  },
+  "adapter_seeds": [42, 123, 456],
+  "choices_made_on_held_out_problems_only": {
+    "problems": "300 MATH train problems, stratified by level, seed 42, not used to build any adapter",
+    "port": "calibration answer limit (640 or 2048) and shift clipping (3.0 or none): highest accuracy with seed 42, averaged over temperatures 0.7 and 1.0",
+    "sft_and_dpo": "learning rate (sft: 3e-4 or 1e-3; dpo: 1e-4, 3e-4 or 1e-3), chosen the same way",
+    "temperature": "every arm picks its own from {0, 0.3, 0.5, 0.7, 1.0} by held-out accuracy, averaged over its adapter seeds"
+  },
+  "primary_metric": "Mean accuracy on MATH-500. At least 8 samples per problem for each adapter seed; at least 8 in total for base and RAST. If the chosen temperature is 0, one sample per problem.",
+  "confidence_intervals": "95%, paired by problem, 10000 bootstrap draws that resample problems and adapter seeds",
+  "retention": "(port - base) / (rast - base)",
+  "gate_1_passes_only_if_all_hold_on_a_pair": [
+    "rast - base: CI above zero",
+    "retention >= 0.80, with the lower end of its CI above 0.50",
+    "port - base: CI above zero",
+    "port - dpo: CI above zero"
+  ],
+  "decision": {
+    "all_pass": "continue to the cross-family experiments",
+    "base_at_its_best_temperature_matches_port": "drop the porting story",
+    "dpo_ties": "the method is not the contribution",
+    "retention_below_0.80": "check rank and number of prompts once, on held-out problems, then decide"
+  },
+  "also_reported_whatever_the_result": ["AIME 2024-26", "OlympiadBench", "GSM8K", "AMC23", "answers cut off at the limit", "scores with the old grader"]
+}

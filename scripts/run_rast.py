@@ -2,13 +2,15 @@
 """Decode-time RAST evaluation (the reference for "retention" in plan.md).
 
 Writes the same generation files as scripts/step1_teacher_eval_audit.py, so its `score` command grades them.
-Finished batches are saved as they complete: rerun the same command to resume after a disconnect.
+
+Two engines with the same formula. `vllm` (default) runs the three models inside one vLLM engine. `hf` is the simple
+reference version in transformers: far slower, but it can spread the models over GPUs and resumes after a crash.
 
   python scripts/run_rast.py --student Qwen/Qwen3-1.7B-Base --teacher-rl hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo \\
-      --teacher-base Qwen/Qwen2.5-7B --name rast_7b_to_1.7b --stage dev --temperature 0.7
+      --teacher-base Qwen/Qwen2.5-7B --name rast_7b_to_1.7b --stage dev --temperature 0.7 1.0 --check
 
 All three models are loaded in bf16: 7B->1.7B needs about 35 GB (one A100). 14B->14B needs about 89 GB of weights
-alone, so spread it with --devices 0 1 1.
+alone, so it needs several GPUs: --tensor-parallel 4 (vllm) or --devices 0 1 1 (hf).
 """
 
 from __future__ import annotations
@@ -24,6 +26,90 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
+from eval_v2 import SUITES, load_suite  # noqa: E402
+
+
+def out_path(args, temperature: float) -> Path:
+    tag = f"__lam{args.lam:g}" + (f"__first{args.limit}" if args.limit else "")
+    return (audit.OUT_DIR / "generations"
+            / f"{args.name}__{args.stage}__simplerl__T{temperature}__s{args.seed}{tag}.json.gz")
+
+
+def shared_vocab(args):
+    from transformers import AutoTokenizer
+
+    toks = [AutoTokenizer.from_pretrained(m) for m in (args.student, args.teacher_rl, args.teacher_base)]
+    vocabs = [t.get_vocab() for t in toks]
+    shared = min(len(v) for v in vocabs)
+    ref = {i: s for s, i in vocabs[0].items() if i < shared}
+    if any({i: s for s, i in v.items() if i < shared} != ref for v in vocabs[1:]):
+        sys.exit("tokenizers differ: RAST as published needs one shared vocabulary")
+    return toks[0], shared
+
+
+def check_vllm(llm, args, shared: int, prompts: list[str]) -> None:
+    """Greedy tokens and log-probs from the engine, against three independent forward passes in transformers."""
+    import torch
+    from transformers import AutoModelForCausalLM
+    from vllm import SamplingParams
+
+    from src.eval_harness.rast import rast_logits
+
+    outs = [(list(o.prompt_token_ids), list(o.outputs[0].token_ids), o.outputs[0].logprobs)
+            for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=48, logprobs=0))]
+    lg = []
+    for repo in (args.student, args.teacher_rl, args.teacher_base):
+        m = AutoModelForCausalLM.from_pretrained(repo, dtype=torch.bfloat16)
+        with torch.inference_mode():
+            lg.append([m(torch.tensor([p + g])).logits[0, len(p) - 1:-1] for p, g, _ in outs])
+        del m
+    gaps, same, moved, total = [], 0, 0, 0
+    for (_, g, lps), st, rl, ba in zip(outs, *lg):
+        ref = torch.log_softmax(rast_logits(st, rl, ba, lam=args.lam, shared_vocab=shared), -1)
+        gaps += [abs(float(ref[i, t]) - lps[i][t].logprob) for i, t in enumerate(g)]
+        same += int((ref.argmax(-1) == torch.tensor(g)).sum())
+        moved += int((st.argmax(-1) != torch.tensor(g)).sum())
+        total += len(g)
+    print(f"[rast] engine check: mean |log-prob gap| {sum(gaps) / total:.4f}, max {max(gaps):.4f}; same top token "
+          f"{same}/{total}; differs from the student alone at {moved}/{total}", flush=True)
+    if sum(gaps) / total > 0.08 or same < 0.95 * total:
+        sys.exit("the vLLM engine does not match the reference formula")
+
+
+def run_vllm(args) -> None:
+    todo = [(t, out_path(args, t)) for t in args.temperature if not out_path(args, t).exists()]
+    if not todo:
+        print("[rast] all outputs exist, skipping")
+        return
+    from src.eval_harness.rast_vllm import build_llm
+
+    _, shared = shared_vocab(args)
+    llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
+                    max_model_len=args.max_tokens + 1024, gpu_memory_utilization=args.gpu_mem_util, seed=args.seed,
+                    tensor_parallel_size=args.tensor_parallel, enforce_eager=True, max_num_seqs=128)
+    from vllm import SamplingParams
+
+    tok = llm.get_tokenizer()
+    items = load_suite(args.stage)[: args.limit]
+    prompts = [audit.build_prompt(it["problem"], "simplerl") for it in items]
+    if args.check:
+        check_vllm(llm, args, shared, prompts[:4])
+    for temp, out in todo:
+        t0 = time.time()
+        outs = llm.generate(prompts, SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95,
+                                                    max_tokens=args.max_tokens, seed=args.seed,
+                                                    stop_token_ids=audit.CHATML_STOP_IDS))
+        wall = time.time() - t0
+        ids = [i for r in outs for o in r.outputs for i in o.token_ids]
+        print(f"[rast] T={temp}: {len(ids)} tokens in {wall:.0f}s ({len(ids) / wall:.0f} tok/s), "
+              f"{sum(i >= shared for i in ids)} student-only tokens", flush=True)
+        audit.write_generations(out, {
+            "model": args.name, "repo": args.student, "stage": args.stage, "prompt": "simplerl", "temperature": temp,
+            "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": prompts[0],
+            "rast": vars(args), "wall_sec": round(wall, 1),
+            "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
+                     for it, r in zip(items, outs)]})
+        print(f"[rast] wrote {out.name}", flush=True)
 
 
 def main() -> None:
@@ -32,44 +118,44 @@ def main() -> None:
     ap.add_argument("--teacher-rl", required=True)
     ap.add_argument("--teacher-base", required=True)
     ap.add_argument("--name", required=True, help="model label used in the output file name")
-    ap.add_argument("--stage", choices=audit.STAGES, required=True, help="dev = MATH train, confirm = MATH-500")
-    ap.add_argument("--temperature", type=float, required=True)
+    ap.add_argument("--stage", choices=SUITES, required=True, help="dev = MATH train, confirm = MATH-500")
+    ap.add_argument("--temperature", type=float, nargs="+", required=True)
+    ap.add_argument("--engine", choices=("vllm", "hf"), default="vllm")
     ap.add_argument("--lam", type=float, default=1.0)
     ap.add_argument("--n", type=int, default=4, help="samples per problem")
-    ap.add_argument("--n-dev", type=int, default=300)
     ap.add_argument("--max-tokens", type=int, default=4096)
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--limit", type=int, default=None, help="first N problems only, for a smoke test")
     ap.add_argument("--devices", nargs=3, default=["cuda:0"] * 3, metavar=("STUDENT", "RL", "BASE"))
+    ap.add_argument("--tensor-parallel", type=int, default=1)
+    ap.add_argument("--gpu-mem-util", type=float, default=0.96)
+    ap.add_argument("--check", action="store_true", help="compare vLLM's log-probs with plain forward passes (CPU)")
     args = ap.parse_args()
     if "__" in args.name:
         ap.error("--name must not contain '__'")
+    if args.engine == "vllm":
+        return run_vllm(args)
+    if len(args.temperature) != 1:
+        ap.error("the hf engine takes one temperature")
+    args.temperature = args.temperature[0]
 
-    tag = f"__lam{args.lam:g}" + (f"__first{args.limit}" if args.limit else "")
-    out = (audit.OUT_DIR / "generations"
-           / f"{args.name}__{args.stage}__simplerl__T{args.temperature}__s{args.seed}{tag}.json.gz")
+    out = out_path(args, args.temperature)
     if out.exists():
         print(f"[rast] exists, skipping: {out.name}")
         return
 
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM
 
     from src.eval_harness.rast import generate_rast
 
-    toks = [AutoTokenizer.from_pretrained(m) for m in (args.student, args.teacher_rl, args.teacher_base)]
-    vocabs = [t.get_vocab() for t in toks]
-    shared = min(len(v) for v in vocabs)
-    ref = {i: s for s, i in vocabs[0].items() if i < shared}
-    if any({i: s for s, i in v.items() if i < shared} != ref for v in vocabs[1:]):
-        sys.exit("tokenizers differ: RAST as published needs one shared vocabulary")
-    tok = toks[0]
+    tok, shared = shared_vocab(args)
     devices = [f"cuda:{d}" if d.isdigit() else d for d in args.devices]
     models = [AutoModelForCausalLM.from_pretrained(m, dtype=torch.bfloat16).to(d).eval()
               for m, d in zip((args.student, args.teacher_rl, args.teacher_base), devices)]
 
-    items = audit.load_problems(args.stage, args.n_dev, args.seed)[: args.limit]
+    items = load_suite(args.stage)[: args.limit]
     prompts = [tok(audit.build_prompt(it["problem"], "simplerl"), add_special_tokens=False)["input_ids"]
                for it in items]
     # Similar lengths together: less padding.
