@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Build rank-r adapters under protocol v2 (plan step 9): compiled shift ("port"), offline SFT and offline DPO.
+
+Differences from src/compiler/default_recipe.py: SimpleRL's literal chat prompt, stop on <|im_end|>, every token
+shifted (no fork selection, no second round), longer calibration answers, and the 300 held-out dev problems are
+excluded from calibration. All three arms use the same 256 prompts per seed. No answers or verifiers are used.
+
+  python scripts/compile_v2.py rollouts --pair 7b_1.7b --source student --seeds 42 123 456
+  python scripts/compile_v2.py rollouts --pair 7b_1.7b --source teacher --seeds 42 123 456   # for sft and dpo
+  python scripts/compile_v2.py fit --pair 7b_1.7b --arm port --seeds 42 123 456
+
+Rollouts are sampled once at --cap tokens. A sample cut to N tokens is distributed as if sampled with limit N, and
+cached log-probs do not depend on later tokens, so `fit --max-new-tokens N` just slices the same cache.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import json
+import random
+import re
+import sys
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
+
+import step1_teacher_eval_audit as audit  # noqa: E402
+
+OUT_DIR = REPO_ROOT / "results" / "adapters_v2"
+PAIRS = {
+    "7b_1.7b": {"student": "student_1.7b", "rl": "teacher_7b", "base": "teacher_7b_base"},
+    "14b_14b": {"student": "student", "rl": "teacher", "base": "teacher_base"},
+}
+N_PROMPTS = 256
+
+
+def repo_of(pair: str, role: str) -> str:
+    return audit.MODELS[PAIRS[pair][role]]
+
+
+def calibration_problems(seed: int, n: int = N_PROMPTS) -> list[dict]:
+    """MATH train, level >= 2, without MATH-500 and without the held-out dev problems."""
+    from datasets import load_dataset
+
+    def norm(s: str) -> str:
+        return re.sub(r"\s+", " ", s.strip())
+
+    banned = {norm(p["problem"]) for stage in ("dev", "confirm") for p in audit.load_problems(stage, 300, 42)}
+    items = []
+    for i, r in enumerate(load_dataset("SevenAIGmbH/MATH-lighteval", "default", split="train")):
+        lvl = re.search(r"\d", str(r["level"]))
+        if lvl and int(lvl.group()) >= 2 and norm(r["problem"]) not in banned:
+            items.append({"id": f"math_train_{i}", "problem": r["problem"]})
+    random.Random(seed).shuffle(items)
+    return items[:n]
+
+
+def rollout_path(pair: str, source: str, seed: int, cap: int) -> Path:
+    return OUT_DIR / pair / f"cache_rollouts_{source}_s{seed}_m{cap}.pt"
+
+
+def cmd_rollouts(args: argparse.Namespace) -> None:
+    import torch
+
+    todo = [s for s in args.seeds if not rollout_path(args.pair, args.source, s, args.cap).exists()]
+    if not todo:
+        print("[v2] rollouts exist, skipping")
+        return
+    from vllm import LLM, SamplingParams
+
+    problems = {s: calibration_problems(s) for s in todo}
+    llm = LLM(model=repo_of(args.pair, "student" if args.source == "student" else "rl"), dtype="bfloat16",
+              max_model_len=args.cap + 1536, gpu_memory_utilization=0.90, enable_prefix_caching=True)
+    reqs = [(s, k, audit.build_prompt(p["problem"], "simplerl")) for s in todo for k, p in enumerate(problems[s])]
+    t0 = time.time()
+    outs = llm.generate(
+        [r[2] for r in reqs],
+        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, seed=s * 100_003 + k,
+                        stop_token_ids=audit.CHATML_STOP_IDS) for s, k, _ in reqs])
+    for s in todo:
+        seqs, n_len = [], 0
+        for (rs, k, _), o in zip(reqs, outs):
+            if rs != s:
+                continue
+            gen = list(o.outputs[0].token_ids)  # includes the stop token, so learning to stop is part of the target
+            n_len += o.outputs[0].finish_reason == "length"
+            if gen:
+                p = list(o.prompt_token_ids)
+                seqs.append({"ids": torch.tensor(p + gen), "p_len": len(p), "g_len": len(gen), "prompt_idx": k})
+        path = rollout_path(args.pair, args.source, s, args.cap)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"seqs": seqs, "problem_ids": [p["id"] for p in problems[s]], "wall_sec": time.time() - t0}, path)
+        print(f"[v2] {path.name}: {len(seqs)} answers, mean {sum(q['g_len'] for q in seqs) / len(seqs):.0f} tokens, "
+              f"{n_len} hit the limit", flush=True)
+
+
+def _shared_vocab(pair: str):
+    from transformers import AutoTokenizer
+
+    toks = [AutoTokenizer.from_pretrained(repo_of(pair, r)) for r in ("student", "rl", "base")]
+    vocabs = [t.get_vocab() for t in toks]
+    n = min(len(v) for v in vocabs)
+    ref = {i: t for t, i in vocabs[0].items() if i < n}
+    if any({i: t for t, i in v.items() if i < n} != ref for v in vocabs[1:]):
+        sys.exit("tokenizers differ: use the cross-tokenizer compiler")
+    pad = toks[0].pad_token_id
+    return n, pad if pad is not None else audit.CHATML_STOP_IDS[1]
+
+
+def _device() -> str:
+    import torch
+
+    return "cuda" if torch.cuda.is_available() else "cpu"  # cpu is only for the tests
+
+
+def _load(repo: str):
+    import torch
+    from src.compiler.offline_compiler import load_text_causal_lm
+
+    return load_text_causal_lm(repo, device=_device(), dtype=torch.bfloat16, attn_implementation="sdpa")
+
+
+def _free() -> None:
+    import torch
+
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
+    """Student top-k log-probs and both teachers' log-probs at the same tokens, for every seed. Cached on disk."""
+    import torch
+    from src.compiler.offline_compiler import cache_m2_topk_batched, cache_teacher_at_topidx_batched
+
+    def path(s: int) -> Path:
+        return OUT_DIR / args.pair / f"cache_shift_s{s}_m{args.cap}_k{args.top_k}.pt"
+
+    out = {s: torch.load(path(s), weights_only=False) for s in args.seeds if path(s).exists()}
+    todo = [s for s in args.seeds if s not in out]
+    if todo:
+        n_vocab, pad = _shared_vocab(args.pair)
+        for s in todo:
+            out[s] = torch.load(rollout_path(args.pair, "student", s, args.cap), weights_only=False)["seqs"]
+        flat = [q for s in todo for q in out[s]]
+        kw = dict(shared_vocab=n_vocab, pad_token_id=pad, batch_size=args.cache_batch, device=_device())
+        m = _load(repo_of(args.pair, "student"))
+        with torch.inference_mode():
+            cache_m2_topk_batched(m, flat, top_k=args.top_k, **kw)
+        del m
+        _free()
+        for key, role in (("lp_m1_base", "base"), ("lp_m1_rl", "rl")):
+            cache_teacher_at_topidx_batched(repo_of(args.pair, role), flat, key=key, eos_token_id=pad, **kw)
+            _free()
+        for s in todo:
+            torch.save(out[s], path(s))
+    return out
+
+
+def cut(seqs: list[dict], limit: int) -> list[dict]:
+    """The same answers as if they had been sampled with a shorter token limit."""
+    out = []
+    for q in seqs:
+        g = min(int(q["g_len"]), limit)
+        r = {**q, "g_len": g, "ids": q["ids"][: q["p_len"] + g]}
+        for k in ("ent_m2", "lp_m2", "top_idx", "lp_m1_base", "lp_m1_rl"):
+            if k in q:
+                r[k] = q[k][:g]
+        out.append(r)
+    return out
+
+
+def shift_stats(seqs: list[dict], clip: float) -> dict:
+    import torch
+
+    d = torch.cat([q["lp_m1_rl"] - q["lp_m1_base"] for q in seqs]).float()
+    p = torch.cat([q["lp_m2"] for q in seqs]).float().exp()
+    over = d.abs() > clip
+    top1 = d[:, 0].abs()
+    return {"tokens": len(d), "student_mass_in_top_k": round(float(p.sum(-1).mean()), 4),
+            "positions_with_a_clipped_token": round(float(over.any(-1).float().mean()), 4),
+            "student_mass_clipped": round(float((p * over).sum(-1).mean()), 5),
+            "mean_abs_shift_top1": round(float(top1.mean()), 4)}
+
+
+def cmd_fit(args: argparse.Namespace) -> None:
+    import torch
+    from src.compiler.offline_baselines import fit_rank1_offline_dpo, fit_rank1_offline_sft
+    from src.compiler.offline_compiler import fit_rank_adapter_kl
+    from src.compiler.rank_adapter import attach_rank_adapters
+    from src.compiler.targets import build_target_probs
+
+    def path(s: int) -> Path:
+        return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
+
+    todo = [s for s in args.seeds if not path(s).with_suffix(".json").exists()]
+    if not todo:
+        print("[v2] adapters exist, skipping")
+        return
+    n_vocab, pad = _shared_vocab(args.pair)
+    if args.arm == "port":
+        cache = cached_shift(args)
+    student = _load(repo_of(args.pair, "student"))
+    for p in student.parameters():
+        p.requires_grad = False
+    adapters = attach_rank_adapters(student, rank=args.rank)
+
+    for s in todo:
+        info: dict = {}
+        if args.arm == "port":
+            seqs = cut(cache[s], args.max_new_tokens)
+            targets, _ = build_target_probs(seqs, shift_mode="raw_rl", mask_mode="alltok", clip_val=args.clip, seed=s)
+            info["shift"] = shift_stats(seqs, args.clip)
+
+            def fit(mb: int) -> dict:
+                return fit_rank_adapter_kl(
+                    student, adapters, seqs, targets, shared_vocab=n_vocab, pad_token_id=pad, epochs=args.epochs,
+                    batch_size=16, micro_batch_size=mb, lr=args.lr or 1e-3, eta_min=1e-5, warmup_frac=0.10,
+                    grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=True, device=_device(),
+                    restore_best_epoch=True, stage_name=f"{args.arm} s{s}")
+        else:
+            rolls = {src: {q["prompt_idx"]: q for q in cut(
+                torch.load(rollout_path(args.pair, src, s, args.cap), weights_only=False)["seqs"],
+                args.max_new_tokens)} for src in (("teacher",) if args.arm == "sft" else ("teacher", "student"))}
+            common = sorted(set.intersection(*(set(r) for r in rolls.values())))
+            chosen = [rolls["teacher"][i] for i in common]
+            kw = dict(pad_token_id=pad, epochs=args.epochs, batch_size=16, grad_checkpointing=args.grad_ckpt,
+                      seed=s, save_path=path(s), device=_device())
+
+            def fit(mb: int) -> dict:
+                if args.arm == "sft":
+                    return fit_rank1_offline_sft(student, adapters, chosen, micro_batch_size=mb,
+                                                 lr=args.lr or 3e-4, **kw)
+                return fit_rank1_offline_dpo(student, adapters, chosen, [rolls["student"][i] for i in common],
+                                             micro_batch_size=mb, lr=args.lr or 1e-4, beta=args.beta, **kw)
+
+        mb = args.micro_batch
+        while True:
+            t0 = time.time()
+            try:
+                info["fit"] = fit(mb)
+                break
+            except torch.OutOfMemoryError:
+                if mb == 1:
+                    raise
+                mb //= 2  # gradients do not depend on the micro-batch size, so restarting is safe
+                print(f"[v2] out of memory, restarting with micro-batch {mb}", flush=True)
+            student.zero_grad(set_to_none=True)
+            _free()
+        info.update(seed=s, seconds=round(time.time() - t0, 1), micro_batch=mb, config=vars(args) | {"fn": None})
+        path(s).with_suffix(".json").write_text(json.dumps(info, indent=2, default=str), encoding="utf-8")
+        print(f"[v2] wrote {path(s).name}: {json.dumps({k: info[k] for k in info if k != 'config'})}", flush=True)
+        _free()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("rollouts")
+    r.add_argument("--source", choices=("student", "teacher"), required=True)
+    r.set_defaults(fn=cmd_rollouts)
+    f = sub.add_parser("fit")
+    f.add_argument("--arm", choices=("port", "sft", "dpo"), required=True)
+    f.add_argument("--name", help="output name, when it is not just the arm")
+    f.add_argument("--max-new-tokens", type=int, default=2048)
+    f.add_argument("--clip", type=float, default=3.0)
+    f.add_argument("--top-k", type=int, default=32)
+    f.add_argument("--rank", type=int, default=1)
+    f.add_argument("--epochs", type=int, default=6)
+    f.add_argument("--lr", type=float, default=None, help="default: 1e-3 port, 3e-4 sft, 1e-4 dpo")
+    f.add_argument("--beta", type=float, default=0.1)
+    f.add_argument("--micro-batch", type=int, default=8)
+    f.add_argument("--cache-batch", type=int, default=8)
+    f.add_argument("--grad-ckpt", action="store_true")
+    f.set_defaults(fn=cmd_fit)
+    for p in (r, f):
+        p.add_argument("--pair", choices=PAIRS, required=True)
+        p.add_argument("--seeds", type=int, nargs="+", default=[42])
+        p.add_argument("--cap", type=int, default=2048)
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

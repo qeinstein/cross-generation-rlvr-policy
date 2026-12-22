@@ -1,0 +1,80 @@
+"""scripts/compile_v2.py on tiny random models: slicing, caching and all three fits."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+torch = pytest.importorskip("torch")
+transformers = pytest.importorskip("transformers")
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "scripts")]
+
+import compile_v2 as cv  # noqa: E402
+
+VOCAB = 97
+
+
+def tiny(cls, cfg_cls, path, seed, **kw):
+    torch.manual_seed(seed)
+    m = cls(cfg_cls(vocab_size=VOCAB, hidden_size=32, intermediate_size=48, num_hidden_layers=2, num_attention_heads=4,
+                    num_key_value_heads=2, max_position_embeddings=256, tie_word_embeddings=False, **kw))
+    for p in m.parameters():
+        p.data.mul_(3)  # random nets are nearly uniform; make them opinionated
+    m.save_pretrained(path)
+
+
+@pytest.fixture
+def pair(tmp_path, monkeypatch):
+    T = transformers
+    tiny(T.Qwen3ForCausalLM, T.Qwen3Config, tmp_path / "student", 0, head_dim=8)
+    tiny(T.Qwen2ForCausalLM, T.Qwen2Config, tmp_path / "rl", 1)
+    tiny(T.Qwen2ForCausalLM, T.Qwen2Config, tmp_path / "base", 2)
+    monkeypatch.setattr(cv, "repo_of", lambda pair, role: str(tmp_path / role))
+    monkeypatch.setattr(cv, "_shared_vocab", lambda pair: (VOCAB, 0))
+    monkeypatch.setattr(cv, "OUT_DIR", tmp_path / "out")
+    g = torch.Generator().manual_seed(0)
+    for src in ("student", "teacher"):
+        seqs = []
+        for k in range(20):
+            n = int(torch.randint(5, 40, (1,), generator=g))
+            seqs.append({"ids": torch.randint(1, VOCAB, (7 + n,), generator=g), "p_len": 7, "g_len": n, "prompt_idx": k})
+        if src == "teacher":
+            seqs.pop(3)  # an empty answer is dropped, so pairing must go by prompt
+        p = cv.rollout_path("7b_1.7b", src, 42, 64)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"seqs": seqs}, p)
+    return tmp_path
+
+
+def run(monkeypatch, *argv):
+    monkeypatch.setattr(sys, "argv", ["compile_v2.py", "fit", "--pair", "7b_1.7b", "--cap", "64", "--top-k", "16",
+                                      "--micro-batch", "4", *argv])
+    cv.main()
+
+
+@pytest.mark.parametrize("arm", ["port", "sft", "dpo"])
+def test_fit_all_arms(pair, monkeypatch, arm):
+    run(monkeypatch, "--arm", arm, "--max-new-tokens", "24", "--epochs", "3", "--rank", "2" if arm == "port" else "1")
+    out = pair / "out" / "7b_1.7b" / f"{arm}_s42"
+    info = json.loads(out.with_suffix(".json").read_text())
+    state = torch.load(out.with_suffix(".pt"), weights_only=True)
+    assert len(state) == 14 and all(v["lora_B"].abs().sum() > 0 for v in state.values())
+    if arm == "port":
+        assert info["fit"]["last_kl"] < info["fit"]["kl_init"]
+
+
+def test_slicing_equals_a_shorter_limit(pair, monkeypatch):
+    """Cached log-probs of a cut answer must equal those computed from the cut answer directly."""
+    from argparse import Namespace
+
+    full = cv.cached_shift(Namespace(pair="7b_1.7b", seeds=[42], cap=64, top_k=16, cache_batch=4))[42]
+    sliced = cv.cut(full, 10)
+    raw = cv.cut(torch.load(cv.rollout_path("7b_1.7b", "student", 42, 64), weights_only=False)["seqs"], 10)
+    p = cv.rollout_path("7b_1.7b", "student", 42, 10)
+    torch.save({"seqs": raw}, p)
+    direct = cv.cached_shift(Namespace(pair="7b_1.7b", seeds=[42], cap=10, top_k=16, cache_batch=4))[42]
+    for a, b in zip(sliced, direct):
+        assert a["g_len"] == b["g_len"] <= 10 and torch.equal(a["ids"], b["ids"])
+        for k in ("lp_m2", "lp_m1_base", "lp_m1_rl"):
+            assert torch.allclose(a[k], b[k], atol=0.15), k  # bf16, different padding

@@ -104,6 +104,21 @@ def load_problems(stage: str, n_dev: int, seed: int) -> list[dict]:
     return items
 
 
+def sample_record(o, tok) -> dict:
+    ids = list(o.token_ids)
+    return {"text": o.text, "n_tokens": len(ids), "finish": o.finish_reason, "stop_reason": o.stop_reason,
+            # Text under each shorter limit; None means the output already fits.
+            "cut": {str(m): tok.decode(ids[:m], skip_special_tokens=True) if len(ids) > m else None for m in LIMITS}}
+
+
+def write_generations(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with gzip.open(tmp, "wt", encoding="utf-8") as f:
+        json.dump(data, f)
+    tmp.replace(path)
+
+
 def cmd_gen(args: argparse.Namespace) -> None:
     cfg = STAGES[args.stage]
     if args.settings:
@@ -131,26 +146,11 @@ def cmd_gen(args: argparse.Namespace) -> None:
                             stop=None if chat else HARNESS_STOPS, stop_token_ids=CHATML_STOP_IDS if chat else None)
         t0 = time.time()
         outs = llm.generate([build_prompt(it["problem"], style) for it in items], sp)
-        rows = []
-        for it, req in zip(items, outs):
-            samples = []
-            for o in req.outputs:
-                ids = list(o.token_ids)
-                samples.append({
-                    "text": o.text, "n_tokens": len(ids), "finish": o.finish_reason, "stop_reason": o.stop_reason,
-                    # Text under each shorter limit; None means the output already fits.
-                    "cut": {str(m): tok.decode(ids[:m], skip_special_tokens=True) if len(ids) > m else None
-                            for m in LIMITS},
-                })
-            rows.append({**it, "samples": samples})
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        with gzip.open(tmp, "wt", encoding="utf-8") as f:
-            json.dump({"model": args.model, "repo": repo, "stage": args.stage, "prompt": style, "temperature": temp,
-                       "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed,
-                       "example_prompt": build_prompt(items[0]["problem"], style),
-                       "wall_sec": round(time.time() - t0, 1), "rows": rows}, f)
-        tmp.replace(path)
+        write_generations(path, {
+            "model": args.model, "repo": repo, "stage": args.stage, "prompt": style, "temperature": temp,
+            "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed,
+            "example_prompt": build_prompt(items[0]["problem"], style), "wall_sec": round(time.time() - t0, 1),
+            "rows": [{**it, "samples": [sample_record(o, tok) for o in req.outputs]} for it, req in zip(items, outs)]})
         print(f"[step1] wrote {path.name} in {time.time() - t0:.0f}s", flush=True)
 
 
