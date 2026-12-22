@@ -70,3 +70,7 @@ Settings are chosen on held-out MATH *train* problems (`--stage dev`), never on 
 **Do not run** `scripts/pod_bootstrap.sh` or `scripts/gpu_pipeline.py`: they start the old plan's GPU jobs.
 
 [`PREREGISTERED_PREDICTIONS.json`](PREREGISTERED_PREDICTIONS.json) holds the predictions locked for the original project. It is never edited.
+
+## Status: paused
+
+This research is paused until I get access to compute. Finishing it needs about 200 H100 hours or 350 A100 hours, roughly $350. The remaining steps are in [`plan.md`](plan.md).
