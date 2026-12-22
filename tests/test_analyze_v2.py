@@ -74,3 +74,17 @@ def test_variant_choice_and_setting(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", argv[:-1] + ["port"])
     with pytest.raises(SystemExit):
         az.main()
+
+
+def test_gate_refuses_a_rebuilt_adapter(tmp_path, monkeypatch):
+    make(tmp_path, monkeypatch, {"base": 0.4, "rast": 0.7, "port": 0.68, "sft": 0.5, "dpo": 0.5}, n_prob=20)
+
+    class A:
+        student, rast = "stu", "rst"
+
+    p = az.arm_paths("port", "port", A, "confirm", "simplerl", 0.5)[1]
+    az.audit.write_generations(p, {"adapter_sha": "new", "max_tokens": 1, "rows": [
+        {"id": str(i), "gold": "7", "samples": [{"text": "", "finish": "stop"}]} for i in range(20)]})
+    monkeypatch.setattr(az, "pick", lambda arm, name, args: ("simplerl", 0.5, 0.5) if arm != "base" else ("harness", 0.3, 0.5))
+    with pytest.raises(SystemExit, match="different adapters"):
+        gate(tmp_path, monkeypatch)

@@ -45,7 +45,7 @@ def grade_file(path: Path) -> dict:
     out = {"ids": [r["id"] for r in d["rows"]],
            "grades": [[int(grade_v2(s["text"], r["gold"])) for s in r["samples"]] for r in d["rows"]],
            "cut_off": float(np.mean([s["finish"] == "length" for r in d["rows"] for s in r["samples"]])),
-           "max_tokens": d["max_tokens"]}
+           "max_tokens": d["max_tokens"], "adapter_sha": d.get("adapter_sha")}
     cache.parent.mkdir(exist_ok=True)
     cache.write_text(json.dumps(out))
     return out
@@ -138,6 +138,10 @@ def cmd_gate(args) -> None:
         sys.exit(f"missing runs at the chosen settings: {missing}")
     with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         list(ex.map(grade_file, [p for ps in paths.values() for p in ps]))
+    for a, ps in paths.items():
+        dev = arm_paths(a, arms[a], args, "dev", *chosen[a][:2])
+        if [grade_file(p)["adapter_sha"] for p in ps] != [grade_file(p)["adapter_sha"] for p in dev]:
+            sys.exit(f"{a}: held-out and test scores come from different adapters")
     ids, mats = None, {}
     for a, ps in paths.items():
         mats[a], ids = matrix(ps, ids)
@@ -149,6 +153,9 @@ def cmd_gate(args) -> None:
     def ci(x) -> list[float]:
         return [round(100 * float(v), 1) for v in np.percentile(x, [2.5, 97.5])]
 
+    def above_zero(a: str, b: str) -> bool:  # tested unrounded
+        return bool(np.percentile(boot[a] - boot[b], 2.5) > 0)
+
     diffs = {f"{a} - {b}": {"points": round(100 * (mean[a] - mean[b]), 1), "ci95": ci(boot[a] - boot[b])}
              for a, b in (("rast", "base"), ("port", "base"), ("port", "dpo"), ("port", "sft"), ("port", "rast"))}
     gain, gain_b = mean["rast"] - mean["base"], boot["rast"] - boot["base"]
@@ -156,10 +163,10 @@ def cmd_gate(args) -> None:
     ret_b = np.where(gain_b > 0, (boot["port"] - boot["base"]) / np.where(gain_b > 0, gain_b, 1), -np.inf)
     ret = (mean["port"] - mean["base"]) / gain if gain > 0 else float("nan")
     ret_ci = np.percentile(ret_b, [2.5, 97.5], method="nearest")
-    tests = {"rast beats base": diffs["rast - base"]["ci95"][0] > 0,
+    tests = {"rast beats base": above_zero("rast", "base"),
              "retention >= 0.80 and CI low > 0.50": bool(ret >= 0.80 and ret_ci[0] > 0.50),
-             "port beats base": diffs["port - base"]["ci95"][0] > 0,
-             "port beats dpo": diffs["port - dpo"]["ci95"][0] > 0}
+             "port beats base": above_zero("port", "base"),
+             "port beats dpo": above_zero("port", "dpo")}
     report = {"student": args.student, "suite": args.suite, "problems": len(ids),
               "chosen_on_held_out": {a: {"prompt": c[0], "temperature": c[1], "held_out": round(100 * c[2], 1)}
                                      for a, c in chosen.items()},

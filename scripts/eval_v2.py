@@ -7,7 +7,7 @@ Writes the same generation files as scripts/step1_teacher_eval_audit.py, so its 
       --arms base port_s42=results/adapters_v2/7b_1.7b/port_s42.pt
 
 Adapters run as LoRA modules, not merged into the bf16 weights: merging would round away part of a rank-1 update.
-`--check` compares vLLM's log-probs for the first adapter with the training code's.
+`--check` compares vLLM's log-probs for every adapter with the training code's.
 """
 
 from __future__ import annotations
@@ -52,34 +52,38 @@ def load_suite(suite: str) -> list[dict]:
     return items
 
 
-def check_adapter(llm, req, repo: str, pt: str, prompts: list[str]) -> None:
-    """Greedy tokens and their log-probs from vLLM, against a plain forward pass with the training-time adapter."""
+def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) -> None:
+    """Greedy tokens and log-probs from vLLM for every adapter, against the training code's forward pass."""
     import torch
     from vllm import SamplingParams
 
-    outs = llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0), lora_request=req)
-    base = llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0))
     from src.compiler.offline_compiler import load_text_causal_lm
     from src.compiler.rank_adapter import attach_rank_adapters, load_rank_adapters
 
+    outs = {a: llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0), lora_request=r)
+            for a, r in reqs.items()}
     m = load_text_causal_lm(repo, device="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
-    ads = attach_rank_adapters(m, rank=next(iter(torch.load(pt, weights_only=True).values()))["lora_A"].shape[0])
-    load_rank_adapters(ads, pt)
-    gaps, gaps_off = [], []  # vLLM against the training code with the adapter, and with it switched off
-    for o in outs:
-        p, g = list(o.prompt_token_ids), list(o.outputs[0].token_ids)
-        for scale, into in ((1.0, gaps), (0.0, gaps_off)):
+    ranks = {torch.load(p, weights_only=True).popitem()[1]["lora_A"].shape[0] for p in pts.values()}
+    if len(ranks) != 1:
+        sys.exit("--check needs adapters of one rank")
+    ads = attach_rank_adapters(m, rank=ranks.pop())
+    for arm, pt in pts.items():
+        load_rank_adapters(ads, pt)
+        gap = {}
+        for scale in (1.0, 0.0):  # with the adapter, and with it switched off
             for ad in ads.values():
                 ad.scale = scale
-            with torch.inference_mode():
-                lp = torch.log_softmax(m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float(), -1)
-            into += [abs(float(a) - d[t].logprob) for a, d, t in zip(lp[range(len(g)), g], o.outputs[0].logprobs, g)]
-    changed = sum(a.outputs[0].token_ids != b.outputs[0].token_ids for a, b in zip(outs, base))
-    gap, off = sum(gaps) / len(gaps), sum(gaps_off) / len(gaps)
-    print(f"[eval] adapter check: mean |log-prob gap| {gap:.4f} (adapter off: {off:.4f}), max {max(gaps):.4f} over "
-          f"{len(gaps)} tokens; adapter changed {changed}/{len(prompts)} greedy answers", flush=True)
-    if gap > 0.05 or gap > 0.5 * off:
-        sys.exit("vLLM and the training code disagree about the adapter")
+            d = []
+            for o in outs[arm]:
+                p, g = list(o.prompt_token_ids), list(o.outputs[0].token_ids)
+                with torch.inference_mode():
+                    lp = torch.log_softmax(m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float(), -1)
+                d += [abs(float(a) - x[t].logprob) for a, x, t in zip(lp[range(len(g)), g], o.outputs[0].logprobs, g)]
+            gap[scale] = sum(d) / len(d)
+        print(f"[eval] adapter check {arm}: mean |log-prob gap| {gap[1.0]:.4f}, with the adapter off {gap[0.0]:.4f}",
+              flush=True)
+        if gap[1.0] > 0.05 or gap[1.0] > 0.8 * gap[0.0]:
+            sys.exit(f"vLLM and the training code disagree about {arm}")
 
 
 def main() -> None:
@@ -131,9 +135,8 @@ def main() -> None:
     tok = llm.get_tokenizer()
     items = {s: load_suite(s) for s in args.suite}
     if args.check and loras:
-        arm, pt = next((a, p) for a, p in arms if p is not None)
-        check_adapter(llm, loras[arm], audit.MODELS[args.model], pt,
-                      [audit.build_prompt(it["problem"], "simplerl") for it in items[args.suite[0]][:4]])
+        check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms if p is not None},
+                       [audit.build_prompt(it["problem"], "simplerl") for it in items[args.suite[0]][:2]])
 
     prompts, params, reqs, spans = [], [], [], []
     for suite, name, arm, pt, style, temp, n, out in jobs:

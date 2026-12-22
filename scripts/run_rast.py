@@ -55,8 +55,9 @@ def check_vllm(llm, args, shared: int, prompts: list[str]) -> None:
 
     from src.eval_harness.rast import rast_logits
 
+    # Run a full batch, as the real runs do (vLLM uses a separate graph per batch size); compare the first four.
     outs = [(list(o.prompt_token_ids), list(o.outputs[0].token_ids), o.outputs[0].logprobs)
-            for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=48, logprobs=0))]
+            for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=48, logprobs=0))][:4]
     lg = []
     for repo in (args.student, args.teacher_rl, args.teacher_base):
         m = AutoModelForCausalLM.from_pretrained(repo, dtype=torch.bfloat16)
@@ -74,6 +75,13 @@ def check_vllm(llm, args, shared: int, prompts: list[str]) -> None:
           f"{same}/{total}; differs from the student alone at {moved}/{total}", flush=True)
     if sum(gaps) / total > 0.08 or same < 0.95 * total:
         sys.exit("the vLLM engine does not match the reference formula")
+    engine_ok(args).write_text(json.dumps({"eager": args.eager}), encoding="utf-8")
+
+
+def engine_ok(args) -> Path:
+    """Records which engine mode passed --check for these models. Runs without --check use that mode only."""
+    key = "_".join(m.split("/")[-1] for m in (args.student, args.teacher_rl, args.teacher_base))
+    return audit.OUT_DIR / f"rast_engine_ok__{key}.json"
 
 
 def run_vllm(args) -> None:
@@ -82,6 +90,10 @@ def run_vllm(args) -> None:
         max_tokens=args.max_tokens, n=args.n if t > 0 else 1)]
     if not todo:
         return
+    if not args.check:
+        if not engine_ok(args).exists():
+            sys.exit("no engine mode has passed --check for these models yet")
+        args.eager = json.loads(engine_ok(args).read_text())["eager"]
     from src.eval_harness.rast_vllm import build_llm
 
     _, shared = shared_vocab(args)
@@ -96,7 +108,7 @@ def run_vllm(args) -> None:
     items = load_suite(args.stage)[: args.limit]
     prompts = [audit.build_prompt(it["problem"], "simplerl") for it in items]
     if args.check:
-        check_vllm(llm, args, shared, prompts[:4])
+        check_vllm(llm, args, shared, prompts[:args.max_seqs])
     params = [SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
                              seed=audit.sampling_seed(args.seed), stop_token_ids=audit.CHATML_STOP_IDS)
               for temp, _ in todo for _ in prompts]
