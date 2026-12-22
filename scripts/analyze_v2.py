@@ -26,7 +26,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
-from eval_v2 import n_samples  # noqa: E402
+from eval_v2 import DEV, n_samples  # noqa: E402
+from src.eval_harness import code_suites  # noqa: E402
 
 SEEDS = (42, 123, 456)
 TEMPS = (0.0, 0.3, 0.5, 0.7, 1.0)
@@ -41,8 +42,12 @@ def grade_file(path: Path) -> dict:
         return json.loads(cache.read_text())
     with gzip.open(path, "rt", encoding="utf-8") as f:
         d = json.load(f)
-    out = {"ids": [r["id"] for r in d["rows"]],
-           "grades": [[grade(s["text"], r["gold"], d.get("prompt", "simplerl")) for s in r["samples"]] for r in d["rows"]],
+    prompt = d.get("prompt", "simplerl")
+    if d.get("stage") in code_suites.SUITES:
+        grades = code_suites.grade(d["stage"], prompt, d["rows"])
+    else:
+        grades = [[grade(s["text"], r["gold"], prompt) for s in r["samples"]] for r in d["rows"]]
+    out = {"ids": [r["id"] for r in d["rows"]], "grades": grades,
            "cut_off": float(np.mean([s["finish"] == "length" for r in d["rows"] for s in r["samples"]])),
            "max_tokens": d["max_tokens"], "adapter_sha": d.get("adapter_sha")}
     cache.parent.mkdir(exist_ok=True)
@@ -52,6 +57,12 @@ def grade_file(path: Path) -> dict:
 
 def grade_many(paths: list[Path]) -> dict[Path, float]:
     """Mean accuracy per file, graded in parallel."""
+    # One code file at a time: its answers already run side by side, and extra load would cause false timeouts.
+    code = [p for p in paths if p.name.split("__")[1] in code_suites.SUITES]
+    if code:
+        rest = [p for p in paths if p not in code]
+        return {p: float(np.mean([np.mean(x) for x in grade_file(p)["grades"]])) for p in code} | (
+            grade_many(rest) if rest else {})
     with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         return {p: float(np.mean([np.mean(x) for x in g["grades"]])) for p, g in zip(paths, ex.map(grade_file, paths))}
 
@@ -61,8 +72,14 @@ def grade(text: str, gold, prompt: str) -> int:
     follow "answer is", or be the last number, as in SimpleRL's own evaluation."""
     from src.eval_harness.math_grader_v2 import grade_v2, math_answers_match_v2
 
-    if prompt != "abel" or "\\boxed" in text:
+    if prompt not in ("abel", "olmo") or "\\boxed" in text:
         return int(grade_v2(text, gold))
+    if prompt == "olmo":  # "Answer: ..." on its own line, with or without bold and $ signs
+        lines = re.findall(r"^[\s*#]*answer\s*:\s*(.+)$", text, re.I | re.M)
+        if lines:
+            answer = lines[-1].strip().strip("*").strip()
+            bare = re.fullmatch(r"\$+(.+?)\$+\.?|\\\((.+?)\\\)\.?", answer)
+            return int(math_answers_match_v2(next(g for g in bare.groups() if g) if bare else answer.rstrip("."), gold))
     return int(math_answers_match_v2(stated_answer(text), gold))
 
 
@@ -123,7 +140,7 @@ def draws(m: np.ndarray, prob_idx: np.ndarray, rng: np.random.Generator) -> np.n
 
 def preference(acc: float, prompt: str, temp: float) -> tuple:
     """Sort key for held-out choices, the same everywhere: accuracy, then the chat prompt, then the lower temperature."""
-    return round(acc, 9), prompt == "simplerl", -temp
+    return round(acc, 9), prompt in ("simplerl", "code_chat"), -temp
 
 
 def pick(arm: str, name: str, args) -> tuple[str, float, float]:
@@ -173,20 +190,31 @@ def found(spec: str, suite: str) -> dict[tuple[str, float], list[Path]]:
     return {k: [v[n] for n in names] for k, v in runs.items() if len(v) == len(names)}
 
 
+def cmd_best(args) -> None:
+    """Print PROMPT:TEMP with the best held-out score among all finished runs of one arm."""
+    dev = {k: round(float(matrix(ps)[0].mean()), 9) for k, ps in found(args.spec, args.suite).items()}
+    if not dev:
+        sys.exit(f"no {args.suite} runs for {args.spec}")
+    prompt, temp = max(dev, key=lambda k: preference(dev[k], *k))
+    print(f"{args.spec}: {len(dev)} settings, best {100 * dev[prompt, temp]:.1f}", file=sys.stderr)
+    print(f"{prompt}:{temp}")
+
+
 def cmd_compare(args) -> None:
     """Any set of arms on a test suite, each at its best held-out setting, with paired differences from the first."""
     arms = dict(a.split("=", 1) for a in args.arms)
-    grade_many(sorted({p for spec in arms.values() for s in ("dev", args.suite) for ps in found(spec, s).values() for p in ps}))
+    held_out = "code_dev" if args.suite in code_suites.SUITES else "dev"
+    grade_many(sorted({p for spec in arms.values() for s in (held_out, args.suite) for ps in found(spec, s).values() for p in ps}))
     ids, mats, rows = None, {}, {}
     for label, spec in arms.items():
-        dev = {k: round(float(matrix(ps)[0].mean()), 9) for k, ps in found(spec, "dev").items()}
+        dev = {k: round(float(matrix(ps)[0].mean()), 9) for k, ps in found(spec, held_out).items()}
         if not dev:
             sys.exit(f"{label}: no held-out runs for {spec}")
         best = max(dev, key=lambda k: preference(dev[k], *k))
         test = found(spec, args.suite).get(best)
         if not test:
             sys.exit(f"{label}: no {args.suite} run at its best held-out setting {best}")
-        if [grade_file(p)["adapter_sha"] for p in test] != [grade_file(p)["adapter_sha"] for p in found(spec, "dev")[best]]:
+        if [grade_file(p)["adapter_sha"] for p in test] != [grade_file(p)["adapter_sha"] for p in found(spec, held_out)[best]]:
             sys.exit(f"{label}: held-out and test scores come from different adapters")
         mats[label], ids = matrix(test, ids)
         rows[label] = {"prompt": best[0], "temperature": best[1], "held_out": round(100 * dev[best], 1),
@@ -313,6 +341,10 @@ def main() -> None:
     c.add_argument("--suite", default="confirm")
     c.add_argument("--draws", type=int, default=10000)
     c.set_defaults(fn=cmd_compare)
+    b = sub.add_parser("best")
+    b.add_argument("--spec", required=True, help="model name as in the file names")
+    b.add_argument("--suite", choices=DEV, required=True)
+    b.set_defaults(fn=cmd_best)
     k = sub.add_parser("knowledge")
     k.add_argument("--name", required=True, help="label for the output file")
     k.add_argument("--student", required=True)

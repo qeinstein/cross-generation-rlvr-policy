@@ -150,10 +150,10 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 - [ ] **13. Find a working prompt for Llama-3.1-8B and OLMo-3-7B**, and a token limit for OLMo, on held-out problems. GPU. Our old Llama pilot failed because the base scored 2.2%, and 41–45% of OLMo teacher answers were still cut off at 4,096 tokens.
 - [ ] **14. Cross-family pilot, one seed each.** GPU. All three pairs below. Drop or fix a pair here, before paying for three seeds.
 - [ ] **15. Qwen2.5-14B → Llama-3.1-8B, three seeds.** GPU. **New model family** and new tokenizer.
-- [ ] **16. OLMo-3-7B RL-Zero-Math → Qwen3-8B, three seeds.** GPU. **The teacher is a different family**, with a different RL recipe.
+- [ ] **16. OLMo-3-7B RL-Zero-Math → Qwen3-8B, three seeds.** GPU. **The teacher is a different family**, with a different RL recipe. Code ready 2026-12-22, queued. This teacher was trained with its own prompt, which asks for `Answer: ...` and not for a box, so every model in this pair reads that prompt.
 - [ ] **17. Qwen2.5-14B → Qwen3.5-9B, three seeds.** GPU. New tokenizer and a new architecture.
 - [ ] **17b. Qwen2.5-7B → Llama-3.1-8B, three seeds.** GPU, queued. Added 2026-12-22. Same idea as step 15 with the smaller teacher, because SimpleRL-Zoo also published an RL version of Llama-3.1-8B itself, so we can say what share of real RL the adapter reaches. The reverse, Llama's RL shift → Qwen3-1.7B, runs with it.
-- [ ] **18. One code pair, three seeds.** GPU. Tests the idea beyond maths.
+- [ ] **18. One code pair, three seeds.** GPU. Tests the idea beyond maths. Code ready 2026-12-22, queued: AceCoder's RL version of Qwen2.5-Coder-7B-Instruct → Qwen3-1.7B, with SFT, DPO and RAST, on HumanEval+, MBPP+ and LiveCodeBench. **The old code numbers should not be used:** under the old plain prompt Qwen3-1.7B-Base mostly wrote placeholders (`# your code here`, `pass`), which is why it scored only 15 on HumanEval+. The new runs use the standard completion prompt and the chat prompt, chosen on held-out MBPP problems.
 
 **How small is it? (Q3)**
 

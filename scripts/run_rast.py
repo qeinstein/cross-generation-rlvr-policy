@@ -27,13 +27,14 @@ sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
 from eval_v2 import SUITES, load_suite  # noqa: E402
+from src.eval_harness import code_suites  # noqa: E402
 from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
 
 
 def out_path(args, temperature: float) -> Path:
     tag = f"__lam{args.lam:g}" + audit.n_tag(args.n, temperature) + (f"__first{args.limit}" if args.limit else "")
     return (audit.OUT_DIR / "generations"
-            / f"{args.name}__{args.stage}__simplerl__T{temperature}__s{args.seed}{tag}.json.gz")
+            / f"{args.name}__{args.stage}__{args.prompt}__T{temperature}__s{args.seed}{tag}.json.gz")
 
 
 def shared_vocab(args):
@@ -116,13 +117,13 @@ def run_vllm(args) -> None:
 
     tok = llm.get_tokenizer()
     items = load_suite(args.stage)[: args.limit]
-    prompts = [audit.build_prompt(it["problem"], "simplerl") for it in items]
+    prompts = [audit.build_prompt(it["problem"], args.prompt) for it in items]
     if args.check:
         check_vllm(llm, args, shared, prompts[:args.max_seqs])
         if not todo:
             return
     params = [SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                             stop_token_ids=audit.CHATML_STOP_IDS)
+                             **audit.stop_rules(args.prompt, suite=args.stage))
               for temp, _ in todo for _ in prompts]
     t0 = time.time()
     all_outs = generate(llm, prompts * len(todo), params, waves=args.spec is not None)
@@ -133,7 +134,7 @@ def run_vllm(args) -> None:
     for k, (temp, out) in enumerate(todo):
         outs = all_outs[k * len(prompts):(k + 1) * len(prompts)]
         audit.write_generations(out, {
-            "model": args.name, "repo": args.student, "stage": args.stage, "prompt": "simplerl", "temperature": temp,
+            "model": args.name, "repo": args.student, "stage": args.stage, "prompt": args.prompt, "temperature": temp,
             "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": prompts[0],
             "rast": vars(args), "teachers": [args.teacher_rl, args.teacher_base], "n": args.n if temp > 0 else 1,
             "wall_sec": round(wall, 1), "wall_sec_shared_by": len(todo),
@@ -150,6 +151,7 @@ def main() -> None:
     ap.add_argument("--name", required=True, help="model label used in the output file name")
     ap.add_argument("--stage", choices=SUITES, required=True, help="dev = MATH train, confirm = MATH-500")
     ap.add_argument("--temperature", type=float, nargs="+", required=True)
+    ap.add_argument("--prompt", default="simplerl", choices=("simplerl", *code_suites.STYLES))
     ap.add_argument("--engine", choices=("vllm", "hf"), default="vllm")
     ap.add_argument("--lam", type=float, default=1.0)
     ap.add_argument("--n", type=int, default=4, help="samples per problem")
@@ -174,6 +176,8 @@ def main() -> None:
         ap.error("--name must not contain '__'")
     if args.adaptive and (args.eager or args.spec is None):
         ap.error("--adaptive needs --spec and CUDA graphs")
+    if args.engine == "hf" and args.prompt != "simplerl":
+        ap.error("the hf engine only knows the maths prompt")
     if args.engine == "vllm":
         return run_vllm(args)
     if len(args.temperature) != 1:

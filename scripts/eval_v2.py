@@ -24,21 +24,26 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
+from src.eval_harness import code_suites  # noqa: E402
 from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
 
 SUITES = {"dev": None, "confirm": None, "gsm8k": "gsm8k", "amc23": "amc23", "aime": "aime_24_26",
-          "olympiad": "olympiadbench"}
+          "olympiad": "olympiadbench", **code_suites.SUITES}
+DEV = ("dev", "code_dev")
 
 
 # Samples per problem. On held-out problems each adapter is one of three seeds, so 2 each gives 6 per problem.
-SAMPLES = {"dev": 4, "confirm": 8, "gsm8k": 1, "amc23": 16, "aime": 8, "olympiad": 2}
+SAMPLES = {"dev": 4, "confirm": 8, "gsm8k": 1, "amc23": 16, "aime": 8, "olympiad": 2,
+           "code_dev": 4, "humaneval": 64, "mbpp": 8, "lcb": 8}
 
 
 def n_samples(suite: str, adapter: bool) -> int:
-    return 2 if suite == "dev" and adapter else SAMPLES[suite]
+    return 2 if suite in DEV and adapter else SAMPLES[suite]
 
 
 def load_suite(suite: str) -> list[dict]:
+    if suite in code_suites.SUITES:
+        return code_suites.load_suite(suite)
     if SUITES[suite] is None:
         return audit.load_problems(suite, 300, 42)
     from src.eval_harness.benchmarks import format_math_prompt, load_benchmark
@@ -143,7 +148,7 @@ def main() -> None:
     ap.add_argument("--suite", choices=SUITES, nargs="+", required=True)
     ap.add_argument("--settings", nargs="+", required=True, metavar="PROMPT:TEMP")
     ap.add_argument("--then", choices=SUITES, nargs="+", default=[], metavar="SUITE",
-                    help="after --suite dev: run these at the prompt and temperature that scored best on dev, per arm")
+                    help="after --suite dev or code_dev: run these at the prompt and temperature that scored best on dev, per arm")
     ap.add_argument("--arms", nargs="+", default=["base"], metavar="NAME=PATH", help="'base' = no adapter")
     ap.add_argument("--n", type=int, default=None, help="samples per problem; default: SAMPLES, by suite")
     ap.add_argument("--seed", type=int, default=42)
@@ -161,8 +166,8 @@ def main() -> None:
         args.spec = 1
     if args.native and (audit.MODELS[args.model] != audit.MODELS["student"] or not args.check):
         ap.error("--native is for the 14B student and needs --check")
-    if args.then and args.suite != ["dev"]:
-        ap.error("--then needs --suite dev")
+    if args.then and args.suite not in (["dev"], ["code_dev"]):
+        ap.error("--then needs --suite dev or code_dev")
 
     arms = dict(a.split("=", 1) if "=" in a else (a, None) for a in args.arms)
     grid = [(s.split(":")[0], float(s.split(":")[1])) for s in args.settings]
@@ -225,7 +230,7 @@ def main() -> None:
         for suite, arm, style, temp, out, n in todo:
             items.setdefault(suite, load_suite(suite))
             sp = SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                                **audit.stop_rules(style, args.model))
+                                **audit.stop_rules(style, args.model, suite))
             prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
             params += [sp] * len(items[suite])
             reqs += [loras.get(arm)] * len(items[suite])
@@ -251,11 +256,11 @@ def main() -> None:
     if args.then:
         from analyze_v2 import grade_many, preference
 
-        grades = grade_many([output("dev", a, *g)[0] for a in arms for g in grid])
+        grades = grade_many([output(args.suite[0], a, *g)[0] for a in arms for g in grid])
         jobs = []
         for fam in dict.fromkeys(map(family, arms)):
             members = [a for a in arms if family(a) == fam]
-            acc = {g: round(sum(grades[output("dev", a, *g)[0]] for a in members) / len(members), 9) for g in grid}
+            acc = {g: round(sum(grades[output(args.suite[0], a, *g)[0]] for a in members) / len(members), 9) for g in grid}
             best = max(acc, key=lambda g: preference(acc[g], *g))
             print(f"[eval] {fam}: best on held-out problems {best[0]} T={best[1]} ({100 * acc[best]:.1f})", flush=True)
             jobs += [(s, a, *best) for s in args.then for a in members]

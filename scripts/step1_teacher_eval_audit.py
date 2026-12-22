@@ -40,6 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.eval_harness import code_suites  # noqa: E402
 from src.eval_harness.benchmarks import format_math_prompt  # noqa: E402
 from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
 from src.eval_harness.math_grader_v2 import math_answers_match_v2  # noqa: E402
@@ -63,6 +64,8 @@ MODELS = {
     "qwen3_8b": "Qwen/Qwen3-8B-Base",
     "olmo_7b": "allenai/Olmo-3-1025-7B",
     "rl_olmo_7b": "allenai/Olmo-3-7B-RL-Zero-Math",
+    "code_7b": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "rl_code_7b": "TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule",
 }
 
 # Verbatim "qwen-boxed" from hkust-nlp/simpleRL-reason (v1), examples/simplelr_math_eval/utils.py. A literal, not
@@ -75,6 +78,13 @@ SIMPLERL_PROMPT = (
 # SimpleRL's simple prompt ("abel"), used to train Qwen2.5-0.5B/1.5B, Llama-3.1-8B and Mistral-7B.
 ABEL_PROMPT = "Question:\n{input}\nAnswer:\nLet's think step by step.\n"
 ABEL_STOPS = ["\nQuestion:"]
+# The chat template of allenai/Olmo-3-7B-RL-Zero-Math, i.e. the prompt it was trained with. It asks for no box.
+OLMO_PROMPT = (
+    "Solve the following math problem step by step. The last line of your response should be the answer to the problem "
+    "in form Answer: $Answer (without quotes) where $Answer is the answer to the problem.\n\n{input}\n\n"
+    "Remember to put your answer on its own line after \"Answer:\""
+)
+MATH_PROMPTS = {"simplerl": SIMPLERL_PROMPT, "abel": ABEL_PROMPT, "olmo": OLMO_PROMPT}
 HARNESS_STOPS = ["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"]
 # These checkpoints list only <|endoftext|> as EOS, so ChatML outputs would run past <|im_end|> without this.
 # A string stop would not work: vLLM strips special tokens from the text it matches against.
@@ -93,18 +103,22 @@ STAGES = {
 
 
 def build_prompt(problem: str, style: str) -> str:
-    if style in ("simplerl", "abel"):
-        return (SIMPLERL_PROMPT if style == "simplerl" else ABEL_PROMPT).format(input=problem)
+    if style in MATH_PROMPTS:
+        return MATH_PROMPTS[style].format(input=problem)
+    if style in code_suites.STYLES:
+        return code_suites.build_prompt(problem, style)
     if style == "harness":
         return format_math_prompt(problem)
     raise ValueError(f"unknown prompt style {style}")
 
 
-def stop_rules(style: str, model: str = "") -> dict:
+def stop_rules(style: str, model: str = "", suite: str = "") -> dict:
     """Stop settings for vLLM. Every model's own end-of-text token always stops too."""
+    if style == "code_completion":
+        return {"stop": code_suites.stop_strings(suite)}
     if style == "simplerl" and "Llama" in MODELS.get(model, ""):
         return {"stop": ["<|im_end|>"]}  # ordinary text to Llama, whose vocabulary has no such token
-    if style == "simplerl":
+    if style in ("simplerl", "code_chat", "olmo"):  # after "olmo" too: adapted Qwen students may end with either token
         return {"stop_token_ids": OTHER_CHATML_STOP_IDS.get(model, CHATML_STOP_IDS)}
     return {"stop": ABEL_STOPS if style == "abel" else HARNESS_STOPS}
 
@@ -308,7 +322,8 @@ def score_file(path: Path) -> tuple[dict, dict[str, dict[str, float]], list[dict
 
 
 def cmd_score(args: argparse.Namespace) -> None:
-    files = sorted((OUT_DIR / "generations").glob("*.json.gz"))
+    files = sorted(p for p in (OUT_DIR / "generations").glob("*.json.gz")
+                   if p.name.split("__")[1] not in code_suites.SUITES)  # code is graded by running it: analyze_v2.py
     if not files:
         sys.exit(f"no generations in {OUT_DIR / 'generations'}; run `gen` first")
     report: dict = {"runs": {}, "paired_differences": {}}

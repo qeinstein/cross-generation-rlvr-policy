@@ -111,7 +111,7 @@ def test_same_tokenizer_gives_the_ordinary_shift(toks, tmp_path, monkeypatch):
     monkeypatch.setattr(cv, "repo_of", lambda pair, role: str(tmp_path / role))
     monkeypatch.setattr(cv, "OUT_DIR", tmp_path / "out")
     problems = [{"id": str(i), "problem": f"Problem {i}: what is {i} + 1?"} for i in range(5)]
-    monkeypatch.setattr(cv, "calibration_problems", lambda seed: problems)
+    monkeypatch.setattr(cv, "calibration_problems", lambda seed, code=False: problems)
     seqs = []
     for k, p in enumerate(problems):
         ids = tok(cv.audit.build_prompt(p["problem"], "simplerl"))["input_ids"]

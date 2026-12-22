@@ -44,6 +44,10 @@ PAIRS = {
     "14b_qwen35": {"student": "qwen35_9b", "rl": "teacher", "base": "teacher_base", "prompts": ("simplerl", "simplerl")},
     "llama8b_1.7b": {"student": "student_1.7b", "rl": "rl_llama_8b", "base": "llama_8b",
                      "prompts": ("simplerl", "abel")},
+    # The teacher was trained with its own prompt, so everyone reads that one.
+    "olmo_8b": {"student": "qwen3_8b", "rl": "rl_olmo_7b", "base": "olmo_7b", "prompts": ("olmo", "olmo")},
+    # Python instead of maths (plan step 18)
+    "code_1.7b": {"student": "student_1.7b", "rl": "rl_code_7b", "base": "code_7b", "style": "code_chat"},
 }
 N_PROMPTS = 256
 
@@ -54,7 +58,8 @@ def repo_of(pair: str, role: str) -> str:
 
 def prompt_style(pair: str, role: str) -> str:
     """Prompt used by the student, or by both teachers."""
-    return PAIRS[pair].get("prompts", ("simplerl", "simplerl"))[role != "student"]
+    style = PAIRS[pair].get("style", "simplerl")
+    return PAIRS[pair].get("prompts", (style, style))[role != "student"]
 
 
 def is_cross(pair: str) -> bool:
@@ -76,8 +81,12 @@ def in_student_tokens(pair: str, p: dict, out, stu_tok) -> tuple[list[int], list
     return prompt, gen + (stop_ids(stu_tok)[:1] if out.finish_reason == "stop" else [])
 
 
-def calibration_problems(seed: int, n: int = N_PROMPTS) -> list[dict]:
-    """MATH train, level >= 2, without MATH-500 and without the held-out dev problems."""
+def calibration_problems(seed: int, n: int = N_PROMPTS, code: bool = False) -> list[dict]:
+    """MATH train, level >= 2, without MATH-500 and without the held-out dev problems. Or prompts for Python code."""
+    if code:
+        from src.eval_harness.code_suites import calibration_problems as code_problems
+
+        return code_problems(seed, n)
     from datasets import load_dataset
 
     def norm(s: str) -> str:
@@ -106,7 +115,7 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
         return
     from vllm import LLM, SamplingParams
 
-    problems = {s: calibration_problems(s) for s in todo}
+    problems = {s: calibration_problems(s, code=args.pair.startswith("code")) for s in todo}
     role = "student" if args.source == "student" else "rl"
     style = prompt_style(args.pair, role)
     llm = LLM(model=repo_of(args.pair, role), dtype="bfloat16", max_model_len=args.cap + 2048,
@@ -234,7 +243,7 @@ def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> No
         sys.exit("the teacher and its base have different vocabularies")
     flat, prompts = [], []
     for s, qs in seqs.items():
-        problems = calibration_problems(s)
+        problems = calibration_problems(s, code=args.pair.startswith("code"))
         flat += qs
         prompts += [audit.build_prompt(problems[q["prompt_idx"]]["problem"], prompt_style(args.pair, "rl")) for q in qs]
     print(f"[v2] matching tokens: {prepare(flat, stu_tok, tea_tok, prompts)}", flush=True)
