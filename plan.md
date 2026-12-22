@@ -147,7 +147,7 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 
 **Across model families (Q4).** This goes first because it is what sets us apart: RAST as published adds token scores directly, so it needs teacher and student to share a vocabulary. Compiling does not. RAST therefore cannot be the reference here; compare against the best base, offline DPO, and how much RL gained in the teacher.
 
-- [ ] **13. Find a working prompt for Llama-3.1-8B and OLMo-3-7B**, and a token limit for OLMo, on held-out problems. GPU. Our old Llama pilot failed because the base scored 2.2%, and 41–45% of OLMo teacher answers were still cut off at 4,096 tokens.
+- [ ] **13. Find a working prompt for Llama-3.1-8B and OLMo-3-7B**, and a token limit for OLMo, on held-out problems. GPU. Our old Llama pilot failed because the base scored 2.2%, and 41–45% of OLMo teacher answers were still cut off at 4,096 tokens. The OLMo half runs last: OLMo-3 needs so much memory per answer that this check alone is estimated at 37 to 160 A100 hours. Nothing else waits for it. It is saved in rounds, so it can be spread over several sessions.
 - [ ] **14. Cross-family pilot, one seed each.** GPU. All three pairs below. Drop or fix a pair here, before paying for three seeds.
 - [ ] **15. Qwen2.5-14B → Llama-3.1-8B, three seeds.** GPU. **New model family** and new tokenizer.
 - [ ] **16. OLMo-3-7B RL-Zero-Math → Qwen3-8B, three seeds.** GPU. **The teacher is a different family**, with a different RL recipe. Code ready 2026-12-22, queued. This teacher was trained with its own prompt, which asks for `Answer: ...` and not for a box, so every model in this pair reads that prompt.

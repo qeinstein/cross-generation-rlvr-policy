@@ -234,3 +234,4 @@ results/adapters/online_ct_opd/*.pt
 results/adapters_v2/**/cache_*.pt
 *.partial.jsonl
 *.part
+*.json.gz.part*of*

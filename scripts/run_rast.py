@@ -26,15 +26,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
 import step1_teacher_eval_audit as audit  # noqa: E402
-from eval_v2 import SUITES, load_suite  # noqa: E402
+from eval_v2 import SAMPLES, SUITES, load_suite  # noqa: E402
 from src.eval_harness import code_suites  # noqa: E402
 from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
 
 
-def out_path(args, temperature: float) -> Path:
-    tag = f"__lam{args.lam:g}" + audit.n_tag(args.n, temperature) + (f"__first{args.limit}" if args.limit else "")
+def out_path(args, temperature: float, prompt: str | None = None, stage: str | None = None, n: int | None = None) -> Path:
+    tag = f"__lam{args.lam:g}" + audit.n_tag(n or args.n, temperature) + (f"__first{args.limit}" if args.limit else "")
     return (audit.OUT_DIR / "generations"
-            / f"{args.name}__{args.stage}__{args.prompt}__T{temperature}__s{args.seed}{tag}.json.gz")
+            / f"{args.name}__{stage or args.stage}__{prompt or args.prompt[0]}__T{temperature}__s{args.seed}{tag}.json.gz")
 
 
 def shared_vocab(args):
@@ -90,9 +90,26 @@ def engine_ok(args) -> Path:
 
 
 def run_vllm(args) -> None:
-    todo = [(t, out_path(args, t)) for t in args.temperature if not audit.already_done(
-        out_path(args, t), repo=args.student, teachers=[args.teacher_rl, args.teacher_base],
-        max_tokens=args.max_tokens, n=args.n if t > 0 else 1)]
+    def missing(jobs: list[tuple]) -> list[tuple]:
+        """(stage, prompt, temperature, samples) -> the same plus the output file, without the finished ones."""
+        out = [(*j, out_path(args, j[2], j[1], j[0], j[3])) for j in jobs]
+        return [j for j in out if not audit.already_done(
+            j[4], repo=args.student, teachers=[args.teacher_rl, args.teacher_base], max_tokens=args.max_tokens,
+            n=j[3] if j[2] > 0 else 1)]
+
+    def then() -> list[tuple]:
+        """The --then suites at the best held-out setting."""
+        from analyze_v2 import grade_many, preference
+
+        files = {(p, t): out_path(args, t, p) for p in args.prompt for t in args.temperature}
+        acc = grade_many(list(files.values()))
+        best = max(files, key=lambda g: preference(acc[files[g]], *g))
+        print(f"[rast] best on held-out problems: {best[0]} T={best[1]} ({100 * acc[files[best]]:.1f})", flush=True)
+        return missing([(s, *best, SAMPLES[s]) for s in args.then])
+
+    todo = missing([(args.stage, p, t, args.n) for p in args.prompt for t in args.temperature])
+    if not todo and args.then and not args.check:
+        todo = then()
     unchecked = args.check and not engine_ok(args).exists()  # e.g. on a new machine that already has the answers
     if not todo and not unchecked:
         return
@@ -107,7 +124,7 @@ def run_vllm(args) -> None:
     _, shared = shared_vocab(args)
     llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
                     max_model_len=args.max_tokens + 2048, tensor_parallel_size=args.tensor_parallel,
-                    seed=audit.engine_seed(args.name, args.stage, [t for t, _ in todo], args.seed),
+                    seed=audit.engine_seed(args.name, [j[:4] for j in todo], args.then, args.seed),
                     max_num_seqs=args.max_seqs, max_num_batched_tokens=args.max_batch_tokens, host_embed=args.host_embed,
                     **speculation(args.spec, args.max_seqs, args.adaptive),
                     **({"enforce_eager": True} if args.eager else {"compilation_config": {
@@ -116,30 +133,35 @@ def run_vllm(args) -> None:
     from vllm import SamplingParams
 
     tok = llm.get_tokenizer()
-    items = load_suite(args.stage)[: args.limit]
-    prompts = [audit.build_prompt(it["problem"], args.prompt) for it in items]
     if args.check:
-        check_vllm(llm, args, shared, prompts[:args.max_seqs])
-        if not todo:
-            return
-    params = [SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                             **audit.stop_rules(args.prompt, suite=args.stage))
-              for temp, _ in todo for _ in prompts]
+        check_vllm(llm, args, shared, [audit.build_prompt(it["problem"], args.prompt[0]) for it in load_suite(args.stage)][:args.max_seqs])
+    while todo:
+        sample(args, llm, tok, shared, todo, SamplingParams)
+        todo = then() if args.then else []
+
+
+def sample(args, llm, tok, shared: int, todo: list[tuple], SamplingParams) -> None:
+    items = {s: load_suite(s)[: args.limit] for s in dict.fromkeys(j[0] for j in todo)}
+    prompts, params = [], []
+    for stage, style, temp, n, _ in todo:
+        prompts += [audit.build_prompt(it["problem"], style) for it in items[stage]]
+        params += [SamplingParams(n=n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
+                                  **audit.stop_rules(style, suite=stage))] * len(items[stage])
     t0 = time.time()
-    all_outs = generate(llm, prompts * len(todo), params, waves=args.spec is not None)
-    wall = time.time() - t0
+    all_outs = generate(llm, prompts, params, waves=args.spec is not None)
+    wall, at = time.time() - t0, 0
     ids = [i for r in all_outs for o in r.outputs for i in o.token_ids]
     print(f"[rast] {len(ids)} tokens in {wall:.0f}s ({len(ids) / wall:.0f} tok/s), "
           f"{sum(i >= shared for i in ids)} student-only tokens", flush=True)
-    for k, (temp, out) in enumerate(todo):
-        outs = all_outs[k * len(prompts):(k + 1) * len(prompts)]
+    for stage, style, temp, n, out in todo:
+        outs, first, at = all_outs[at:at + len(items[stage])], prompts[at], at + len(items[stage])
         audit.write_generations(out, {
-            "model": args.name, "repo": args.student, "stage": args.stage, "prompt": args.prompt, "temperature": temp,
-            "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": prompts[0],
-            "rast": vars(args), "teachers": [args.teacher_rl, args.teacher_base], "n": args.n if temp > 0 else 1,
+            "model": args.name, "repo": args.student, "stage": stage, "prompt": style, "temperature": temp,
+            "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": first,
+            "rast": vars(args), "teachers": [args.teacher_rl, args.teacher_base], "n": n if temp > 0 else 1,
             "wall_sec": round(wall, 1), "wall_sec_shared_by": len(todo),
             "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
-                     for it, r in zip(items, outs)]})
+                     for it, r in zip(items[stage], outs)]})
         print(f"[rast] wrote {out.name}", flush=True)
 
 
@@ -151,7 +173,9 @@ def main() -> None:
     ap.add_argument("--name", required=True, help="model label used in the output file name")
     ap.add_argument("--stage", choices=SUITES, required=True, help="dev = MATH train, confirm = MATH-500")
     ap.add_argument("--temperature", type=float, nargs="+", required=True)
-    ap.add_argument("--prompt", default="simplerl", choices=("simplerl", *code_suites.STYLES))
+    ap.add_argument("--prompt", nargs="+", default=["simplerl"], choices=("simplerl", *code_suites.STYLES))
+    ap.add_argument("--then", choices=SUITES, nargs="+", default=[], metavar="SUITE",
+                    help="afterwards, in the same engine: these suites at the best held-out setting, with their usual samples")
     ap.add_argument("--engine", choices=("vllm", "hf"), default="vllm")
     ap.add_argument("--lam", type=float, default=1.0)
     ap.add_argument("--n", type=int, default=4, help="samples per problem")
@@ -176,7 +200,7 @@ def main() -> None:
         ap.error("--name must not contain '__'")
     if args.adaptive and (args.eager or args.spec is None):
         ap.error("--adaptive needs --spec and CUDA graphs")
-    if args.engine == "hf" and args.prompt != "simplerl":
+    if args.engine == "hf" and args.prompt != ["simplerl"]:
         ap.error("the hf engine only knows the maths prompt")
     if args.engine == "vllm":
         return run_vllm(args)

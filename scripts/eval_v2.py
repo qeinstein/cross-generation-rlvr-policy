@@ -161,9 +161,15 @@ def main() -> None:
                          "the last answers finish. Default: off")
     ap.add_argument("--native", action="store_true",
                     help="Qwen3 14B: build the adapter into the model, one at a time, and let vLLM adapt --spec")
+    ap.add_argument("--adaptive", action="store_true", help="let vLLM choose how many drafts to verify; only without adapters")
+    ap.add_argument("--max-seqs", type=int, default=None, help="answers running side by side; default: by model size")
+    ap.add_argument("--parts", type=int, default=1, metavar="P",
+                    help="draw the samples of every problem in P rounds and save each, so a lost machine costs one round")
     args = ap.parse_args()
     if args.native and args.spec is None:
         args.spec = 1
+    if args.adaptive and (args.spec is None or args.arms != ["base"]):
+        ap.error("--adaptive needs --spec and no adapters")
     if args.native and (audit.MODELS[args.model] != audit.MODELS["student"] or not args.check):
         ap.error("--native is for the 14B student and needs --check")
     if args.then and args.suite not in (["dev"], ["code_dev"]):
@@ -171,7 +177,7 @@ def main() -> None:
 
     arms = dict(a.split("=", 1) if "=" in a else (a, None) for a in args.arms)
     grid = [(s.split(":")[0], float(s.split(":")[1])) for s in args.settings]
-    llm, loras, items = None, {}, {}
+    llm, loras, items, resumed = None, {}, {}, []
 
     def output(suite: str, arm: str, style: str, temp: float) -> tuple[Path, int]:
         n = args.n or n_samples(suite, arms[arm] is not None)
@@ -196,11 +202,12 @@ def main() -> None:
             kw = {"enable_lora": True, "max_loras": min(len(loras), 16), "max_cpu_loras": len(loras) + 1,
                   "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
         mem = audit.engine_memory(args.model, args.gpu_mem_util)
-        kw |= speculation(args.spec, mem["max_num_seqs"], adaptive=args.native)
+        mem["max_num_seqs"] = args.max_seqs or mem["max_num_seqs"]
+        kw |= speculation(args.spec, mem["max_num_seqs"], adaptive=args.native or args.adaptive)
         if args.spec is not None:
             kw["compilation_config"] = graph_limits(args.spec, mem["max_num_seqs"])
         common = dict(model=audit.MODELS[args.model], dtype="bfloat16", max_model_len=args.max_tokens + 2048,
-                      seed=audit.engine_seed(args.model, sorted(arms), args.suite, args.then, grid, args.seed),
+                      seed=audit.engine_seed(args.model, sorted(arms), args.suite, args.then, grid, args.seed, *resumed),
                       enable_prefix_caching=True, **mem, **kw)
         if args.native:
             from src.eval_harness.native_adapter import build_llm
@@ -211,6 +218,71 @@ def main() -> None:
         if args.check and loras:
             check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms.items() if p is not None},
                            [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]])
+
+    def run_in_parts(todo: list[tuple]) -> None:
+        """The same samples in several calls. A finished round survives a crash; the rest is then drawn from a new stream."""
+        from vllm import SamplingParams
+
+        def share(n: int, k: int) -> int:
+            return n // args.parts + (k < n % args.parts)
+
+        def part(out: Path, k: int) -> Path:
+            return out.with_name(f"{out.name}.part{k}of{args.parts}")
+
+        def same(job: tuple, d: dict) -> bool:
+            return (d["repo"], d["max_tokens"], d["adapter_sha"]) == (
+                audit.MODELS[args.model], args.max_tokens, audit.file_hash(arms[job[1]]) if arms[job[1]] else None)
+
+        saved = {}
+        for job in todo:
+            for k in range(args.parts):
+                if part(job[4], k).exists():
+                    saved[job[4], k] = json.loads(part(job[4], k).read_text())
+                    if not same(job, saved[job[4], k]):
+                        sys.exit(f"{part(job[4], k).name} was made with other settings. Move it away.")
+        if saved and llm is None:  # the same engine seed would repeat the random numbers of the saved rounds
+            resumed.append(sorted((p.name, k) for p, k in saved))
+        for k in range(args.parts):
+            now = [job for job in todo if share(job[5], k) and (job[4], k) not in saved]
+            if not now:
+                continue
+            if llm is None:
+                start_engine()
+            prompts, params, reqs = [], [], []
+            for suite, arm, style, temp, out, n in now:
+                items.setdefault(suite, load_suite(suite))
+                prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
+                params += [SamplingParams(n=share(n, k), temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
+                                          **audit.stop_rules(style, args.model, suite))] * len(items[suite])
+                reqs += [loras.get(arm)] * len(items[suite])
+            t0 = time.time()
+            outs = generate(llm, prompts, params, reqs if loras else None, waves=args.spec is not None)
+            tok, wall, at = llm.get_tokenizer(), round(time.time() - t0, 1), 0
+            for suite, arm, style, temp, out, n in now:
+                mine, at = outs[at:at + len(items[suite])], at + len(items[suite])
+                d = {"repo": audit.MODELS[args.model], "max_tokens": args.max_tokens, "wall_sec": wall / len(now),
+                     "adapter_sha": audit.file_hash(arms[arm]) if arms[arm] else None,
+                     "samples": [[audit.sample_record(o, tok) for o in r.outputs] for r in mine]}
+                path = part(out, k)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.with_name(path.name + ".tmp").write_text(json.dumps(d), encoding="utf-8")
+                path.with_name(path.name + ".tmp").replace(path)
+                saved[out, k] = json.loads(path.read_text())
+            n_tok = sum(len(o.token_ids) for r in outs for o in r.outputs)
+            print(f"[eval] round {k + 1}/{args.parts}: {n_tok} tokens in {wall}s ({n_tok / max(wall, 0.1):.0f} tok/s)", flush=True)
+        for suite, arm, style, temp, out, n in todo:
+            items.setdefault(suite, load_suite(suite))
+            got = [saved[out, k] for k in range(args.parts) if share(n, k)]
+            audit.write_generations(out, {
+                "model": out.name.split("__")[0], "repo": audit.MODELS[args.model], "adapter": arms[arm],
+                "adapter_sha": got[0]["adapter_sha"], "n": n, "stage": suite, "prompt": style, "temperature": temp,
+                "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed,
+                "example_prompt": audit.build_prompt(items[suite][0]["problem"], style),
+                "wall_sec": round(sum(d["wall_sec"] for d in got), 1), "wall_sec_shared_by": 1, "spec": args.spec,
+                "rows": [{**it, "samples": [s for d in got for s in d["samples"][i]]} for i, it in enumerate(items[suite])]})
+            print(f"[eval] wrote {out.name}", flush=True)
+            for k in range(args.parts):
+                part(out, k).unlink(missing_ok=True)
 
     def run(jobs: list[tuple[str, str, str, float]]) -> None:
         """Generate every (suite, arm, prompt, temperature) that does not exist yet, in one call."""
@@ -224,6 +296,8 @@ def main() -> None:
                 todo.append((suite, arm, style, temp, out, n))
         if not todo:
             return
+        if args.parts > 1:
+            return run_in_parts(todo)
         if llm is None:
             start_engine()
         prompts, params, reqs = [], [], []

@@ -37,7 +37,7 @@ def speculation(k: int | None, max_seqs: int, adaptive: bool = False) -> dict:
         return {}
     spec = {"method": "suffix", "suffix_decoding_corpus_tokens": CORPUS_TOKENS}
     if adaptive:
-        return {"speculative_config": {**spec, "num_speculative_tokens": 8, "enable_adaptive_verification": True},
+        return {"speculative_config": {**spec, "num_speculative_tokens": max(8, k), "enable_adaptive_verification": True},
                 "attention_backend": "TRITON_ATTN"}
     return {"speculative_config": {**spec, "num_speculative_tokens": max(8, k),
                                    "num_speculative_tokens_per_batch_size": schedule(k, max_seqs)}}
