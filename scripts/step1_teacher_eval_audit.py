@@ -28,6 +28,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 import random
 import re
 import sys
@@ -46,7 +47,8 @@ from src.eval_harness.drafting import generate, graph_limits, speculation  # noq
 from src.eval_harness.math_grader_v2 import math_answers_match_v2  # noqa: E402
 from src.eval_harness.verifiers import extract_boxed, math_answers_match  # noqa: E402
 
-OUT_DIR = REPO_ROOT / "results" / "step1_teacher_eval"
+# Runs in another number format (float16 on a T4) go to a folder of their own, so they are never compared with bf16 runs.
+OUT_DIR = Path(os.environ.get("RLVR_EVAL_DIR") or REPO_ROOT / "results" / "step1_teacher_eval")
 
 MODELS = {
     "teacher": "hkust-nlp/Qwen-2.5-14B-SimpleRL-Zoo",

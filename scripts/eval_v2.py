@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import tempfile
@@ -163,6 +164,8 @@ def main() -> None:
                     help="Qwen3 14B: build the adapter into the model, one at a time, and let vLLM adapt --spec")
     ap.add_argument("--adaptive", action="store_true", help="let vLLM choose how many drafts to verify; only without adapters")
     ap.add_argument("--max-seqs", type=int, default=None, help="answers running side by side; default: by model size")
+    ap.add_argument("--dtype", choices=("bfloat16", "float16"), default="bfloat16",
+                    help="float16 is for GPUs without bf16 (T4). Set RLVR_EVAL_DIR to keep those runs apart")
     ap.add_argument("--parts", type=int, default=1, metavar="P",
                     help="draw the samples of every problem in P rounds and save each, so a lost machine costs one round")
     args = ap.parse_args()
@@ -172,6 +175,8 @@ def main() -> None:
         ap.error("--adaptive needs --spec and no adapters")
     if args.native and (audit.MODELS[args.model] != audit.MODELS["student"] or not args.check):
         ap.error("--native is for the 14B student and needs --check")
+    if args.dtype != "bfloat16" and not os.environ.get("RLVR_EVAL_DIR"):
+        ap.error("--dtype float16 needs RLVR_EVAL_DIR: its results must not mix with the bf16 ones")
     if args.then and args.suite not in (["dev"], ["code_dev"]):
         ap.error("--then needs --suite dev or code_dev")
 
@@ -206,7 +211,7 @@ def main() -> None:
         kw |= speculation(args.spec, mem["max_num_seqs"], adaptive=args.native or args.adaptive)
         if args.spec is not None:
             kw["compilation_config"] = graph_limits(args.spec, mem["max_num_seqs"])
-        common = dict(model=audit.MODELS[args.model], dtype="bfloat16", max_model_len=args.max_tokens + 2048,
+        common = dict(model=audit.MODELS[args.model], dtype=args.dtype, max_model_len=args.max_tokens + 2048,
                       seed=audit.engine_seed(args.model, sorted(arms), args.suite, args.then, grid, args.seed, *resumed),
                       enable_prefix_caching=True, **mem, **kw)
         if args.native:
@@ -276,7 +281,7 @@ def main() -> None:
             audit.write_generations(out, {
                 "model": out.name.split("__")[0], "repo": audit.MODELS[args.model], "adapter": arms[arm],
                 "adapter_sha": got[0]["adapter_sha"], "n": n, "stage": suite, "prompt": style, "temperature": temp,
-                "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed,
+                "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "dtype": args.dtype,
                 "example_prompt": audit.build_prompt(items[suite][0]["problem"], style),
                 "wall_sec": round(sum(d["wall_sec"] for d in got), 1), "wall_sec_shared_by": 1, "spec": args.spec,
                 "rows": [{**it, "samples": [s for d in got for s in d["samples"][i]]} for i, it in enumerate(items[suite])]})
@@ -321,7 +326,7 @@ def main() -> None:
                 "model": out.name.split("__")[0], "repo": audit.MODELS[args.model], "adapter": arms[arm],
                 "adapter_sha": audit.file_hash(arms[arm]) if arms[arm] else None, "n": n, "stage": suite,
                 "prompt": style, "temperature": temp, "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed,
-                "example_prompt": audit.build_prompt(items[suite][0]["problem"], style), "wall_sec": wall,
+                "dtype": args.dtype, "example_prompt": audit.build_prompt(items[suite][0]["problem"], style), "wall_sec": wall,
                 "wall_sec_shared_by": len(todo), "spec": args.spec,
                 "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
                          for it, r in zip(items[suite], part)]})
