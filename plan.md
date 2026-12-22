@@ -73,6 +73,12 @@ SimpleRL-7B on MATH-500, 500 problems x 4 samples. Each row adds one change to t
 - **20 random failures read by hand (old grader):** 16 real mistakes, 4 grader errors (missing degree sign or unit), none cut off.
 - **Consequence:** adapters were compiled from a teacher that was given the wrong prompt. "Student beats teacher" is unsupported until everything is re-run.
 
+### Teacher check, 14B (chat prompt done 2026-12-22, old setup still running)
+
+SimpleRL-14B on MATH-500 with the fixed setup: **80.0** with grader v2, 76.1 with the old grader (95% CI 72.7 to 79.5). Published: 78.2 (RAST) and 80.2 (SimpleRL-Zoo). None of the answers were cut off.
+
+**20 random failures read by hand (old grader):** 15 real mistakes, 3 grader errors that v2 fixes, and 2 that v2 still gets wrong ("12th grade" for `12`, and `3 \pm 2\sqrt{2}` written as two values). So v2 still under-counts a little. We keep it unchanged because the locked Gate 1 rule names it and it treats every arm the same.
+
 Files: `results/step1_teacher_eval/`, also on Hugging Face under `pod_results/step1_teacher_eval/`.
 
 ---
@@ -92,7 +98,7 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 - [ ] **5. Check the other base models.** GPU. Qwen3-1.7B, Qwen2.5-7B and Qwen2.5-14B, both setups. The first two fit an L4.
 - [ ] **6. Prompt check for the students.** GPU. Score each student base with the plain and the chat prompt on held-out problems. If plain wins, we always also report the base at its best prompt. Otherwise part of our gain could just be the adapter teaching the chat format.
 
-**Gate 0:** both teachers score close to their published MATH-500 results (7B: 78.2, passed; 14B: 78.2 in RAST, 80.2 in SimpleRL-Zoo, open), or we can explain the gap.
+**Gate 0:** both teachers score close to their published MATH-500 results, or we can explain the gap. **Passed 2026-12-22:** 7B 76.4 (published 78.2), 14B 80.0 (published 78.2 and 80.2).
 
 **The fixed setup, used for every model from here on ("protocol v2"):** SimpleRL's `qwen-boxed` chat prompt written out literally, 4,096-token limit, top-p 0.95, stop on `<|im_end|>` or `<|endoftext|>`, grader v2, every raw answer saved. Models that do not use Qwen's chat tokens (Llama, OLMo) get their own prompt, chosen on held-out problems.
 
@@ -100,8 +106,8 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 
 **Pairs:** Qwen2.5-7B → Qwen3-1.7B and Qwen2.5-14B → Qwen3-14B. Three seeds.
 
-- [ ] **7. Update the compiler to the fixed setup.** All tokens, raw shift, rank 1. Check two settings once on held-out problems: the 640-token cap on calibration answers, and clipping the shift at 3.0 over the top 32 tokens.
-- [ ] **8. Lock the Gate 1 rule** in `PREREGISTERED_V2.json` and commit it, before any test-set result below exists.
+- [ ] **7. Update the compiler to the fixed setup.** Code done (`scripts/compile_v2.py`), settings check queued. All tokens, raw shift, rank 1. Check two settings once on held-out problems: the 640-token cap on calibration answers, and clipping the shift at 3.0 over the top 32 tokens.
+- [x] **8. Lock the Gate 1 rule** in [`PREREGISTERED_V2.json`](PREREGISTERED_V2.json). Done 2026-12-22, commit `8d245f4`, before any test-set result below existed.
 - [ ] **9. Rebuild the adapters.** GPU. Compiled adapter, offline SFT and offline DPO, all rank 1, on the same 256 prompts.
 - [ ] **10. Pick temperatures on held-out problems.** GPU. Same grid (0 to 1.0) for every arm. Never use a test set, and exclude problems used to build adapters.
 - [ ] **11. Run the 1.7B pair on the test sets.** GPU (A100). All arms in the table below. Cheapest, so it goes first.
