@@ -14,7 +14,7 @@ Existing literature explores **three distinct transport spaces**—**Weight / Ac
 
 ---
 
-## 2. Surveyed Literature Across Five Pillars (32 Papers)
+## 2. Surveyed Literature Across Five Pillars (44 Papers)
 
 ### Pillar A — RLVR & GRPO Foundations (5 Papers)
 
@@ -91,7 +91,9 @@ Existing literature explores **three distinct transport spaces**—**Weight / Ac
 | 41 | **Rethinking Relative Policy Differences** | Wu et al., Oct 2026 | `arXiv:2610.13205` | Analyzes and refines relative policy-difference objectives for strictly **online** cross-scale / cross-generation OPD. Like Proxy OPD, does not quantify generational pretraining absorption above a sharpening null, omits RELEX as a zero-migration baseline, and requires online rollouts rather than offline Rank-1 compilation. |
 | 42 | **Consolidating RLVR Capabilities Across Domains** | Wu et al., Aug–Sep 2026 | `arXiv:2608.27409` | Compares same-base Task Arithmetic vs. Mix RL vs. Multi-Teacher OPD (MOPD) for combining RLVR domain skills. **Crucial limitation:** Task Arithmetic strictly requires all domain experts to share one frozen base initialization $\theta_0$—making it mathematically undefined across base generations, whereas our offline Rank-1 fork compilation enables cross-generation policy algebra across *distinct* previous-generation teachers (e.g., `Qwen2.5` Math + `AceCoder-7B` Code onto `Qwen3-1.7B-Base`). |
 | 43 | **Learning to Steer, Steering to See** | Cai et al., Sep 2026 | `arXiv:2609.34344` | Learns online steering vectors on a single frozen base model to modulate reasoning exploration. Remains strictly single-model and online—no cross-generation pretraining absorption analysis and no offline fork-localized compilation. |
-| 44 | **There Is No Free Lunch in RLVR** | Oct 2026 | `arXiv:2610.39295` | **Theoretical anchor:** Proves that single-model Pass@1-increasing exponential tilts inevitably force a large-$k$ Pass@$k$ crossover below the base model. Directly frames why single-model RLVR, RELEX, and blind all-token OPD collapse `Pass@64`, whereas our cross-generation fork-localized $\Delta_{\mathrm{AF}}$ restricts tilting to top-20% decision forks while anchoring the routine 80% to $M_2^{\mathrm{base}}$, eliminating the large-$k$ crossover. |
+| 44 | **There Is No Free Lunch in RLVR** | Oct 2026 | `arXiv:2610.39295` | **Theoretical anchor:** Proves that single-model Pass@1-increasing exponential tilts inevitably force a large-$k$ Pass@$k$ crossover below the base model. Directly frames why single-model RLVR, RELEX, and blind all-token OPD can compress large-$k$ coverage, and motivates evaluating Fork-20% vs. AllTok-raw on both `avg@k` and `Pass@k` across scales. |
+
+*(Additional late-2026 baselines tracked in [`goal.md`](goal.md) and implemented in [`src/online/`](src/online/) / [`src/compiler/cross_tokenizer.py`](src/compiler/cross_tokenizer.py): **S²D-OPD** [Not Every Token Is Worth Distilling, Sept 2026], **Byte-Prefix Marginalization** [`arXiv:2607.22334`, July 2026], and **Rethinking Cross-Tokenizer OPD** [`arXiv:2610.08448`, Oct 2026].)*
 
 ---
 
@@ -99,24 +101,24 @@ Existing literature explores **three distinct transport spaces**—**Weight / Ac
 
 | Dimension | Proxy OPD (`2607.11505`) & Rel. Policy Diff (`2610.13205`) | Consolidating RLVR (`2608.27409`) | Learning to Steer (`2609.34344`) | No Free Lunch in RLVR (`2610.39295`) | **Ours (Cross-Gen Fork Compilation)** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Measures Generational Absorption ($\Delta_{\mathrm{Gen}}$ vs. Null)?** | No | No | No | No | **Yes** (`Qwen2.5→3`, `OLMo 3` 6-ckpt) |
-| **Benchmarks Zero-Migration RELEX?** | No | No | No | No | **Yes** (`0.6B`, `1.7B`, `4B`, Math & Code) |
-| **Offline Rank-1 Compilation (28–135 s fit, Zero Verifier)?** | No (strictly online) | No | No (online steering) | Theory only | **Yes** (`r=1`, static prefixes, 0 verifiers) |
-| **Cross-Generation Multi-Domain Policy Algebra?** | No | Same-base $\theta_0$ only | Single-model only | No | **Partial** (Math + Code adapters from distinct legacy teachers composed on `Qwen3-1.7B-Base` in `capstone_probe_a_policy_algebra.json`; not part of the paper) |
-| **Eliminates Large-$k$ `Pass@64` Crossover?** | Unverified | Unverified | Unverified | Proves crossover for global tilts | **Not observed in tested fork runs** (fork `Pass@64` ≥ Base at `0.6B`, `1.7B`, `4B` and Code; all-token `4B` drops `-5.0 pp`) |
+| **Measures Generational Absorption ($\Delta_{\mathrm{Gen}}$ vs. Null)?** | No | No | No | No | **Yes** (`Qwen2.5→3`, `OLMo 3` 6-ckpt, `Llama-3.1`, `Qwen3.5`) |
+| **Benchmarks Zero-Migration RELEX?** | No | No | No | No | **Yes** (`0.6B`–`14B`, `OLMo 3`, `Llama-3.1`, `Qwen3.5`, Math & Code) |
+| **Offline Rank-1 Compilation (Zero Verifier)?** | No (strictly online) | No | No (online steering) | Theory only | **Yes** (`r=1`, 256 static prefixes, 0 verifiers, pure BF16) |
+| **Cross-Generation Multi-Domain Policy Algebra?** | No | Same-base $\theta_0$ only | Single-model only | No | **Yes** (Step 17: `OLMo-3-7B` & `Qwen3-8B` additive `Math + Code`, `Fork+Fork` vs. `AllTok+AllTok`) |
+| **Cross-Tokenizer / Cross-Architecture Offline Transfer?** | No (online only) | No | No | No | **Yes** (Steps 18–19: byte-aligned shared-support & BPM across `Qwen2.5 → Llama-3.1`, `OLMo-3 → Qwen3-8B`, `Qwen2.5 → Qwen3.5-9B` DeltaNet) |
 
 ---
 
-## 3. The Core Open Gap Targeted by `PROPOSAL.md`
+## 3. The Core Open Gap Targeted by This Project ([`goal.md`](goal.md) / [`plan.md`](plan.md))
 
 Every 2026 policy-shift method (`Direct-OPD`, `W2S-OPD`, `OPRD`, `Waypoint-OPD`) was designed and tested on **same-generation size scaling** (e.g., `Qwen3-4B` $\to$ `Qwen3-8B`), implicitly assuming the student base model has not already absorbed part of the teacher's RLVR update during newer pretraining.
 
-When upgrading **across base-model generations** (`Qwen2.5` $\to$ `Qwen2.5-Math` / `Qwen3`), generational pretraining shifts $\Delta_{\text{Gen}} = \log \pi_{M_2^{\text{base}}} - \log \pi_{M_1^{\text{base}}}$ overlap with $M_1$'s RLVR shift $\Delta_{\text{RL}} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$:
+When upgrading **across base-model generations** (`Qwen2.5` $\to$ `Qwen3`, `OLMo 3` Stage 1 $\to$ Stage 2, or cross-lab/cross-architecture), generational pretraining shifts $\Delta_{\text{Gen}} = \log \pi_{M_2^{\text{base}}} - \log \pi_{M_1^{\text{base}}}$ overlap with $M_1$'s RLVR shift $\Delta_{\text{RL}} = \log \pi_{M_1^{\text{RL}}} - \log \pi_{M_1^{\text{base}}}$:
 * **Endpoint OPD** (`GKD`, `Sequential OPD`$\to$`RL`) erases pretraining progress wherever $\Delta_{\text{Gen}} > \Delta_{\text{RL}}$.
 * **Blind Policy-Shift OPD** (`Direct-OPD`, `W2S-OPD`) **double-counts** pretraining progress wherever $\mathrm{sign}(\Delta_{\text{RL}})\Delta_{\text{Gen}} > 0$, over-sharpening logits and accelerating entropy collapse.
-* **Residual Policy-Shift Migration (`Res-OPD`)** was proposed to resolve both in a parameter-free, zero-extra-FLOP three-reference update by subtracting out the already-absorbed generational component.
+* **Residual Policy-Shift Migration (`Res-OPD` / $\Delta_{\mathrm{AF}}$)** was initially tested to subtract out the already-absorbed generational component.
 
-*Outcome:* online `Res-OPD` did not beat `Direct-OPD` (`57.6%` vs `59.5%` MATH-500 at `1.7B`) and lost `10.0 pp` of AMC23 `Pass@64`. The paper instead localizes the residual shift to high-entropy decision forks and compiles it offline (see `PAPER.md`).
+*Empirical outcome (Gate A, Step 3):* neither online `Res-OPD` nor offline $\Delta_{\mathrm{AF}}$ outperformed raw $\Delta_{\mathrm{RL}}$ (`Gate A` MATH-500 3-seed avg@8 on `1.7B`: `AllTok-raw 53.61`, `Fork-20% raw 52.68` vs. `AllTok-AF 51.43`, `Fork-20% AF 49.29`; on `4B`: `48.31 / 45.48` vs. `47.07 / 44.94`). Accordingly, absorption is positioned as the **scientific measurement/diagnostic**, while the locked offline compiler (`ForkCompile-Default` in [`src/compiler/default_recipe.py`](src/compiler/default_recipe.py)) compiles the **raw** $\Delta_{\mathrm{RL}}$ shift on top-20% high-entropy decision forks (with `AllTok-raw` evaluated head-to-head across Steps 13–21; see [`README.md`](README.md) and [`paper/main.tex`](paper/main.tex)).
 
 ---
 
