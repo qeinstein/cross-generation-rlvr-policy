@@ -1,0 +1,46 @@
+{
+  "fit": {
+    "method": "rank1_offline_sft",
+    "n_seqs": 256,
+    "epochs": 6,
+    "lr": 0.001,
+    "first_epoch_nll": 0.13212,
+    "last_epoch_nll": 0.03099,
+    "epoch_nlls": [
+      0.13212,
+      0.11159,
+      0.08548,
+      0.05787,
+      0.03879,
+      0.03099
+    ],
+    "fit_sec": 279.27
+  },
+  "seed": 42,
+  "seconds": 279.3,
+  "micro_batch": 8,
+  "config": {
+    "cmd": "fit",
+    "arm": "sft",
+    "name": "sft_lr1e-3",
+    "like": null,
+    "max_new_tokens": 2048,
+    "clip": 3.0,
+    "top_k": 32,
+    "rank": 1,
+    "shift": "rl",
+    "epochs": 6,
+    "lr": 0.001,
+    "beta": 0.1,
+    "micro_batch": 8,
+    "cache_batch": 8,
+    "grad_ckpt": false,
+    "pass_tokens": 7164,
+    "pair": "7b_1.7b",
+    "seeds": [
+      42
+    ],
+    "cap": 2048,
+    "fn": null
+  }
+}

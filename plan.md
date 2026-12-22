@@ -108,7 +108,7 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 
 **Pairs:** Qwen2.5-7B → Qwen3-1.7B and Qwen2.5-14B → Qwen3-14B. Three seeds.
 
-- [ ] **7. Update the compiler to the fixed setup.** Code done (`scripts/compile_v2.py`), settings check queued. All tokens, raw shift, rank 1. Check two settings once on held-out problems: the 640-token cap on calibration answers, and clipping the shift at 3.0 over the top 32 tokens.
+- [x] **7. Update the compiler to the fixed setup.** Done 2026-12-22 (`scripts/compile_v2.py`). All tokens, raw shift, rank 1. Check two settings once on held-out problems: the 640-token cap on calibration answers, and clipping the shift at 3.0 over the top 32 tokens. Result for the 1.7B pair (300 held-out problems, seed 42, mean of T=0.7 and T=1.0): port 74.0 (2,048 tokens, clip 3.0; the other three settings 73.1 to 73.8), SFT 73.3 (lr 1e-3; 72.2 at 3e-4), DPO 72.6 (lr 3e-4; 72.4 at 1e-4, 67.8 at 1e-3). **Warning sign:** the three methods are not separable here: port minus DPO +1.4 [-0.4, +3.2], port minus SFT +0.6 [-1.2, +2.5]. If that holds on MATH-500, Gate 1 fails on "port beats DPO" and the method is not the contribution. The base has no held-out score yet (job 20), so these are not gains.
 - [x] **8. Lock the Gate 1 rule** in [`PREREGISTERED_V2.json`](PREREGISTERED_V2.json). Done 2026-12-22, commit `8d245f4`, before any test-set result below existed.
 - [ ] **9. Rebuild the adapters.** GPU. Compiled adapter, offline SFT and offline DPO, all rank 1, on the same 256 prompts.
 - [ ] **10. Pick temperatures on held-out problems.** GPU. Same grid (0 to 1.0) for every arm. Never use a test set, and exclude problems used to build adapters.
