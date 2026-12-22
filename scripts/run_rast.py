@@ -100,7 +100,8 @@ def run_vllm(args) -> None:
     llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
                     max_model_len=args.max_tokens + 2048,
                     seed=audit.engine_seed(args.name, args.stage, [t for t, _ in todo], args.seed), tensor_parallel_size=args.tensor_parallel,
-                    max_num_seqs=args.max_seqs, **({"enforce_eager": True} if args.eager else {
+                    max_num_seqs=args.max_seqs, max_num_batched_tokens=args.max_batch_tokens,
+                    **({"enforce_eager": True} if args.eager else {
                         "compilation_config": {"mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}}),
                     **({"gpu_memory_utilization": args.gpu_mem_util} if args.gpu_mem_util else {}))
     from vllm import SamplingParams
@@ -150,6 +151,7 @@ def main() -> None:
     ap.add_argument("--tensor-parallel", type=int, default=1)
     ap.add_argument("--gpu-mem-util", type=float, default=None)
     ap.add_argument("--max-seqs", type=int, default=40)
+    ap.add_argument("--max-batch-tokens", type=int, default=1024, help="working memory grows with this; prompts are short")
     ap.add_argument("--eager", action="store_true", help="no CUDA graphs: slower, for debugging")
     ap.add_argument("--check", action="store_true", help="compare vLLM's log-probs with plain forward passes (CPU)")
     args = ap.parse_args()
