@@ -193,6 +193,23 @@ def cmd_compare(args) -> None:
               f"  [{r['prompt']} T={r['temperature']}, seeds {r['per_seed']}, cut off {r['cut_off']}%]")
 
 
+def cmd_knowledge(args) -> None:
+    """Forgetting: each adapter arm (mean of its three seeds) minus the model without an adapter, same questions."""
+    def load(name: str) -> dict:
+        return json.loads((audit.OUT_DIR / "knowledge" / f"{name}.json").read_text())["right"]
+
+    base, rng, out = load(args.student), np.random.default_rng(0), {}
+    for bench, b in base.items():
+        out[bench] = {"base": round(100 * float(np.mean(list(b.values()))), 1), "questions": len(b)}
+        idx = rng.integers(0, len(b), (10000, len(b)))
+        for arm in args.arms:
+            d = np.mean([[load(f"{args.student}+{arm}_s{s}")[bench][q] - b[q] for q in b] for s in SEEDS], axis=0)
+            out[bench][arm] = {"change": round(100 * float(d.mean()), 1),
+                               "ci95": [round(100 * float(v), 1) for v in np.percentile(d[idx].mean(1), [2.5, 97.5])]}
+    (audit.OUT_DIR / f"knowledge_{args.name}.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    print(json.dumps(out, indent=1))
+
+
 def cmd_dev(args) -> None:
     files = sorted(p for p in (audit.OUT_DIR / "generations").glob("*__dev__*.json.gz")
                    if p.name.startswith((args.student + "__", args.student + "+", args.rast + "__")))
@@ -271,6 +288,11 @@ def main() -> None:
     c.add_argument("--suite", default="confirm")
     c.add_argument("--draws", type=int, default=10000)
     c.set_defaults(fn=cmd_compare)
+    k = sub.add_parser("knowledge")
+    k.add_argument("--name", required=True, help="label for the output file")
+    k.add_argument("--student", required=True)
+    k.add_argument("--arms", nargs="+", required=True, help="adapter names without the seed suffix")
+    k.set_defaults(fn=cmd_knowledge)
     for p in (d, g, v, s):
         p.add_argument("--student", required=True)
         p.add_argument("--rast", required=True)

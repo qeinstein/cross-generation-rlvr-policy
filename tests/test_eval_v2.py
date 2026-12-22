@@ -106,3 +106,35 @@ def test_simple_prompt_answers_need_no_box():
     assert not az.grade("the answer is 8", "7", "abel") and not az.grade("the answer is 7", "7", "simplerl")
     assert az.grade("first 7 then \\boxed{7}, not 8", "7", "abel")
     assert az.grade("The answer is: $\\frac{1}{2}$.", "\\frac{1}{2}", "abel")
+
+
+def test_knowledge_takes_the_most_likely_letter(tmp_path, monkeypatch, capsys):
+    from src.eval_harness import benchmarks as bm
+
+    def item(i, gold):
+        return {"id": f"q{i}", "prompt": f"q{i}", "gold_idx": gold, "choice_letters": ["A", "B", "C", "D"]}
+
+    monkeypatch.setattr(bm, "load_benchmark", lambda b: types.SimpleNamespace(items=[item(i, i % 4) for i in range(40)]))
+    monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=SamplingParams))
+    monkeypatch.setattr(ev.audit, "OUT_DIR", tmp_path)
+
+    def tok(text, lp):
+        return types.SimpleNamespace(decoded_token=text, logprob=lp)
+
+    class LLM:
+        def generate(self, prompts, sp, lora_request=None):
+            for p in prompts:
+                gold = "ABCD"[int(p[1:]) % 4]
+                # " X" with the best letter score; "The" is likelier but not a choice; adapters get half wrong
+                best = "D" if lora_request and int(p[1:]) < 20 else gold
+                yield types.SimpleNamespace(outputs=[types.SimpleNamespace(logprobs=[{
+                    0: tok("The", -0.1), 1: tok("A", -3.0), 2: tok(" " + best, -1.0)}])])
+
+    arms = {"base": None}
+    for s in (42, 123, 456):
+        (tmp_path / f"port_s{s}.pt").write_text(str(s))
+        arms[f"port_s{s}"] = str(tmp_path / f"port_s{s}.pt")
+    ev.knowledge(LLM(), {a: a for a in arms if a != "base"}, arms, "student_1.7b")
+    run(monkeypatch, az, "knowledge", "--name", "t", "--student", "student_1.7b", "--arms", "port")
+    r = json.loads((tmp_path / "knowledge_t.json").read_text())["arc_challenge"]
+    assert r["base"] == 100.0 and r["port"]["change"] == -37.5 and r["port"]["ci95"][1] < 0

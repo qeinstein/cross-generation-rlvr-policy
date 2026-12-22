@@ -13,6 +13,7 @@ Adapters run as LoRA modules, not merged into the bf16 weights: merging would ro
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import tempfile
@@ -86,6 +87,36 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) ->
             sys.exit(f"vLLM and the training code disagree about {arm}")
 
 
+def knowledge(llm, loras: dict, arms: dict, model: str) -> None:
+    """Forgetting test: 500 non-maths MMLU questions and ARC-Challenge. The answer is the most likely letter."""
+    from vllm import SamplingParams
+
+    from src.eval_harness.benchmarks import load_benchmark
+
+    items = [(b, it) for b in ("mmlu_500", "arc_challenge") for it in load_benchmark(b).items]
+    sp = SamplingParams(max_tokens=1, temperature=0, logprobs=20)
+    for arm, pt in arms.items():
+        out = audit.OUT_DIR / "knowledge" / f"{model}{'' if pt is None else '+' + arm}.json"
+        want = {"repo": audit.MODELS[model], "adapter_sha": audit.file_hash(pt) if pt else None}
+        if out.exists():
+            have = json.loads(out.read_text())
+            if any(have[k] != v for k, v in want.items()):
+                sys.exit(f"{out.name} was made with another adapter. Move it away or use another name.")
+            continue
+        right: dict[str, dict[str, int]] = {}
+        for (bench, it), o in zip(items, llm.generate([it["prompt"] for _, it in items], sp, lora_request=loras.get(arm))):
+            lp: dict[str, float] = {}
+            for x in o.outputs[0].logprobs[0].values():
+                k = (x.decoded_token or "").strip()
+                lp[k] = max(lp.get(k, -1e9), x.logprob)
+            pred = max(it["choice_letters"], key=lambda c: lp.get(c, -1e9))
+            right.setdefault(bench, {})[it["id"]] = int(pred in lp and it["choice_letters"].index(pred) == it["gold_idx"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({**want, "right": right}), encoding="utf-8")
+        print(f"[eval] knowledge {out.stem}: " + ", ".join(
+            f"{b} {100 * sum(v.values()) / len(v):.1f}" for b, v in right.items()), flush=True)
+
+
 def family(arm: str) -> str:
     """port_s42, port_s123 and port_s456 are one arm built with three seeds."""
     return re.sub(r"_s\d+$", "", arm)
@@ -104,6 +135,7 @@ def main() -> None:
     ap.add_argument("--max-tokens", type=int, default=4096)
     ap.add_argument("--gpu-mem-util", type=float, default=None, help="leave unset on a dedicated GPU")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--knowledge", action="store_true", help="also run the forgetting tests (MMLU, ARC-Challenge)")
     args = ap.parse_args()
     if args.then and args.suite != ["dev"]:
         ap.error("--then needs --suite dev")
@@ -190,6 +222,10 @@ def main() -> None:
             print(f"[eval] {fam}: best on held-out problems {best[0]} T={best[1]} ({100 * acc[best]:.1f})", flush=True)
             jobs += [(s, a, *best) for s in args.then for a in members]
         run(jobs)
+    if args.knowledge:
+        if llm is None:
+            start_engine()
+        knowledge(llm, loras, arms, args.model)
 
 
 if __name__ == "__main__":
