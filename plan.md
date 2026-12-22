@@ -2,7 +2,7 @@
 
 > **This is the only live plan.** Updated 2026-12-22. It replaces the 28-step plan, which is kept as a record in [`archive/plan_v1_history.md`](archive/plan_v1_history.md).
 >
-> **Where we are:** step 2 of 30. Section 3 is the to-do list; follow it from top to bottom.
+> **Where we are:** steps 5 to 11 of 30. Section 3 is the to-do list; follow it from top to bottom.
 >
 > **Do not run `scripts/pod_bootstrap.sh` or `scripts/gpu_pipeline.py`.** They launch the old plan's GPU jobs.
 
@@ -73,9 +73,11 @@ SimpleRL-7B on MATH-500, 500 problems x 4 samples. Each row adds one change to t
 - **20 random failures read by hand (old grader):** 16 real mistakes, 4 grader errors (missing degree sign or unit), none cut off.
 - **Consequence:** adapters were compiled from a teacher that was given the wrong prompt. "Student beats teacher" is unsupported until everything is re-run.
 
-### Teacher check, 14B (chat prompt done 2026-12-22, old setup still running)
+### Teacher check, 14B, and Qwen3-14B-Base (done 2026-12-22)
 
-SimpleRL-14B on MATH-500 with the fixed setup: **80.0** with grader v2, 76.1 with the old grader (95% CI 72.7 to 79.5). Published: 78.2 (RAST) and 80.2 (SimpleRL-Zoo). None of the answers were cut off.
+SimpleRL-14B on MATH-500 with the fixed setup: **80.0** with grader v2, 76.1 with the old grader (95% CI 72.7 to 79.5). Published: 78.2 (RAST) and 80.2 (SimpleRL-Zoo). None of the answers were cut off. With the old prompt and temperature at the same 4,096-token limit it scores 67.0 (grader v2).
+
+Qwen3-14B-Base: **66.5** with the fixed setup (chat prompt, T=1.0), 62.1 with the old prompt and temperature at 4,096 tokens, both grader v2. **20 failures read by hand:** 16 real mistakes, 3 answers that loop until the limit, 1 old-grader error that v2 fixes, none that v2 gets wrong.
 
 **20 random failures read by hand (old grader):** 15 real mistakes, 3 grader errors that v2 fixes, and 2 that v2 still gets wrong ("12th grade" for `12`, and `3 \pm 2\sqrt{2}` written as two values). So v2 still under-counts a little. We keep it unchanged because the locked Gate 1 rule names it and it treats every arm the same.
 
@@ -87,12 +89,12 @@ Files: `results/step1_teacher_eval/`, also on Hugging Face under `pod_results/st
 
 Do the steps from top to bottom. Do not start a step until the one before it is ticked. A **gate** is a stop sign: if it fails, we stop and rethink instead of moving on. Every step marked **GPU** needs approval before it spends money.
 
-**You are here: step 2.**
+**You are here: steps 5 to 11**, running back to back on one A100.
 
 ### Stage 0: Trustworthy measurement
 
 - [x] **1. Check the 7B teacher.** Done 2026-12-22: 57.6 → 76.4 with the right setup and grader v2. Published: 78.2.
-- [ ] **2. Check the 14B teacher and Qwen3-14B-Base.** GPU (A100). Old setup against fixed setup, MATH-500. Read 20 failed outputs per model.
+- [x] **2. Check the 14B teacher and Qwen3-14B-Base.** Done 2026-12-22: teacher 80.0, base 66.5. 20 failed outputs read for each.
 - [x] **3. Build grader v2.** `src/eval_harness/math_grader_v2.py`. Accepts degree signs, units, `x=5`, matrices and re-ordered solution lists; stays strict on intervals and real mistakes. Old scores keep the old grader.
 - [x] **4. Build decode-time RAST.** `src/eval_harness/rast.py`, run with `scripts/run_rast.py`. Tested on tiny models only; not yet run on real ones.
 - [ ] **5. Check the other base models.** GPU. Qwen3-1.7B, Qwen2.5-7B and Qwen2.5-14B, both setups. The first two fit an L4.
@@ -150,6 +152,7 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 - [ ] **15. Qwen2.5-14B → Llama-3.1-8B, three seeds.** GPU. **New model family** and new tokenizer.
 - [ ] **16. OLMo-3-7B RL-Zero-Math → Qwen3-8B, three seeds.** GPU. **The teacher is a different family**, with a different RL recipe.
 - [ ] **17. Qwen2.5-14B → Qwen3.5-9B, three seeds.** GPU. New tokenizer and a new architecture.
+- [ ] **17b. Qwen2.5-7B → Llama-3.1-8B, three seeds.** GPU, queued. Added 2026-12-22. Same idea as step 15 with the smaller teacher, because SimpleRL-Zoo also published an RL version of Llama-3.1-8B itself, so we can say what share of real RL the adapter reaches. The reverse, Llama's RL shift → Qwen3-1.7B, runs with it.
 - [ ] **18. One code pair, three seeds.** GPU. Tests the idea beyond maths.
 
 **How small is it? (Q3)**
@@ -159,6 +162,8 @@ Do the steps from top to bottom. Do not start a step until the one before it is 
 **A real RL reference (second half of Q2)**
 
 - [ ] **20. Train proper RL on Qwen3-1.7B-Base.** GPU, the most expensive step, so get a cost estimate first. Follow the published SimpleRL recipe until held-out accuracy stops improving. The old "100% GRPO" run (80 steps of 4 prompts) does not count. Report what share of its gain the adapter reaches and what each costs, and say clearly that compiling needs an existing teacher.
+
+- [ ] **20b. Use published RL runs as the reference.** GPU, queued. Added 2026-12-22; costs no training. SimpleRL-Zoo released RL versions of several bases, trained the same way as our teachers. Compile the 7B shift into Qwen2.5-1.5B and compare with the published Qwen2.5-1.5B-SimpleRL (their MATH-500: 29.6 → 59.0). If this works well, step 20 may not be needed. Later: the same shift back into Qwen2.5-7B itself, which shows how much a small adapter can hold when nothing is lost in the move.
 
 **What is the thing that moves? (Q5)**
 
