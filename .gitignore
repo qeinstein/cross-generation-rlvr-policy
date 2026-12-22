@@ -231,8 +231,10 @@ results/adapters/olmo3_s1_rl_teacher_s42.pt
 results/adapters/online_ct_opd/*.pt
 
 # Large or temporary files from the v2 runs
-results/adapters_v2/**/cache_*.pt
+results/adapters_v2/**/cache_shift*.pt
 *.partial.jsonl
 *.part
 *.json.gz.part*of*
 results/adapters_v2/**/*.pt
+# the calibration answers are small and exist nowhere else
+!results/adapters_v2/**/cache_rollouts_*.pt
