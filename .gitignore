@@ -224,3 +224,13 @@ __marimo__/
 supplementary_anonymous.zip
 
 bppaper.txt
+
+# Adapters over GitHub's 100 MB file limit. All are on Hugging Face, verified by sha256:
+# Fluxx08/cross-generation-rlvr-artifacts, under adapters/ and pod_results/adapters/
+results/adapters/olmo3_s1_rl_teacher_s42.pt
+results/adapters/online_ct_opd/*.pt
+
+# Large or temporary files from the v2 runs
+results/adapters_v2/**/cache_*.pt
+*.partial.jsonl
+*.part
