@@ -48,8 +48,9 @@ def grade_file(path: Path) -> dict:
     return out
 
 
-def gen_path(model: str, suite: str, prompt: str, temp: float, seed: int = 42, tag: str = "") -> Path:
-    return audit.OUT_DIR / "generations" / f"{model}__{suite}__{prompt}__T{temp}__s{seed}{tag}.json.gz"
+def gen_path(model: str, suite: str, prompt: str, temp: float, tag: str = "") -> Path:
+    n = 4 if suite == "dev" else 8  # the lock asks for at least 8 samples per problem on test sets
+    return audit.OUT_DIR / "generations" / f"{model}__{suite}__{prompt}__T{temp}__s42{tag}{audit.n_tag(n, temp)}.json.gz"
 
 
 def arm_paths(arm: str, name: str, args, suite: str, prompt: str, temp: float) -> list[Path]:

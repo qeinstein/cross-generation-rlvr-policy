@@ -17,6 +17,10 @@
           "truncated": 19.0,
           "boxed": 82.2,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            56.1,
+            63.1
+          ],
           "acc_harness_grader_ci95": [
             54.0,
             61.2
@@ -31,6 +35,10 @@
           "truncated": 3.1,
           "boxed": 96.5,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            62.9,
+            69.6
+          ],
           "acc_harness_grader_ci95": [
             60.2,
             67.0
@@ -45,6 +53,10 @@
           "truncated": 2.5,
           "boxed": 96.9,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            62.9,
+            69.6
+          ],
           "acc_harness_grader_ci95": [
             60.2,
             67.0
@@ -70,6 +82,10 @@
           "truncated": 26.4,
           "boxed": 74.4,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            60.4,
+            68.1
+          ],
           "acc_harness_grader_ci95": [
             57.6,
             65.5
@@ -84,6 +100,10 @@
           "truncated": 0.9,
           "boxed": 99.1,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            73.0,
+            79.5
+          ],
           "acc_harness_grader_ci95": [
             69.0,
             76.0
@@ -98,6 +118,10 @@
           "truncated": 0.4,
           "boxed": 99.6,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            73.1,
+            79.7
+          ],
           "acc_harness_grader_ci95": [
             69.2,
             76.2
@@ -123,6 +147,10 @@
           "truncated": 16.8,
           "boxed": 84.7,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            64.8,
+            73.4
+          ],
           "acc_harness_grader_ci95": [
             63.3,
             72.0
@@ -137,6 +165,10 @@
           "truncated": 2.2,
           "boxed": 97.5,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            71.8,
+            79.4
+          ],
           "acc_harness_grader_ci95": [
             69.1,
             77.3
@@ -151,6 +183,10 @@
           "truncated": 1.8,
           "boxed": 97.6,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            71.8,
+            79.4
+          ],
           "acc_harness_grader_ci95": [
             69.1,
             77.3
@@ -176,6 +212,10 @@
           "truncated": 14.2,
           "boxed": 87.7,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            61.3,
+            70.1
+          ],
           "acc_harness_grader_ci95": [
             59.8,
             68.9
@@ -190,6 +230,10 @@
           "truncated": 1.8,
           "boxed": 97.4,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            65.9,
+            74.2
+          ],
           "acc_harness_grader_ci95": [
             63.9,
             72.6
@@ -204,6 +248,10 @@
           "truncated": 1.2,
           "boxed": 97.7,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            66.2,
+            74.3
+          ],
           "acc_harness_grader_ci95": [
             64.2,
             72.9
@@ -229,6 +277,10 @@
           "truncated": 22.2,
           "boxed": 78.1,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            69.2,
+            78.6
+          ],
           "acc_harness_grader_ci95": [
             67.6,
             77.0
@@ -243,6 +295,10 @@
           "truncated": 0.5,
           "boxed": 99.5,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            83.2,
+            89.9
+          ],
           "acc_harness_grader_ci95": [
             79.5,
             87.3
@@ -257,6 +313,10 @@
           "truncated": 0.3,
           "boxed": 99.6,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            83.2,
+            89.9
+          ],
           "acc_harness_grader_ci95": [
             79.5,
             87.3
@@ -282,6 +342,10 @@
           "truncated": 22.3,
           "boxed": 77.9,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            68.5,
+            77.8
+          ],
           "acc_harness_grader_ci95": [
             66.7,
             76.2
@@ -296,6 +360,10 @@
           "truncated": 0.6,
           "boxed": 99.4,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            82.8,
+            89.6
+          ],
           "acc_harness_grader_ci95": [
             79.2,
             86.9
@@ -310,11 +378,80 @@
           "truncated": 0.2,
           "boxed": 99.6,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            82.9,
+            89.7
+          ],
           "acc_harness_grader_ci95": [
             79.3,
             86.9
           ],
           "mean_tokens": 597.1
+        }
+      }
+    },
+    "teacher__confirm__harness__T0.7__s42": {
+      "model": "teacher",
+      "stage": "confirm",
+      "prompt": "harness",
+      "temperature": 0.7,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 814.2,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 58.5,
+          "acc_grader_v2": 60.7,
+          "acc_first_boxed": 58.5,
+          "acc_last_number_fallback": 61.7,
+          "truncated": 18.2,
+          "boxed": 84.2,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            57.1,
+            64.2
+          ],
+          "acc_harness_grader_ci95": [
+            54.8,
+            62.1
+          ],
+          "mean_tokens": 448.7
+        },
+        "2048": {
+          "acc_harness_grader": 64.1,
+          "acc_grader_v2": 66.8,
+          "acc_first_boxed": 64.0,
+          "acc_last_number_fallback": 67.0,
+          "truncated": 2.2,
+          "boxed": 97.2,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            63.5,
+            70.2
+          ],
+          "acc_harness_grader_ci95": [
+            60.6,
+            67.6
+          ],
+          "mean_tokens": 523.3
+        },
+        "4096": {
+          "acc_harness_grader": 64.2,
+          "acc_grader_v2": 67.0,
+          "acc_first_boxed": 64.1,
+          "acc_last_number_fallback": 67.2,
+          "truncated": 1.3,
+          "boxed": 97.4,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            63.6,
+            70.3
+          ],
+          "acc_harness_grader_ci95": [
+            60.7,
+            67.7
+          ],
+          "mean_tokens": 560.2
         }
       }
     },
@@ -335,6 +472,10 @@
           "truncated": 24.4,
           "boxed": 75.8,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            63.8,
+            71.3
+          ],
           "acc_harness_grader_ci95": [
             60.7,
             68.4
@@ -349,6 +490,10 @@
           "truncated": 1.1,
           "boxed": 98.9,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            76.5,
+            82.9
+          ],
           "acc_harness_grader_ci95": [
             72.5,
             79.3
@@ -363,6 +508,10 @@
           "truncated": 0.0,
           "boxed": 99.4,
           "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            76.8,
+            83.0
+          ],
           "acc_harness_grader_ci95": [
             72.7,
             79.5
@@ -380,11 +529,25 @@
         7.3
       ]
     },
+    "teacher_7b__confirm__harness__T0.7__s42 @2048 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.6,
+      "ci95": [
+        5.2,
+        8.1
+      ]
+    },
     "teacher_7b__confirm__harness__T0.7__s42 @4096 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
       "points": 5.9,
       "ci95": [
         4.7,
         7.3
+      ]
+    },
+    "teacher_7b__confirm__harness__T0.7__s42 @4096 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.6,
+      "ci95": [
+        5.2,
+        8.1
       ]
     },
     "teacher_7b__confirm__simplerl__T1.0__s42 @768 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
@@ -394,11 +557,25 @@
         6.2
       ]
     },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @768 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.7,
+      "ci95": [
+        2.4,
+        6.9
+      ]
+    },
     "teacher_7b__confirm__simplerl__T1.0__s42 @2048 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
       "points": 14.9,
       "ci95": [
         12.4,
         17.4
+      ]
+    },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @2048 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 16.6,
+      "ci95": [
+        14.0,
+        19.1
       ]
     },
     "teacher_7b__confirm__simplerl__T1.0__s42 @4096 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
@@ -408,11 +585,25 @@
         17.6
       ]
     },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @4096 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 16.7,
+      "ci95": [
+        14.1,
+        19.4
+      ]
+    },
     "teacher_7b__dev__harness__T0.7__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768": {
       "points": 5.7,
       "ci95": [
         4.1,
         7.4
+      ]
+    },
+    "teacher_7b__dev__harness__T0.7__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.6,
+      "ci95": [
+        4.9,
+        8.5
       ]
     },
     "teacher_7b__dev__harness__T0.7__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768": {
@@ -422,7 +613,21 @@
         7.4
       ]
     },
+    "teacher_7b__dev__harness__T0.7__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.6,
+      "ci95": [
+        4.9,
+        8.5
+      ]
+    },
     "teacher_7b__dev__harness__T1.0__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": -3.3,
+      "ci95": [
+        -5.8,
+        -0.9
+      ]
+    },
+    "teacher_7b__dev__harness__T1.0__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
       "points": -3.3,
       "ci95": [
         -5.8,
@@ -436,11 +641,25 @@
         3.2
       ]
     },
+    "teacher_7b__dev__harness__T1.0__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 1.0,
+      "ci95": [
+        -1.7,
+        3.7
+      ]
+    },
     "teacher_7b__dev__harness__T1.0__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768": {
       "points": 0.9,
       "ci95": [
         -1.7,
         3.5
+      ]
+    },
+    "teacher_7b__dev__harness__T1.0__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 1.2,
+      "ci95": [
+        -1.4,
+        3.9
       ]
     },
     "teacher_7b__dev__simplerl__T0.7__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768": {
@@ -450,11 +669,25 @@
         7.3
       ]
     },
+    "teacher_7b__dev__simplerl__T0.7__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.8,
+      "ci95": [
+        2.1,
+        7.5
+      ]
+    },
     "teacher_7b__dev__simplerl__T0.7__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768": {
       "points": 15.8,
       "ci95": [
         12.8,
         19.0
+      ]
+    },
+    "teacher_7b__dev__simplerl__T0.7__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 17.6,
+      "ci95": [
+        14.5,
+        20.9
       ]
     },
     "teacher_7b__dev__simplerl__T0.7__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768": {
@@ -464,11 +697,25 @@
         19.0
       ]
     },
+    "teacher_7b__dev__simplerl__T0.7__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 17.6,
+      "ci95": [
+        14.5,
+        20.9
+      ]
+    },
     "teacher_7b__dev__simplerl__T1.0__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768": {
       "points": 3.8,
       "ci95": [
         1.2,
         6.3
+      ]
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.1,
+      "ci95": [
+        1.5,
+        6.7
       ]
     },
     "teacher_7b__dev__simplerl__T1.0__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768": {
@@ -478,11 +725,95 @@
         18.5
       ]
     },
+    "teacher_7b__dev__simplerl__T1.0__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 17.2,
+      "ci95": [
+        14.2,
+        20.3
+      ]
+    },
     "teacher_7b__dev__simplerl__T1.0__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768": {
       "points": 15.5,
       "ci95": [
         12.6,
         18.6
+      ]
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 17.2,
+      "ci95": [
+        14.2,
+        20.4
+      ]
+    },
+    "teacher__confirm__harness__T0.7__s42 @2048 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 5.7,
+      "ci95": [
+        4.4,
+        7.1
+      ]
+    },
+    "teacher__confirm__harness__T0.7__s42 @2048 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.2,
+      "ci95": [
+        4.8,
+        7.6
+      ]
+    },
+    "teacher__confirm__harness__T0.7__s42 @4096 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 5.8,
+      "ci95": [
+        4.5,
+        7.2
+      ]
+    },
+    "teacher__confirm__harness__T0.7__s42 @4096 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.2,
+      "ci95": [
+        4.9,
+        7.8
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @768 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 6.2,
+      "ci95": [
+        3.9,
+        8.6
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @768 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 7.0,
+      "ci95": [
+        4.7,
+        9.3
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @2048 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 17.6,
+      "ci95": [
+        14.6,
+        20.5
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @2048 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 19.1,
+      "ci95": [
+        16.2,
+        21.9
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @4096 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 17.7,
+      "ci95": [
+        14.8,
+        20.6
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @4096 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 19.2,
+      "ci95": [
+        16.4,
+        22.1
       ]
     }
   }

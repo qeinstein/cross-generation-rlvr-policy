@@ -73,7 +73,7 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
 
     problems = {s: calibration_problems(s) for s in todo}
     llm = LLM(model=repo_of(args.pair, "student" if args.source == "student" else "rl"), dtype="bfloat16",
-              max_model_len=args.cap + 1536, gpu_memory_utilization=0.90, enable_prefix_caching=True)
+              max_model_len=args.cap + 2048, gpu_memory_utilization=0.90, enable_prefix_caching=True)
     reqs = [(s, k, audit.build_prompt(p["problem"], "simplerl")) for s in todo for k, p in enumerate(problems[s])]
     t0 = time.time()
     outs = llm.generate(
@@ -138,7 +138,11 @@ def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
     def path(s: int) -> Path:
         return OUT_DIR / args.pair / f"cache_shift_s{s}_m{args.cap}_k{args.top_k}.pt"
 
-    out = {s: torch.load(path(s), weights_only=False) for s in args.seeds if path(s).exists()}
+    def fresh(s: int) -> bool:  # rebuilt rollouts make the cache stale
+        r = rollout_path(args.pair, "student", s, args.cap)
+        return path(s).exists() and (not r.exists() or path(s).stat().st_mtime >= r.stat().st_mtime)
+
+    out = {s: torch.load(path(s), weights_only=False) for s in args.seeds if fresh(s)}
     todo = [s for s in args.seeds if s not in out]
     if todo:
         n_vocab, pad = _shared_vocab(args.pair)
@@ -195,7 +199,17 @@ def cmd_fit(args: argparse.Namespace) -> None:
     def path(s: int) -> Path:
         return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
 
-    todo = [s for s in args.seeds if not path(s).with_suffix(".json").exists()]
+    settings = {k: getattr(args, k) for k in
+                ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap")}
+    todo = []
+    for s in args.seeds:
+        if path(s).with_suffix(".json").exists():
+            have = json.loads(path(s).with_suffix(".json").read_text())["config"]
+            bad = {k: (have.get(k), v) for k, v in settings.items() if have.get(k) != v}
+            if bad:
+                sys.exit(f"{path(s).name} was built with other settings (have, want): {bad}. Use another --name.")
+        else:
+            todo.append(s)
     if not todo:
         print("[v2] adapters exist, skipping")
         return
@@ -218,7 +232,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
                 return fit_rank_adapter_kl(
                     student, adapters, seqs, targets, shared_vocab=n_vocab, pad_token_id=pad, epochs=args.epochs,
                     batch_size=16, micro_batch_size=mb, lr=args.lr or 1e-3, eta_min=1e-5, warmup_frac=0.10,
-                    grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=True, device=_device(),
+                    grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=args.lr is None, device=_device(),
                     restore_best_epoch=True, stage_name=f"{args.arm} s{s}")
         else:
             rolls = {src: {q["prompt_idx"]: q for q in cut(

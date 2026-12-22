@@ -78,3 +78,27 @@ def test_slicing_equals_a_shorter_limit(pair, monkeypatch):
         assert a["g_len"] == b["g_len"] <= 10 and torch.equal(a["ids"], b["ids"])
         for k in ("lp_m2", "lp_m1_base", "lp_m1_rl"):
             assert torch.allclose(a[k], b[k], atol=0.15), k  # bf16, different padding
+
+
+def test_same_name_with_other_settings_is_refused(pair, monkeypatch):
+    run(monkeypatch, "--arm", "port", "--epochs", "1")
+    run(monkeypatch, "--arm", "port", "--epochs", "1")  # same settings: skipped quietly
+    with pytest.raises(SystemExit, match="other settings"):
+        run(monkeypatch, "--arm", "port", "--epochs", "1", "--clip", "1000")
+
+
+def test_generation_files_with_other_settings_are_refused(tmp_path):
+    a = cv.audit
+    p = tmp_path / "x.json.gz"
+    a.write_generations(p, {"repo": "m", "max_tokens": 4096, "rows": [{"samples": [{}] * 4}]})
+    assert a.already_done(p, repo="m", max_tokens=4096, n=4)
+    assert not a.already_done(tmp_path / "missing.json.gz", n=4)
+    with pytest.raises(SystemExit):
+        a.already_done(p, n=8)
+
+
+def test_run_seeds_and_adapter_seeds_never_share_samples():
+    a = cv.audit
+    starts = [a.sampling_seed(s, arm) for s in (42, 43) for arm in ("base", "port_s42", "port_s123", "port_s456")]
+    used = [s + i for s in starts for i in range(64)]
+    assert len(set(used)) == len(used)

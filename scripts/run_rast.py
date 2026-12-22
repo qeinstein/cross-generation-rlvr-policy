@@ -30,7 +30,7 @@ from eval_v2 import SUITES, load_suite  # noqa: E402
 
 
 def out_path(args, temperature: float) -> Path:
-    tag = f"__lam{args.lam:g}" + (f"__first{args.limit}" if args.limit else "")
+    tag = f"__lam{args.lam:g}" + audit.n_tag(args.n, temperature) + (f"__first{args.limit}" if args.limit else "")
     return (audit.OUT_DIR / "generations"
             / f"{args.name}__{args.stage}__simplerl__T{temperature}__s{args.seed}{tag}.json.gz")
 
@@ -77,15 +77,16 @@ def check_vllm(llm, args, shared: int, prompts: list[str]) -> None:
 
 
 def run_vllm(args) -> None:
-    todo = [(t, out_path(args, t)) for t in args.temperature if not out_path(args, t).exists()]
+    todo = [(t, out_path(args, t)) for t in args.temperature if not audit.already_done(
+        out_path(args, t), repo=args.student, teachers=[args.teacher_rl, args.teacher_base],
+        max_tokens=args.max_tokens, n=args.n if t > 0 else 1)]
     if not todo:
-        print("[rast] all outputs exist, skipping")
         return
     from src.eval_harness.rast_vllm import build_llm
 
     _, shared = shared_vocab(args)
     llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
-                    max_model_len=args.max_tokens + 1024, gpu_memory_utilization=args.gpu_mem_util, seed=args.seed,
+                    max_model_len=args.max_tokens + 2048, gpu_memory_utilization=args.gpu_mem_util, seed=args.seed,
                     tensor_parallel_size=args.tensor_parallel, enforce_eager=True, max_num_seqs=128)
     from vllm import SamplingParams
 
@@ -97,7 +98,7 @@ def run_vllm(args) -> None:
     for temp, out in todo:
         t0 = time.time()
         outs = llm.generate(prompts, SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95,
-                                                    max_tokens=args.max_tokens, seed=args.seed,
+                                                    max_tokens=args.max_tokens, seed=audit.sampling_seed(args.seed),
                                                     stop_token_ids=audit.CHATML_STOP_IDS))
         wall = time.time() - t0
         ids = [i for r in outs for o in r.outputs for i in o.token_ids]
@@ -106,7 +107,8 @@ def run_vllm(args) -> None:
         audit.write_generations(out, {
             "model": args.name, "repo": args.student, "stage": args.stage, "prompt": "simplerl", "temperature": temp,
             "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": prompts[0],
-            "rast": vars(args), "wall_sec": round(wall, 1),
+            "rast": vars(args),
+            "teachers": [args.teacher_rl, args.teacher_base], "n": args.n if temp > 0 else 1, "wall_sec": round(wall, 1),
             "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
                      for it, r in zip(items, outs)]})
         print(f"[rast] wrote {out.name}", flush=True)

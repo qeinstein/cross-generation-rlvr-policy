@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import json
 import random
 import re
@@ -111,6 +112,37 @@ def sample_record(o, tok) -> dict:
             "cut": {str(m): tok.decode(ids[:m], skip_special_tokens=True) if len(ids) > m else None for m in LIMITS}}
 
 
+def sampling_seed(seed: int, arm: str = "") -> int:
+    """vLLM gives sample i the seed `seed + i`, so consecutive run seeds would repeat each other's samples.
+
+    Adapters named ..._s123 also get their own samples, so that averaging over adapter seeds averages over sampling too.
+    """
+    m = re.search(r"_s(\d+)$", arm)
+    return seed * 100_003 + (int(m.group(1)) * 1009 if m else 0)
+
+
+def n_tag(n: int, temp: float) -> str:
+    return "" if n == 4 or temp == 0 else f"__n{n}"
+
+
+def already_done(path: Path, **want) -> bool:
+    """True if this output exists with the same settings; stop if it exists with different ones."""
+    if not path.exists():
+        return False
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        have = json.load(f)
+    have.setdefault("n", len(have["rows"][0]["samples"]))
+    bad = {k: (have.get(k), v) for k, v in want.items() if have.get(k) != v}
+    if bad:
+        sys.exit(f"{path.name} was made with other settings (have, want): {bad}. Move it away or use another name.")
+    print(f"[gen] exists, skipping: {path.name}", flush=True)
+    return True
+
+
+def file_hash(path: str | Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+
+
 def write_generations(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -126,29 +158,29 @@ def cmd_gen(args: argparse.Namespace) -> None:
     todo = []
     for style, temp in cfg["settings"]:
         path = OUT_DIR / "generations" / f"{args.model}__{args.stage}__{style}__T{temp}__s{args.seed}.json.gz"
-        if path.exists():
-            print(f"[step1] exists, skipping: {path.name}", flush=True)
-        else:
+        n = cfg["n"] if temp > 0 else 1
+        if not already_done(path, repo=MODELS[args.model], max_tokens=cfg["max_tokens"], n=n):
             todo.append((style, temp, path))
     if not todo:
         return
 
     from vllm import LLM, SamplingParams
 
-    items = load_problems(args.stage, args.n_dev, args.seed)
+    items = load_problems(args.stage, args.n_dev, 42)  # always the same held-out problems
     repo = MODELS[args.model]
     llm = LLM(model=repo, dtype="bfloat16", max_model_len=cfg["max_tokens"] + 2048, seed=args.seed,
               gpu_memory_utilization=args.gpu_mem_util, enable_prefix_caching=True)
     tok = llm.get_tokenizer()
     for style, temp, path in todo:
         chat = style == "simplerl"
-        sp = SamplingParams(n=cfg["n"] if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=cfg["max_tokens"], seed=args.seed,
+        sp = SamplingParams(n=cfg["n"] if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=cfg["max_tokens"],
+                            seed=sampling_seed(args.seed),
                             stop=None if chat else HARNESS_STOPS, stop_token_ids=CHATML_STOP_IDS if chat else None)
         t0 = time.time()
         outs = llm.generate([build_prompt(it["problem"], style) for it in items], sp)
         write_generations(path, {
             "model": args.model, "repo": repo, "stage": args.stage, "prompt": style, "temperature": temp,
-            "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed,
+            "top_p": 0.95, "max_tokens": cfg["max_tokens"], "seed": args.seed, "n": sp.n,
             "example_prompt": build_prompt(items[0]["problem"], style), "wall_sec": round(time.time() - t0, 1),
             "rows": [{**it, "samples": [sample_record(o, tok) for o in req.outputs]} for it, req in zip(items, outs)]})
         print(f"[step1] wrote {path.name} in {time.time() - t0:.0f}s", flush=True)
@@ -217,10 +249,12 @@ def score_file(path: Path) -> tuple[dict, dict[str, dict[str, float]], list[dict
             for k, v in acc.items():
                 cols.setdefault(k, []).append(v)
         r = {k: round(100 * mean(mean(v) for v in rows), 1) for k, rows in cols.items()}
+        r["acc_grader_v2_ci95"] = bootstrap_ci([mean(v) for v in cols["acc_grader_v2"]])
         r["acc_harness_grader_ci95"] = bootstrap_ci([mean(v) for v in cols["acc_harness_grader"]])
         r["mean_tokens"] = round(mean(min(s["n_tokens"], lim) for row in d["rows"] for s in row["samples"]), 1)
         table[str(lim)] = r
-        by_problem[str(lim)] = {row["id"]: mean(v) for row, v in zip(d["rows"], cols["acc_harness_grader"])}
+        by_problem[str(lim)] = {g: {row["id"]: mean(v) for row, v in zip(d["rows"], cols[c])}
+                                for g, c in (("old", "acc_harness_grader"), ("v2", "acc_grader_v2"))}
     meta = {k: d[k] for k in ("model", "stage", "prompt", "temperature", "max_tokens", "seed", "wall_sec")}
     return {**meta, "by_token_limit": table}, by_problem, failures
 
@@ -236,7 +270,7 @@ def cmd_score(args: argparse.Namespace) -> None:
         report["runs"][name], scores[name], failures = score_file(path)
         for lim, r in report["runs"][name]["by_token_limit"].items():
             print(f"{name} @{lim}: acc={r['acc_harness_grader']} {r['acc_harness_grader_ci95']} "
-                  f"grader_v2={r['acc_grader_v2']} first_box={r['acc_first_boxed']} "
+                  f"grader_v2={r['acc_grader_v2']} {r['acc_grader_v2_ci95']} first_box={r['acc_first_boxed']} "
                   f"fallback={r['acc_last_number_fallback']} truncated={r['truncated']} boxed={r['boxed']} "
                   f"stopped_early={r['stopped_by_string_before_box']} tokens={r['mean_tokens']}", flush=True)
         # A fixed-seed random sample, one per problem, so the hand-read is not cherry-picked.
@@ -263,9 +297,10 @@ def cmd_score(args: argparse.Namespace) -> None:
             for lim, sc in scores[other].items():
                 if other == name and lim == "768":
                     continue
-                diff = [sc[p] - ref[p] for p in ref]
-                report["paired_differences"][f"{other} @{lim} minus {name} @768"] = {
-                    "points": round(100 * mean(diff), 1), "ci95": bootstrap_ci(diff)}
+                for grader, tag in (("old", ""), ("v2", " (grader v2)")):
+                    diff = [sc[grader][p] - ref[grader][p] for p in ref[grader]]
+                    report["paired_differences"][f"{other} @{lim} minus {name} @768{tag}"] = {
+                        "points": round(100 * mean(diff), 1), "ci95": bootstrap_ci(diff)}
     out = OUT_DIR / "summary.json"
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"\nwrote {out}\nwrote failure samples to {OUT_DIR / 'failures'}")

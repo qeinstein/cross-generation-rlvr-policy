@@ -55,19 +55,22 @@ def check_adapter(llm, req, repo: str, pt: str, prompts: list[str]) -> None:
     from src.compiler.rank_adapter import attach_rank_adapters, load_rank_adapters
 
     m = load_text_causal_lm(repo, device="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
-    load_rank_adapters(attach_rank_adapters(
-        m, rank=next(iter(torch.load(pt, weights_only=True).values()))["lora_A"].shape[0]), pt)
-    gaps = []
+    ads = attach_rank_adapters(m, rank=next(iter(torch.load(pt, weights_only=True).values()))["lora_A"].shape[0])
+    load_rank_adapters(ads, pt)
+    gaps, gaps_off = [], []  # vLLM against the training code with the adapter, and with it switched off
     for o in outs:
         p, g = list(o.prompt_token_ids), list(o.outputs[0].token_ids)
-        with torch.inference_mode():
-            lp = torch.log_softmax(m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float(), -1)
-        ref = lp[range(len(g)), g]
-        gaps += [abs(float(a) - d[t].logprob) for a, d, t in zip(ref, o.outputs[0].logprobs, g)]
+        for scale, into in ((1.0, gaps), (0.0, gaps_off)):
+            for ad in ads.values():
+                ad.scale = scale
+            with torch.inference_mode():
+                lp = torch.log_softmax(m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float(), -1)
+            into += [abs(float(a) - d[t].logprob) for a, d, t in zip(lp[range(len(g)), g], o.outputs[0].logprobs, g)]
     changed = sum(a.outputs[0].token_ids != b.outputs[0].token_ids for a, b in zip(outs, base))
-    print(f"[eval] adapter check: mean |log-prob gap| {sum(gaps) / len(gaps):.4f}, max {max(gaps):.4f} over "
+    gap, off = sum(gaps) / len(gaps), sum(gaps_off) / len(gaps)
+    print(f"[eval] adapter check: mean |log-prob gap| {gap:.4f} (adapter off: {off:.4f}), max {max(gaps):.4f} over "
           f"{len(gaps)} tokens; adapter changed {changed}/{len(prompts)} greedy answers", flush=True)
-    if sum(gaps) / len(gaps) > 0.05:
+    if gap > 0.05 or gap > 0.5 * off:
         sys.exit("vLLM and the training code disagree about the adapter")
 
 
@@ -91,11 +94,13 @@ def main() -> None:
         for arm, pt in arms:
             name = args.model if pt is None else f"{args.model}+{arm}"
             for style, temp in settings:
-                out = audit.OUT_DIR / "generations" / f"{name}__{suite}__{style}__T{temp}__s{args.seed}.json.gz"
-                if not out.exists():
+                out = audit.OUT_DIR / "generations" / (
+                    f"{name}__{suite}__{style}__T{temp}__s{args.seed}{audit.n_tag(args.n, temp)}.json.gz")
+                if not audit.already_done(out, repo=audit.MODELS[args.model], max_tokens=args.max_tokens,
+                                          n=args.n if temp > 0 else 1,
+                                          **({"adapter_sha": audit.file_hash(pt)} if pt else {})):
                     jobs.append((suite, name, arm, pt, style, temp, out))
     if not jobs:
-        print("[eval] all outputs exist, skipping")
         return
 
     from vllm import LLM, SamplingParams
@@ -125,7 +130,7 @@ def main() -> None:
     for suite, name, arm, pt, style, temp, out in jobs:
         chat = style == "simplerl"
         sp = SamplingParams(n=args.n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                            seed=args.seed, stop=None if chat else audit.HARNESS_STOPS,
+                            seed=audit.sampling_seed(args.seed, arm), stop=None if chat else audit.HARNESS_STOPS,
                             stop_token_ids=audit.CHATML_STOP_IDS if chat else None)
         spans.append((len(prompts), len(prompts) + len(items[suite])))
         prompts += [audit.build_prompt(it["problem"], style) for it in items[suite]]
@@ -138,7 +143,8 @@ def main() -> None:
         rows = [{**it, "samples": [audit.sample_record(o, tok) for o in req.outputs]}
                 for it, req in zip(items[suite], outs[a:b])]
         audit.write_generations(out, {
-            "model": name, "repo": audit.MODELS[args.model], "adapter": pt, "stage": suite, "prompt": style,
+            "model": name, "repo": audit.MODELS[args.model], "adapter": pt,
+            "adapter_sha": audit.file_hash(pt) if pt else None, "n": args.n if temp > 0 else 1, "stage": suite, "prompt": style,
             "temperature": temp, "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed,
             "example_prompt": prompts[a], "wall_sec": wall, "wall_sec_shared_by": len(jobs), "rows": rows})
         print(f"[eval] wrote {out.name}", flush=True)
