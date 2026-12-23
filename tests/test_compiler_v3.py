@@ -43,7 +43,7 @@ def test_union_targets_equal_a_dense_calculation(pair, monkeypatch):
     run(monkeypatch, "--arm", "port", "--name", "u", "--epochs", "3", "--lr", "0.003", "--reshuffle", "--support", "union", "--clip", "2")
     fit = json.loads((out / "u_s42.json").read_text())["fit"]
     assert fit["last_kl"] < fit["kl_init"]
-    seqs = torch.load(out / "cache_shift_union_s42_m64_k16.pt", weights_only=False)
+    seqs = torch.load(out / "cache_shift_s42_m64_k16_union.pt", weights_only=False)
     targets, kls = cv.union_targets(seqs, 2.0), []
     for q, t in zip(seqs[:4], targets):
         stu, rl, base = (dense(pair / r, q) for r in ("student", "rl", "base"))

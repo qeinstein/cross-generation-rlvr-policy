@@ -254,8 +254,8 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
     union = getattr(args, "support", "top") == "union"
 
     def path(s: int) -> Path:
-        tag = ("" if source == "student" else f"{source}_") + ("union_" if union else "")
-        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}.pt"
+        tag = ("" if source == "student" else f"{source}_")
+        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}.pt"
 
     def fresh(s: int) -> bool:  # rebuilt rollouts make the cache stale
         r = rollout_path(args.pair, source, s, args.cap)
@@ -367,11 +367,12 @@ def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> No
         _free()
 
 
-def loop_start(gen: list[int], block: int = 64, repeated: float = 0.65) -> int:
+def loop_start(gen: list[int], block: int = 64, repeated: float = 0.75) -> int:
     """Where an answer only repeats itself until its end; its length if it does not.
 
     A place is a repeat when its next 8 tokens already came earlier in the answer. Walks back from the end while at
-    least 65% of a block of 64 are repeats, so loops of any length are found and their first pass is kept.
+    least 75% of a block of 64 are repeats, so loops of any length are found and their first pass is kept.
+    A list of some 50 or more cases that differ only in their numbers also counts as a loop near its end.
     """
     seen, rep = set(), []
     for i in range(len(gen) - 7):

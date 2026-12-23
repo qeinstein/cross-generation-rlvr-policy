@@ -163,6 +163,10 @@ def test_loops_are_found_and_normal_text_is_kept():
         gen = text[:500] + text[500:500 + period] * (1200 // period + 1)
         assert 500 <= cv.loop_start(gen) <= 500 + period + 64  # the first pass stays
     assert cv.loop_start(([5, 6, 7] * 700)[:2048]) <= 3  # nothing but a loop
+    cases = [tok for i in range(30) for tok in [*range(6000, 6026), *g.sample(range(10), 4)]]  # a list of cases, each with new numbers
+    for end in range(200, len(cases), 50):
+        assert cv.loop_start(text[:300] + cases[:end]) == 300 + end
+    assert cv.loop_start(text[:300] + cases, repeated=0.65) < 300 + len(cases)  # the first threshold cut such lists
     q = lambda gen: {"ids": torch.tensor([1, 2] + gen), "p_len": 2, "g_len": len(gen), "lp_m2": torch.zeros(len(gen), 4), "prompt_idx": 0}
     loop = (text[:100] + [5, 6, 7] * 400)[:1000]
     out, info = cv.clean([q(text[:1000]), q(text[:3]), q(loop), q(loop[:999])], 900 + 100)
