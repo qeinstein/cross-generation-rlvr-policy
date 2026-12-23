@@ -106,3 +106,5 @@ def test_tune_judges_every_build_at_its_own_best_temperature(tmp_path, monkeypat
     monkeypatch.setattr(sys, "argv", argv + ["flat", "missing"])
     with pytest.raises(SystemExit, match="missing"):
         az.main()
+    with pytest.raises(SystemExit, match="only T=0"):  # tuning files hold another number of samples than final runs
+        az.found("stu+peak_s42", "dev")
