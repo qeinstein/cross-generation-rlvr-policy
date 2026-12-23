@@ -13,19 +13,25 @@ import torch
 
 
 def rast_logits(student: torch.Tensor, teacher_rl: torch.Tensor, teacher_base: torch.Tensor, *,
-                lam: float, shared_vocab: int) -> torch.Tensor:
+                lam: float, shared_vocab: int, clip: float = 0.0, top: int = 0) -> torch.Tensor:
     """Shifted next-token logits, shape (B, V_student). lam=0 returns the student's logits unchanged.
 
     The teachers' logits are normalised first. That is identical to the raw-logit formula when every token is
     shared, and keeps student-only tokens (which get no shift) on a comparable scale when some are not.
     """
+    # clip and top (0 = off, the published method) give the compiler's training target instead: the shift limited to
+    # +-clip, and only the student's `top` most likely shared tokens can be chosen.
     if lam == 0.0:
         return student.float()
     out = student.float().clone()
     n = shared_vocab
     rl = torch.log_softmax(teacher_rl[:, :n].float(), -1).to(out.device)
     base = torch.log_softmax(teacher_base[:, :n].float(), -1).to(out.device)
-    out[:, :n] += lam * (rl - base)
+    shift = lam * (rl - base)
+    out[:, :n] += shift.clamp(-clip, clip) if clip else shift
+    if top:
+        keep = student[:, :n].float().topk(top, dim=-1).indices.to(out.device)
+        out = torch.full_like(out, float("-inf")).scatter(-1, keep, out.gather(-1, keep))
     return out
 
 

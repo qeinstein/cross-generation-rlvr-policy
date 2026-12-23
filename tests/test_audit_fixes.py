@@ -208,3 +208,20 @@ def test_cross_union_equals_the_ordinary_union_with_one_tokenizer(tmp_path, monk
             assert x[i] == pytest.approx(y[i], abs=0.2)
     assert n > 200
     assert abs(float(torch.cat(cv.union_targets([b], 3.0)).sum(-1).mean()) - 1) < 1e-5
+
+
+def test_rast_with_the_compilers_limits_is_the_training_target():
+    from src.compiler.targets import build_target_probs
+    from src.eval_harness.rast import rast_logits
+
+    torch.manual_seed(3)
+    st, rl, ba = (4 * torch.randn(9, 100) for _ in range(3))
+    got = torch.softmax(rast_logits(st, rl, ba, lam=1.0, shared_vocab=90, clip=3.0, top=32), -1)
+    lp = [torch.log_softmax(x[:, :90], -1) for x in (st, rl, ba)]
+    top = lp[0].topk(32, dim=-1).indices
+    q = {"lp_m2": lp[0].gather(-1, top), "lp_m1_rl": lp[1].gather(-1, top), "lp_m1_base": lp[2].gather(-1, top),
+         "top_idx": top, "g_len": 9, "ent_m2": torch.zeros(9)}
+    want = build_target_probs([q], shift_mode="raw_rl", mask_mode="alltok", clip_val=3.0, seed=0)[0][0]
+    assert torch.allclose(got.gather(-1, top), want.float(), atol=1e-5) and abs(float(got.sum()) - 9) < 1e-4
+    plain = rast_logits(st, rl, ba, lam=1.0, shared_vocab=90)
+    assert torch.equal(plain, rast_logits(st, rl, ba, lam=1.0, shared_vocab=90, clip=0.0, top=0)) and torch.isfinite(plain).all()

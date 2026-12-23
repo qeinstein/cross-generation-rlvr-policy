@@ -21,7 +21,7 @@ ROLES = ("student", "rl", "base")
 
 
 def build_llm(student: str, teacher_rl: str, teacher_base: str, *, lam: float, shared_vocab: int, host_embed: bool = False,
-              dtype: str = "bfloat16", **kw):
+              dtype: str = "bfloat16", clip: float = 0.0, top: int = 0, **kw):
     """A vLLM engine that samples from the RAST distribution."""
     # The model class is registered in this process only, so the engine has to live here too.
     os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
@@ -29,7 +29,7 @@ def build_llm(student: str, teacher_rl: str, teacher_base: str, *, lam: float, s
 
     ModelRegistry.register_model("RastForCausalLM", RastForCausalLM)
     rast = {"rl": teacher_rl, "base": teacher_base, "lam": lam, "shared_vocab": shared_vocab,
-            "host_embed": host_embed}
+            "host_embed": host_embed, "clip": clip, "top": top}
     return LLM(model=student, dtype=dtype, enable_prefix_caching=True,
                hf_overrides={"architectures": ["RastForCausalLM"], "rast": rast}, **kw)
 
@@ -66,7 +66,8 @@ class RastForCausalLM(nn.Module):
         from src.eval_harness.rast import rast_logits
 
         lg = [getattr(self, r).compute_logits(h) for r, h in zip(ROLES, hidden_states.split(self.sizes, -1))]
-        return rast_logits(*lg, lam=self.rast["lam"], shared_vocab=self.rast["shared_vocab"])
+        return rast_logits(*lg, lam=self.rast["lam"], shared_vocab=self.rast["shared_vocab"],
+                           clip=self.rast["clip"], top=self.rast["top"])
 
     def load_weights(self, weights) -> set[str]:
         def role(item) -> str:

@@ -215,3 +215,24 @@ def test_adapters_from_before_the_new_options_still_count_as_done(pair, monkeypa
     run(monkeypatch, "--arm", "port", "--name", "again", "--like", "port")
     with pytest.raises(SystemExit, match="other settings"):
         run(monkeypatch, "--arm", "port", "--epochs", "1", "--reshuffle")
+
+
+def test_kl_on_other_answers_and_scaled_copies(pair, monkeypatch, capsys):
+    out = pair / "out" / "7b_1.7b"
+    run(monkeypatch, "--arm", "port", "--name", "a", "--epochs", "4", "--lr", "0.003", "--reshuffle", "--clean", "--top-k", "32",
+        "--teacher-dtype", "float32")
+    fit = json.loads((out / "a_s42.json").read_text())["fit"]
+
+    def call(*argv):
+        monkeypatch.setattr(sys, "argv", ["compile_v2.py", *argv, "--pair", "7b_1.7b", "--cap", "64"])
+        capsys.readouterr()
+        cv.main()
+        return capsys.readouterr().out
+
+    call("scale", "--name", "a", "--factors", "0", "1", "1.5")
+    a, b = (torch.load(out / f"{n}_s42.pt", weights_only=True) for n in ("a", "a_x1.5"))
+    assert all(torch.equal(a[k]["lora_A"], b[k]["lora_A"]) and torch.allclose(1.5 * a[k]["lora_B"], b[k]["lora_B"]) for k in a)
+    lines = [x for x in call("kl", "--names", "a_s42", "a_x0_s42", "a_x1_s42", "--on-seed", "42").splitlines() if "KL" in x]
+    kls = [float(x.split(" without, ")[1].split()[0]) for x in lines]
+    assert kls[0] == kls[2] == pytest.approx(fit["last_kl"], abs=2e-3)  # its own training answers: the number the fit reports
+    assert kls[1] == pytest.approx(fit["kl_init"], abs=0.02)  # switched off, it is the plain student

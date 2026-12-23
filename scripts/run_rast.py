@@ -59,10 +59,11 @@ def check_vllm(llm, args, shared: int, prompts: list[str]):
     outs = [(list(o.prompt_token_ids), list(o.outputs[0].token_ids),
              [x[t].logprob for t, x in zip(o.outputs[0].token_ids, o.outputs[0].logprobs)])
             for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=48, logprobs=0))][:4]
-    return BackgroundCheck(judge_vllm, outs, (args.student, args.teacher_rl, args.teacher_base), args.lam, shared, args.dtype)
+    return BackgroundCheck(judge_vllm, outs, (args.student, args.teacher_rl, args.teacher_base), args.lam, shared, args.dtype, args.clip, args.top)
 
 
-def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int, dtype: str = "bfloat16") -> None:
+def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int, dtype: str = "bfloat16",
+               clip: float = 0.0, top: int = 0) -> None:
     """The engine's answers against three independent forward passes in transformers.
 
     SimpleRL's 7B is stored in float32 and rounding it to bf16 removes part of what RL changed. A bf16 engine is
@@ -84,7 +85,7 @@ def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int, dtype: 
         del m
     gaps, same, moved, total = [], 0, 0, 0
     for (_, g, lps), st, rl, ba in zip(outs, *lg):
-        ref = torch.log_softmax(rast_logits(st, rl, ba, lam=lam, shared_vocab=shared), -1)
+        ref = torch.log_softmax(rast_logits(st, rl, ba, lam=lam, shared_vocab=shared, clip=clip, top=top), -1)
         gaps += [abs(float(ref[i, t]) - lps[i]) for i, t in enumerate(g)]
         same += int((ref.argmax(-1) == torch.tensor(g)).sum())
         moved += int((st.argmax(-1) != torch.tensor(g)).sum())
@@ -95,13 +96,13 @@ def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int, dtype: 
         sys.exit("the vLLM engine does not match the reference formula")
 
 
-ENGINE_MODE = ("eager", "spec", "adaptive", "host_embed", "max_seqs", "dtype")
+ENGINE_MODE = ("eager", "spec", "adaptive", "host_embed", "max_seqs", "dtype", "clip", "top")
 
 
 def engine_ok(args) -> Path:
     """Records which engine mode passed --check for these models. Runs without --check use that mode only."""
     key = "_".join(m.split("/")[-1] for m in (args.student, args.teacher_rl, args.teacher_base))
-    return audit.OUT_DIR / f"rast_engine_ok__{key}{'' if args.dtype == 'bfloat16' else '__' + args.dtype}.json"
+    return audit.OUT_DIR / f"rast_engine_ok__{key}{'' if args.dtype == 'bfloat16' else '__' + args.dtype}{f'__clip{args.clip:g}_top{args.top}' if args.clip or args.top else ''}.json"
 
 
 def run_vllm(args) -> None:
@@ -140,7 +141,7 @@ def run_vllm(args) -> None:
     llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
                     max_model_len=args.max_tokens + 2048, tensor_parallel_size=args.tensor_parallel,
                     seed=audit.engine_seed(args.name, [j[:4] for j in todo], args.then, args.seed),
-                    max_num_seqs=args.max_seqs, max_num_batched_tokens=args.max_batch_tokens, host_embed=args.host_embed, dtype=args.dtype,
+                    max_num_seqs=args.max_seqs, max_num_batched_tokens=args.max_batch_tokens, host_embed=args.host_embed, dtype=args.dtype, clip=args.clip, top=args.top,
                     **speculation(args.spec, args.max_seqs, args.adaptive),
                     **({"enforce_eager": True} if args.eager else {"compilation_config": {
                         "mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY", **graph_limits(args.spec, args.max_seqs)}}),
@@ -217,6 +218,8 @@ def main() -> None:
                     help="afterwards, in the same engine: these suites at the best held-out setting, with their usual samples")
     ap.add_argument("--engine", choices=("vllm", "hf"), default="vllm")
     ap.add_argument("--lam", type=float, default=1.0)
+    ap.add_argument("--clip", type=float, default=0.0, help="limit the shift to +-CLIP, as the compiler does. 0 = off")
+    ap.add_argument("--top", type=int, default=0, help="only the student's TOP most likely tokens, as the compiler does. 0 = off")
     ap.add_argument("--dtype", choices=("bfloat16", "float16"), default="bfloat16",
                     help="float16 steps are 8 times finer: for teachers stored in float32, whose RL changes bf16 rounds away")
     ap.add_argument("--n", type=int, default=4, help="samples per problem")
@@ -245,6 +248,8 @@ def main() -> None:
         ap.error("the hf engine only knows the maths prompt")
     if (args.dtype == "float16") != ("float16" in args.name) or args.dtype == "float16" and args.engine != "vllm":
         ap.error("float16 needs the vllm engine, and exactly its runs have float16 in --name, to keep the answers apart")
+    if bool(args.clip or args.top) != ("target" in args.name) or (args.clip or args.top) and args.engine != "vllm":
+        ap.error("--clip and --top need the vllm engine, and exactly those runs have 'target' in --name")
     if args.engine == "vllm":
         return run_vllm(args)
     if len(args.temperature) != 1:
