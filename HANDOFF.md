@@ -1,6 +1,6 @@
 # Handoff: how to pick this research up again
 
-Paused 2026-12-22 for lack of compute. [`plan.md`](plan.md) is the only live plan; this page only says how to restart.
+Paused 2026-12-22 for lack of compute; expected to resume in January or February 2027. On 2026-12-22/23 Colab was asked for an A100, then also an L4, for the two tests below. None was free, so nothing ran. [`plan.md`](plan.md) is the only live plan; this page only says how to restart.
 
 ## Where it stopped
 
@@ -9,18 +9,21 @@ Paused 2026-12-22 for lack of compute. [`plan.md`](plan.md) is the only live pla
 - **Not known yet:** whether our method beats DPO. On 300 held-out problems: port 74.0, SFT 73.3, DPO 72.6. Port minus DPO is +1.4 [-0.4, +3.2], so they are not separable. The base model has no held-out score yet.
 - **Lost, must be run again:** the temperature runs (job 18). The T4/float16 check on Kaggle was also stopped without results; it is optional.
 
-## Do this first: 3 to 6 A100 hours
+## Do this first: two tests, about 6 to 11 A100 hours
 
-Job files are in [`scripts/gpu_queue/jobs_a100/`](scripts/gpu_queue/README.md). Finished outputs are skipped. Run in this order:
+They decide whether the rest is worth paying for. Run only these, then stop and look. Job files are in [`scripts/gpu_queue/jobs_tests_a100/`](scripts/gpu_queue/README.md), in this order. Finished outputs are skipped.
 
-| Job | What it does |
-|---|---|
-| 11 | Checks that RAST works on a real GPU (never done yet) |
-| 18, 19, 20 | Held-out temperature runs for the adapters, RAST and the base |
-| 21, 22 | Final MATH-500 test, then the same for RAST |
-| 23 | Applies the locked Gate 1 rule in `PREREGISTERED_V2.json` to this pair |
+| Test | Job | What it does |
+|---|---|---|
+| 1 | 11 | Checks that RAST works on a real GPU (never done yet) |
+| 1 | 18, 19, 20 | Held-out temperature runs for the adapters, RAST and the base |
+| 1 | 21, 22 | Final MATH-500 test, then the same for RAST |
+| 1 | 23 | Our method against DPO, SFT and the base, then the locked Gate 1 rule in `PREREGISTERED_V2.json` for this pair |
+| 2 | 24, 25, 26 | Moves the same shift into Qwen2.5-1.5B and compares it with that model's published RL version |
 
-Then the 14B pair: jobs 35 to 38. **Gate 1 needs both pairs.** If port does not beat DPO, stop and rethink before paying for the rest.
+On a 24 GB card use `jobs_tests_l4/`: the same tests without RAST. If test 1 is a tie with DPO but test 2 looks good, try one cross-family pair against DPO before paying for the full plan.
+
+If both look good, continue with the 14B pair: jobs 35 to 38. **Gate 1 needs both pairs.** If port does not beat DPO, Gate 1 fails: rethink before paying for the rest.
 
 ## What to rent
 
@@ -41,7 +44,7 @@ Then the 14B pair: jobs 35 to 38. **Gate 1 needs both pairs.** If port does not 
 - RL training on Qwen3-1.7B (step 20). Do a short trial first to learn the real cost.
 - The permutation test (step 25) and the token analysis (step 23).
 
-Not audited yet: the simple-prompt change for the 1.5B pair (commit `27171c5`), and the last job edits that save answers partway.
+The jobs for the two tests were audited on 2026-12-23 and found correct on paper; none has run on a real GPU in its current form.
 
 ## Traps we already hit
 

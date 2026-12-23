@@ -89,7 +89,7 @@ Files: `results/step1_teacher_eval/`, also on Hugging Face under `pod_results/st
 
 Do the steps from top to bottom. Do not start a step until the one before it is ticked. A **gate** is a stop sign: if it fails, we stop and rethink instead of moving on. Every step marked **GPU** needs approval before it spends money.
 
-**You are here: steps 6 and 10. The research is on hold since 2026-12-22** until more compute is available; nothing is running. All nine final 1.7B adapters exist (step 9, 1.7B half). Colab ended the L4 session while the laptop slept, and the temperature run (step 10) was lost, so step 10 comes next. The job lists are in [`scripts/gpu_queue/`](scripts/gpu_queue/README.md).
+**You are here: steps 6 and 10. The research is on hold since 2026-12-22** until more compute is available, probably January or February 2027; nothing is running. Start with the two tests in [`HANDOFF.md`](HANDOFF.md). All nine final 1.7B adapters exist (step 9, 1.7B half). Colab ended the L4 session while the laptop slept, and the temperature run (step 10) was lost, so step 10 comes next. The job lists are in [`scripts/gpu_queue/`](scripts/gpu_queue/README.md).
 
 ### Compute still needed
 

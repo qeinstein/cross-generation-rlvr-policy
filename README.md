@@ -1,6 +1,6 @@
 # How much of RL is small and portable?
 
-> **Status: paused.** This research is paused until I get access to compute. Finishing it needs about 200 H100 hours or 350 A100 hours, roughly $350. The remaining steps are in [`plan.md`](plan.md), and [`HANDOFF.md`](HANDOFF.md) says how to restart.
+> **Status: paused.** This research is paused until I get access to compute, probably January or February 2027. Finishing it needs about 200 H100 hours or 350 A100 hours, roughly $350. The remaining steps are in [`plan.md`](plan.md), and [`HANDOFF.md`](HANDOFF.md) says how to restart.
 
 [![Artifacts](https://img.shields.io/badge/🤗%20Artifacts-cross--generation--rlvr--artifacts-blue)](https://huggingface.co/Fluxx08/cross-generation-rlvr-artifacts)
 [![Plan](https://img.shields.io/badge/Plan-plan.md-green)](plan.md)
