@@ -41,6 +41,8 @@ If both look good, continue with the 14B pair: jobs 35 to 38. **Gate 1 needs bot
 
 ## Setting up a machine
 
+On Vast.ai, `scripts/gpu_queue/vast.sh` does all of this for the first step (`jobs_vast/`). By hand:
+
 1. Clone the repo, branch `v2-protocol`. Put `HF_TOKEN` in `.env` (never commit it).
 2. Get the adapter weights from the private Hugging Face repo `Fluxx08/cross-generation-rlvr-artifacts`, folder `adapters_v2/`, into `results/adapters_v2/`. Scores, raw answers and calibration answers are already in git.
 3. Install what `scripts/gpu_queue/jobs_a100/_queue/boot.sh` installs (Python 3.12, vLLM 0.35.0).
