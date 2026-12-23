@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # installs once, with the model downloads beside it, then runs the queue
 cd /content; export HF_HUB_DISABLE_TELEMETRY=1
+# the models need 49 GB: on a small disk they go to the memory disk
+if [ "$(df --output=avail -BG /content | tail -1 | tr -dc 0-9)" -lt 90 ] && [ "$(df --output=size -BG /dev/shm | tail -1 | tr -dc 0-9)" -ge 58 ]; then
+  export HF_HOME=/dev/shm/hf HF_XET_CHUNK_CACHE_SIZE_BYTES=0 HF_XET_SHARD_CACHE_SIZE_LIMIT=1000000000
+fi
+echo "models in ${HF_HOME:-the default place}"
 if [ ! -e booted ]; then
   command -v uv >/dev/null || python3 -m pip install -q uv || python3 -m pip install -q --break-system-packages uv || exit 1
   # the models arrive while the software installs
