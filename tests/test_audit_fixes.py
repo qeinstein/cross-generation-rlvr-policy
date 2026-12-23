@@ -196,6 +196,17 @@ def test_packed_numbers_of_a_whole_answer():
     assert {b"123", b"45", b"678", b"9", b""} <= texts
 
 
+def test_more_prompts_have_their_own_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(cv, "OUT_DIR", tmp_path)
+    first = cv.rollout_path("7b_1.7b", "student", 42, 2048)
+    cv.use_prompts(cv.argparse.Namespace(n_prompts=1024))
+    try:
+        assert cv.rollout_path("7b_1.7b", "student", 42, 2048).name == "cache_rollouts_student_s42_m2048_n1024.pt" != first.name
+    finally:
+        cv.use_prompts(cv.argparse.Namespace())
+    assert cv.rollout_path("7b_1.7b", "student", 42, 2048) == first and cv.N_PROMPTS == 256
+
+
 def test_what_follows_the_boxed_answer_is_cut():
     try:
         tok = transformers.AutoTokenizer.from_pretrained("Qwen/Qwen2.5-7B")

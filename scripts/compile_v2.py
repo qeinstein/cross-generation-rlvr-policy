@@ -50,7 +50,12 @@ PAIRS = {
     # Python instead of maths (plan step 18)
     "code_1.7b": {"student": "student_1.7b", "rl": "rl_code_7b", "base": "code_7b", "style": "code_chat"},
 }
-N_PROMPTS = 256
+FIRST_PROMPTS = N_PROMPTS = 256  # --n-prompts changes N_PROMPTS; a larger set begins with the same 256
+
+
+def use_prompts(args: argparse.Namespace) -> None:
+    global N_PROMPTS
+    N_PROMPTS = getattr(args, "n_prompts", None) or FIRST_PROMPTS
 
 
 def repo_of(pair: str, role: str) -> str:
@@ -95,8 +100,9 @@ def without_stop_string(gen: list[int], text: str, tok) -> list[int]:
     return gen[:n] + [own_stop(tok)]
 
 
-def calibration_problems(seed: int, n: int = N_PROMPTS, code: bool = False) -> list[dict]:
+def calibration_problems(seed: int, n: int | None = None, code: bool = False) -> list[dict]:
     """MATH train, level >= 2, without MATH-500 and without the held-out dev problems. Or prompts for Python code."""
+    n = n or N_PROMPTS
     if code:
         from src.eval_harness.code_suites import calibration_problems as code_problems
 
@@ -116,9 +122,13 @@ def calibration_problems(seed: int, n: int = N_PROMPTS, code: bool = False) -> l
     return items[:n]
 
 
+def prompts_tag() -> str:
+    return "" if N_PROMPTS == FIRST_PROMPTS else f"_n{N_PROMPTS}"
+
+
 def rollout_path(pair: str, source: str, seed: int, cap: int) -> Path:
     """source: student, teacher, or after_NAME = the student carrying the adapter NAME_s{seed} (second round)."""
-    return OUT_DIR / pair / f"cache_rollouts_{source}_s{seed}_m{cap}.pt"
+    return OUT_DIR / pair / f"cache_rollouts_{source}_s{seed}_m{cap}{prompts_tag()}.pt"
 
 
 def load_rollouts(pair: str, source: str, seed: int, cap: int) -> list[dict]:
@@ -140,6 +150,7 @@ def adapter_of(pair: str, source: str, seed: int) -> Path:
 def cmd_rollouts(args: argparse.Namespace) -> None:
     import torch
 
+    use_prompts(args)
     after = args.source.startswith("after_")
     if not after and args.source not in ("student", "teacher", "teacher_f16"):
         sys.exit("--source must be student, teacher, teacher_f16 or after_NAME")
@@ -281,7 +292,7 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
 
     def path(s: int) -> Path:
         tag = ("" if source == "student" else f"{source}_")
-        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}{'_tf32' if exact else ''}{f'_x{CROSS_SCORING}' if is_cross(args.pair) else ''}.pt"
+        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}{'_tf32' if exact else ''}{prompts_tag()}{f'_x{CROSS_SCORING}' if is_cross(args.pair) else ''}.pt"
 
     def fresh(s: int) -> bool:  # rebuilt rollouts make the cache stale
         r = rollout_path(args.pair, source, s, args.cap)
@@ -609,10 +620,10 @@ def cmd_fit(args: argparse.Namespace) -> None:
 
     keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers",
             "loss", "weight_power", "support", "length_normalize", "teacher_dtype", "teacher_answers",
-            "init", "shift_scale", "kl_cap", "scoring", "cut_after_box")
+            "init", "shift_scale", "kl_cap", "scoring", "cut_after_box", "n_prompts")
     before = {"reshuffle": False, "clean": False, "answers": ["student"], "loss": "forward", "weight_power": 0.0,
               "support": "top", "length_normalize": False, "teacher_dtype": "bfloat16",
-              "teacher_answers": "teacher", "init": "random", "shift_scale": 1.0, "kl_cap": 0.0, "scoring": 1, "cut_after_box": False}  # adapters built before these options existed
+              "teacher_answers": "teacher", "init": "random", "shift_scale": 1.0, "kl_cap": 0.0, "scoring": 1, "cut_after_box": False, "n_prompts": FIRST_PROMPTS}  # adapters built before these options existed
     args.scoring = CROSS_SCORING if args.arm == "port" and is_cross(args.pair) else 1
     if args.like:
         pair, _, name = args.like.rpartition("/")
@@ -620,7 +631,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
         if like["arm"] != args.arm:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
         given = {k for k in ("answers", "epochs", "loss", "weight_power", "support", "teacher_dtype", "teacher_answers",
-                             "init", "shift_scale", "kl_cap", "lr", *PLAIN) if getattr(args, k) is not None}
+                             "init", "shift_scale", "kl_cap", "lr", "n_prompts", *PLAIN) if getattr(args, k) is not None}
         given |= {k for k in ("reshuffle", "clean", "length_normalize", "cut_after_box") if getattr(args, k)}
         for k in set(keys) - {"rank", "shift", "scoring"} - given:
             setattr(args, k, like.get(k, before.get(k)) if k in before else like[k])
@@ -648,6 +659,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
     if len(set(args.answers)) != len(args.answers) or f"after_{args.name or args.arm}" in args.answers:
         sys.exit("--answers repeats a source or names the adapter being built")
     settings = {k: getattr(args, k) for k in keys}
+    use_prompts(args)
     todo = []
     for s in args.seeds:
         if path(s).with_suffix(".json").exists():
@@ -776,6 +788,7 @@ def cmd_kl(args: argparse.Namespace) -> None:
     from src.compiler.rank_adapter import load_rank_adapters
     from src.compiler.targets import build_target_probs
 
+    use_prompts(args)
     n_vocab, pad = _shared_vocab(args.pair)
     args.seeds, args.top_k = [args.on_seed], 32
     seqs = [q for q in cached_shift(args, args.on)[args.on_seed]]
@@ -887,6 +900,8 @@ def main() -> None:
     for p in (r, f, x, k):
         p.add_argument("--pair", choices=PAIRS, required=True)
         p.add_argument("--seeds", type=int, nargs="+", default=[42])
+        if p is not x:
+            p.add_argument("--n-prompts", type=int, default=None, help="unlabelled prompts per seed, for every method. Default: 256")
         p.add_argument("--cap", type=int, default=None if p is f else 2048, help="default: 2048")
     args = ap.parse_args()
     args.fn(args)
