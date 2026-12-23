@@ -68,6 +68,8 @@
     "narrow": "test 1 passes and test 2 does not: the claim holds inside the Qwen line only. A smaller paper, not aimed at an oral",
     "stop": "test 1 fails: the gain is mostly confidence and this story ends",
     "weak_teacher": "Llama to Qwen is reported whatever happens here, as the limit of the method",
-    "predictions": "sharpened 68, shuffled 64, plain distillation 79; Llama-3.1-8B base 15, port 22, SFT 32, DPO 28, its own RL 24"
+    "predictions": "sharpened 68, shuffled 64, plain distillation 79; Llama-3.1-8B base 15, port 22, SFT 32, DPO 28, its own RL 24",
+    "test_2_changed": "2026-12-23 18:52 UTC, after the audit, with the first port of job 75 fitted and no score of any arm on this pair. (a) The teachers read a prompt that asks for a box and the student one that does not. After its own prompt the RL teacher gives ending an answer without a box a mean log-prob of -9.3 (48 of the student's finished answers), so that port teaches Llama not to stop. The build that decides is now a4_port of the pair 7b_llama8b_same: all three models read 'abel'. The first build, q4_port, is scored and reported too. (b) port - base above zero could come from format or confidence, so both controls are built on this pair. Test 2 now passes only if a4_port - base, a4_port - a4_shuffled and a4_port - a4_sharpen all have a 95% CI above zero, at each arm's best temperature, with the lenient 'abel' grading. Everything else stays",
+    "test_4_note": "seed 42 was used to choose the port's settings on these problems, so seeds 123 and 456 are also reported without it"
   }
 }

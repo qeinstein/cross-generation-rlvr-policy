@@ -8,6 +8,7 @@ Differences from BASE and between arms are paired over problems, at each arm's b
 import glob
 import gzip
 import json
+import os
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -19,6 +20,8 @@ import numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import analyze_v2 as az  # noqa: E402
 
+STYLE = os.environ.get("STYLE", "simplerl")  # STYLE=abel for a Llama student
+
 
 def one(f: str):
     rows = json.load(gzip.open(f))["rows"]
@@ -29,7 +32,7 @@ def one(f: str):
 
 
 def main() -> None:
-    files = {a: sorted(glob.glob(str(az.audit.OUT_DIR / "generations" / f"{a}__dev__simplerl__T*.json.gz"))) for a in sys.argv[1:]}
+    files = {a: sorted(glob.glob(str(az.audit.OUT_DIR / "generations" / f"{a}__dev__{STYLE}__T*.json.gz"))) for a in sys.argv[1:]}
     with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         got = dict(zip([f for v in files.values() for f in v], ex.map(one, [f for v in files.values() for f in v])))
     ids, best, mean = None, {}, {}

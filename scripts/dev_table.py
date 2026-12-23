@@ -1,10 +1,11 @@
 # SPEC... : held-out score per temperature of any file set, with paired intervals of the best against REF specs
 import sys; sys.path[:0]=["scripts","."]
 import analyze_v2 as az, numpy as np, glob, re, os, json, gzip
+STYLE=os.environ.get("STYLE","simplerl")
 G="results/step1_teacher_eval/generations/"
 if __name__=="__main__":
     best={}
-    fs={s:sorted(f for f in glob.glob(G+f"{s}__dev__simplerl__T*__s42*.json.gz")) for s in sys.argv[1:]}
+    fs={s:sorted(f for f in glob.glob(G+f"{s}__dev__{STYLE}__T*__s42*.json.gz")) for s in sys.argv[1:]}
     from pathlib import Path
     az.grade_many(sorted({Path(f) for v in fs.values() for f in v}))
     ids=None
