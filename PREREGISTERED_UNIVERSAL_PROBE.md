@@ -16,3 +16,11 @@ Rule for `full` (mean of three seeds):
 - If `full` beats `nohost` by under 3 points, the module does not borrow the host's understanding; say so.
 
 `big` (ten times the parameters) and `half` (half of the problems) say whether size or data is the limit; they do not change the rule.
+
+## Changed before any score of the network was read (after a code audit, same evening)
+- The string vectors learned too slowly (one rate for everything). Their rate, the dropout and the number of epochs are now chosen on the
+  choice problems (128-191) with one seed: rate 1e-3 or 1e-2, dropout 0 or 0.2, 8 or 24 epochs. The test problems are scored once after that.
+- The reader now also gets the host's own candidates as one probability-weighted vector.
+- `nohost` really ignores the host's probabilities now (it keeps the bare list of candidates). `half` gets the same number of updates.
+- The first version had started on the GPU; it was stopped and its logs deleted unread.
+- The cut-offs (15%, 20%) stay as they are; the interval is reported beside the mean. The adapter's 37% is comparable to about 2 points.

@@ -2,15 +2,17 @@
 
   python scripts/universal_probe.py FOLDER KIND SEED EPOCHS [OTHER_FOLDER]
     FOLDER  slim copy of the cache (scripts/slim_shift.py); OTHER_FOLDER: the other teacher on the same answers, scored too, never trained on
-    KIND    full: reads the text and the host's probabilities; nohost: text only; nocontext: probabilities and candidates, no text;
+    KIND    full: reads the text and the host's candidates and probabilities; nohost: the text and the bare list of candidates; nocontext: probabilities and candidates, no text;
             bias: one number per candidate string plus a temperature rule; temperature: the temperature rule alone;
-            big: full with ten times the parameters; half: full on half of the problems
+            big: full with eleven times the parameters; half: full on half of the problems, same number of updates
+    Settings from the environment: EMB_LR (rate of the string vectors), DROP (dropout), TUNE=1 (score the choice problems only, never the test)
 
 It sees only what every language model has: the text so far and the host's 32 likeliest next tokens, both as byte strings, with their
 log-probs. Target: softmax(host + RL shift clipped to +-3), as for the port. Score: share of KL(target || host) closed on answers to
 problems it never saw. The per-model rank-1 adapter with the same 1,024 answers closes 37% on unseen answers.
 """
 import json
+import os
 import sys
 import time
 import zlib
@@ -22,6 +24,7 @@ import torch.nn as nn
 
 KIND = sys.argv[2] if len(sys.argv) > 2 else "full"
 BUCKETS, D, H, LAYERS = (32768, 256, 576, 3) if KIND == "big" else (8192, 96, 192, 2)  # 1.45 M parameters, 2.9 MB at half precision
+EMB_LR, DROP, TUNE = float(os.environ.get("EMB_LR", "1e-2")), float(os.environ.get("DROP", "0")), os.environ.get("TUNE") == "1"
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -96,7 +99,8 @@ class Nudge(nn.Module):
         (self.flat, self.off), self.kind = bags, kind
         self.len = torch.diff(self.off, append=torch.tensor([len(self.flat)], device=DEV))
         self.emb = nn.EmbeddingBag(BUCKETS, D, mode="mean")
-        self.inp = nn.Linear(D + 34, H)
+        self.inp = nn.Linear(2 * D + 34, H)
+        self.drop = nn.Dropout(DROP)
         self.reader = nn.ModuleList(Block() for _ in range(LAYERS))
         self.norm = nn.LayerNorm(H)
         self.q = nn.Linear(H, D)
@@ -116,7 +120,7 @@ class Nudge(nn.Module):
     def forward(self, qs, rows=slice(None)):
         """The change to each candidate's log-prob, for the chosen answer positions of the batch, one answer after the other."""
         lp, ent = torch.cat([q["lp"] for q in qs])[rows], torch.cat([q["ent"] for q in qs])[rows, None]
-        temp = lp * (self.beta[0] + self.beta[1] * ent + self.beta[2] * ent ** 2)
+        temp = lp * self.beta[0] if self.kind == "nohost" else lp * (self.beta[0] + self.beta[1] * ent + self.beta[2] * ent ** 2)
         if self.kind == "temperature":
             return temp
         table, where = self.table(qs)
@@ -124,11 +128,12 @@ class Nudge(nn.Module):
         for q in qs:
             a, b, where = where[:len(q["ids"])], where[len(q["ids"]):len(q["ids"]) + q["top"].numel()], where[len(q["ids"]) + q["top"].numel():]
             cs.append(b.view(-1, 32))
-            host, at = torch.zeros(len(a), 34, device=DEV), slice(q["p"] - 1, q["p"] - 1 + len(q["lp"]))  # step t reads token t-1 and the host's view of step t
+            host, seen, at = torch.zeros(len(a), 34, device=DEV), torch.zeros(len(a), D, device=DEV), slice(q["p"] - 1, q["p"] - 1 + len(q["lp"]))  # step t reads token t-1 and the host's view of step t
             if self.kind != "nohost":
                 host[at, :32], host[at, 32] = q["lp"].clamp(-12) / 6, q["ent"]
+                seen[at] = (q["lp"].exp()[..., None] * table[cs[-1]]).sum(1)  # what the host itself wants to say, as one vector
             host[q["p"] - 1:, 33] = 1
-            xs.append(torch.cat([table[a], host], -1))
+            xs.append(torch.cat([self.drop(table[a]), self.drop(seen), host], -1))
         c = table[torch.cat(cs)[rows]]
         if self.kind == "bias":
             return temp + 3 * torch.tanh(self.bias(c)[..., 0])
@@ -137,10 +142,12 @@ class Nudge(nn.Module):
         for block in self.reader:
             out = block(out, bias)
         h = torch.cat([out[i, q["p"] - 1:q["p"] - 1 + len(q["lp"])] for i, q in enumerate(qs)])[rows]
-        h = self.norm(h)
+        h = self.drop(self.norm(h))
         if self.kind == "nocontext":
             h = h * 0
         feats = torch.stack([lp.clamp(-12) / 6, lp - lp[:, :1], ent.expand_as(lp), torch.arange(32, device=DEV).expand_as(lp) / 32, lp.exp()], -1)
+        if self.kind == "nohost":
+            feats = feats * 0
         s = (c * self.q(h)[:, None]).sum(-1) / D ** 0.5 + self.mlp(torch.cat([c, self.h2(h)[:, None].expand(-1, 32, -1), feats], -1))[..., 0]
         return temp + 3 * torch.tanh(s)
 
@@ -148,6 +155,7 @@ class Nudge(nn.Module):
 def score(m, data, rows) -> tuple[dict, torch.Tensor]:
     """Sums over all steps of the given answers, plus the KL before and after per answer (for intervals over problems)."""
     a, per = torch.zeros(6), []
+    m.eval()
     with torch.no_grad():
         for q in map(data.__getitem__, rows):
             new = (q["lp"] + m([q])).log_softmax(-1)
@@ -158,6 +166,7 @@ def score(m, data, rows) -> tuple[dict, torch.Tensor]:
                              (~flip & (new.argmax(-1) != t.argmax(-1))).sum(), torch.tensor(len(t), device=DEV)]).float().cpu()
             a += r
             per.append(r[:2])
+    m.train()
     return {"kl_closed_%": round(100 * float(1 - a[1] / a[0]), 2), "kl_before": round(float(a[0] / a[5]), 4), "first_choice_changes_%": round(100 * float(a[2] / a[5]), 1),
             "of_these_right_%": round(100 * float(a[3] / a[2]), 1), "wrong_changes_%": round(100 * float(a[4] / a[5]), 2)}, torch.stack(per)
 
@@ -181,13 +190,14 @@ def main() -> None:
     if KIND == "half":
         train = [i for i in train if data.prompt[i] % 2]
     m = Nudge(data.bags, "full" if KIND in ("big", "half") else KIND).to(DEV)
-    top_lr = 1e-3
-    opt = torch.optim.AdamW(m.parameters(), top_lr, weight_decay=0.05)
+    rates = [1e-3, EMB_LR]
+    opt = torch.optim.AdamW([{"params": [p for n, p in m.named_parameters() if not n.startswith("emb.")]}, {"params": m.emb.parameters()}], 1e-3, weight_decay=0.05)
+    epochs *= 2 if KIND == "half" else 1
     print(KIND, seed, "parameters", sum(p.numel() for p in m.parameters()), "answers", len(train), len(dev), len(test), flush=True)
     start, best, g, step, steps = time.time(), (-1e9, 0, None), torch.Generator().manual_seed(seed), 0, epochs * -(-len(train) // 4)
     for epoch in range(1, epochs + 1):
         for idx in torch.randperm(len(train), generator=g).split(4):
-            for gr in opt.param_groups:
+            for gr, top_lr in zip(opt.param_groups, rates):
                 gr["lr"] = top_lr * min((step + 1) / 100, 1 - step / steps)
             batch = [data[train[i]] for i in idx]
             new = (torch.cat([q["lp"] for q in batch]) + m(batch)).log_softmax(-1)
@@ -201,9 +211,12 @@ def main() -> None:
         print(f"epoch {epoch} {time.time() - start:.0f}s dev", r, flush=True)
         if r["kl_closed_%"] > best[0]:
             best = r["kl_closed_%"], epoch, {k: v.clone() for k, v in m.state_dict().items()}
+    if TUNE:
+        print("TUNED", json.dumps({"kind": KIND, "emb_lr": EMB_LR, "drop": DROP, "epochs": epochs, "best_epoch": best[1], "choice_problems": best[0], "at_the_end": r["kl_closed_%"]}), flush=True)
+        return
     m.load_state_dict(best[2])
     r, per = score(m, data, test)
-    out = {"kind": KIND, "seed": seed, "best_epoch": best[1], "test": r, "test_95": interval(per, data.prompt[test]), "on_100_training_answers": score(m, data, train[:100])[0]}
+    out = {"kind": KIND, "seed": seed, "best_epoch": best[1], "epochs": epochs, "emb_lr": EMB_LR, "drop": DROP, "choice_problems": best[0], "test": r, "test_95": interval(per, data.prompt[test]), "on_100_training_answers": score(m, data, train[:100])[0]}
     if len(sys.argv) > 5:
         out["same_nudge_scored_on_the_other_teacher"] = score(m, Answers(Path(sys.argv[5]), other_shift_only=data), test)[0]
     print("RESULT", json.dumps(out), flush=True)
