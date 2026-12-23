@@ -13,9 +13,12 @@ if [ ! -e booted ]; then
     uv tool run -q --from huggingface_hub hf download $m --include '*.safetensors' --include '*.json' --include '*.txt' > logs/download_${m##*/}.log 2>&1 &
   done
   [ -x venv/bin/python ] || uv venv -q venv --python 3.12 || exit 1
-  uv pip install -q --python venv/bin/python vllm==0.35.0 datasets sympy psutil && uv pip install -q --python venv/bin/python --no-deps accelerate==1.16.0 || exit 1
+  export UV_HTTP_TIMEOUT=300  # the model downloads can crowd out a package for a while
+  ok=0; for try in 1 2 3 4 5; do
+    uv pip install -q --python venv/bin/python vllm==0.35.0 datasets sympy psutil && uv pip install -q --python venv/bin/python --no-deps accelerate==1.16.0 && { ok=1; break; }; sleep 5
+  done; [ $ok = 1 ] || exit 1
   venv/bin/python -c "import vllm,torch,transformers,accelerate;print(vllm.__version__,torch.__version__,transformers.__version__)" || exit 1
-  venv/bin/vllm download-kernels || echo 'kernels not downloaded; job 57 decides'
+  { command -v nvcc && command -v ninja; } >/dev/null || venv/bin/vllm download-kernels || echo 'kernels not downloaded; job 57 decides'
   touch booted
 fi
 exec bash queue.sh
