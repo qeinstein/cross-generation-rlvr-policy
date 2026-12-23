@@ -170,3 +170,18 @@ Changes 1 to 4 are written and tested on tiny models; change 1 has now run on a 
 | 4 | `--support union` (student's top 24, up to 8 more from the teachers, and the leftover probability) |
 
 Jobs: `scripts/gpu_queue/jobs_v3/` is the RAST and base check, then stop. `scripts/gpu_queue/jobs_v3_tune/` is the tuning.
+
+## Llama-3.1-8B-SimpleRL to Qwen3-1.7B: the port makes the student worse (2026-12-23)
+
+300 held-out problems, seed 42, 4 samples, the lenient grading fixed before any score (`scripts/lenient_table.py`).
+
+| Arm | Best temperature | Mean of five | Boxed rule, best |
+|---|---|---|---|
+| Plain student | 67.1 | 62.5 | 65.8 |
+| Port | 40.0 | 37.4 | 7.7 |
+
+Port minus base: -27.1 [-32.4, -21.9] at the best temperature, -25.1 [-28.6, -21.7] averaged. By the rule in
+`PREREGISTERED_V3_DRAFT.json` this pair stops: Llama's RL shift does not carry over with this method. At temperature 0 only (one
+answer per problem) SFT scores 30.3 and DPO 12.7; their other temperatures are not scored yet. The teacher itself is right on
+20.5% of its 1,024 training answers. The port also took over its habit of ending without a box (12% with a box, plain student 93%).
+In 14 of the answers graded wrong, about 3 were right but missed by the lenient reader, for example an answer given twice in two forms.
