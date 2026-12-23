@@ -1214,12 +1214,15 @@ def fit_rank_adapter_kl(
     reshuffle: bool = False,
     loss: str = "forward",
     weight_power: float = 0.0,
+    init: str = "random",
+    measure_only: bool = False,
 ) -> dict[str, Any]:
     """Fit attached RankKLinear adapters via vectorized response-only forward KL on top-K targets.
 
     reshuffle: draw new batches every epoch, as the SFT and DPO baselines do. Off: the same length-sorted batches
     every epoch, which gives a token in a batch of short answers up to 44x the weight of one in a batch of long ones.
     loss: "forward" KL(target || student), "reverse" KL(student || target), or "mix", their average.
+    init: "random", or "data" to start lora_A from the loss gradient (see data_start.py).
     weight_power: weight every token by its forward KL before training, to this power (mean weight 1). 0 = all equal.
     Targets with one column more than `top_idx` hold the probability of all other tokens in it; the student's real
     probabilities over the whole vocabulary are then used. An entry with lp_m2 < -1e3 repeats a token and is ignored.
@@ -1237,6 +1240,8 @@ def fit_rank_adapter_kl(
             ad.reset_adapter()
         ad.scale = float(alpha)
 
+    if init not in ("random", "data") or init == "data" and warm_start:
+        raise ValueError(f"init {init} does not fit here")
     if loss not in ("forward", "reverse", "mix"):
         raise ValueError(f"unknown loss {loss}")
     full_vocab = targets[0].shape[-1] == seqs[0]["top_idx"].shape[-1] + 1
@@ -1397,6 +1402,10 @@ def fit_rank_adapter_kl(
                 n_tok += int(kl.numel())
         return kl_acc / max(1, n_tok)
 
+    if measure_only:
+        student.eval()
+        return {"kl_init": kl_init, "kl": _eval_full_kl()}
+
     rng = random.Random(seed)
     first_loss: float | None = None
     last_loss: float | None = None
@@ -1411,6 +1420,20 @@ def fit_rank_adapter_kl(
         nonlocal kl_init
         if kl_init is None and not plain_loss:  # the same loss, before the adapter does anything
             kl_init = best_epoch_kl = _eval_full_kl()
+        if init == "data":
+            from .data_start import sample, start_from_data
+
+            some = sample([len(q["ids"]) for q in seqs])
+            some = [some[k : k + batch_size] for k in range(0, len(some), batch_size)]
+            n_tok = sum(int(seqs[i]["g_len"]) for b in some for i in b)
+
+            def _backward() -> None:
+                for b in some:
+                    for mb in _pack(b):
+                        memory.set(mb["inp"].numel())
+                        (_token_loss(mb).sum() / n_tok).backward()
+
+            start_from_data(adapters, _backward)
         order = list(range(len(seqs) if reshuffle else len(packed_buckets)))
         for ep_i in range(epochs):
             rng.shuffle(order)

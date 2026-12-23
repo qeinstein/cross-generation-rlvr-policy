@@ -9,11 +9,17 @@ exactly:
   candidate  a student token is scored as the teacher token with the same bytes, or else as the first teacher token of
              its text ("123" as "1" for a digit-by-digit teacher). A single digit means "a number starting with it"
              when the teacher packs several digits into one token. All stop tokens count as one event: "stop here".
+  numbers    a teacher that reads "123" as one token still says how likely "2" is after "1": the share of "12..." among
+             the numbers that start with "1", at the place where the number begins. See `number_places`.
+             A digit-by-digit teacher that reads "123" has said how likely every next digit was after "1" and "12", so the
+             student's "12" and "15" get their own scores as far as they agree with the text. See `number_chain`.
   unmapped   the few candidates with neither (parts of one character) get the average shift of the others, which leaves
              their share of the student's probability unchanged (Proposition 2). See `fill_unmapped`.
 """
 
 from __future__ import annotations
+
+from typing import Callable
 
 import torch
 
@@ -85,7 +91,7 @@ def align(ids: list[int], stu_bytes: list, tea_bytes: list, tea_tok) -> tuple[li
         ends.append(len(text))
     # an answer cut inside a character would be re-encoded with a replacement mark
     s = text.decode("utf-8", errors="ignore")
-    tea = tea_tok(s, add_special_tokens=False)["input_ids"]
+    tea = tea_tok(s, add_special_tokens=False, split_special_tokens=True)["input_ids"]  # a written "<|im_end|>" is text
     at, pos, good = {0: 0}, 0, 0
     for n, t in enumerate(tea, 1):
         b = tea_bytes[t]
@@ -97,14 +103,74 @@ def align(ids: list[int], stu_bytes: list, tea_bytes: list, tea_tok) -> tuple[li
     return tea[:good], where + [-1] * (len(ids) - len(where))
 
 
+def number_tokens(tok_bytes: list) -> dict[bytes, list[int]]:
+    """Every start of a number -> the tokens made of digits that begin with it."""
+    out: dict[bytes, list[int]] = {}
+    for t, b in enumerate(tok_bytes):
+        if b and b.isdigit():
+            for k in range(1, len(b) + 1):
+                out.setdefault(b[:k], []).append(t)
+    return out
+
+
+def number_chain(lp_at: Callable[[int], torch.Tensor], digit_ids: list[int], text: bytes, cands: list[bytes], longest: int) -> list[float]:
+    """Log-prob of packed numbers for a teacher that writes digit by digit.
+
+    text: the digits that really follow; lp_at(j): the teacher's log-probs after the first j of them. A candidate is
+    scored digit by digit while it agrees with the text, one digit beyond. One that the text spells out in full and that
+    could have been longer also gets the probability that no further digit follows.
+    """
+    out = []
+    for c in cands:
+        total, j = 0.0, 0
+        while j < len(c) and j <= len(text):
+            total += float(lp_at(j)[digit_ids[c[j] - 48]])
+            j += 1
+            if text[:j] != c[:j]:
+                break
+        if j == len(c) < longest and text[:j] == c:
+            more = float(lp_at(j)[digit_ids].logsumexp(-1))
+            total += float(torch.log1p(-torch.tensor(min(more, -1e-6)).exp()))
+        out.append(total)
+    return out
+
+
+def number_places(ids: list[int], tea: list[int], stu_bytes: list, tea_bytes: list) -> list[tuple[int, bytes] | None]:
+    """For a student that writes digit by digit and a teacher that packs up to three digits into one token.
+
+    For each student token inside or right after an unfinished pack: how many teacher tokens come before the pack, and
+    its digits so far. After "12" the teacher never writes "3" as the next token, so there too the pack must be asked.
+    """
+    longest = max(len(b) for b in tea_bytes if b and b.isdigit())
+    inside, pos = {}, 0
+    for n, t in enumerate(tea):
+        b = tea_bytes[t]
+        if b.isdigit():
+            for k in range(1, len(b) + 1):
+                if k < longest:
+                    inside[pos + k] = (n, b[:k])
+        pos += len(b)
+    out, at = [], 0
+    for t in ids:
+        out.append(inside.get(at) if at <= pos else None)
+        b = stu_bytes[t] if t < len(stu_bytes) else None
+        if b is None:  # a special token ends the shared text; its own position still counts
+            return out + [None] * (len(ids) - len(out))
+        at += len(b)
+    return out
+
+
 @torch.inference_mode()
 def score_teacher(model, seqs: list[dict], key: str, tea_tok, *, batch_size: int, device: str) -> None:
     """seqs[i][key]: the teacher's log-probs at `tea_cand` (T, K), read at positions `tea_pos` (T,)."""
     from .offline_compiler import resolve_text_backbone_and_lm_head
 
     backbone, head = resolve_text_backbone_and_lm_head(model)
-    stops, numbers = stop_ids(tea_tok), {}
-    for t, b in enumerate(token_bytes(tea_tok)):
+    stops, numbers, tea_b = stop_ids(tea_tok), {}, token_bytes(tea_tok)
+    packs = number_tokens(tea_b)
+    digit_ids = [packs[str(d).encode()][0] for d in range(10)]
+    longest = max((len(c) for q in seqs for *_, cs in q.get("tea_chain", []) for c in cs), default=0)
+    for t, b in enumerate(tea_b):
         if b and b.isdigit():
             numbers.setdefault(DIGIT - int(b[:1]), []).append(t)
     # events that several teacher tokens can express: their probabilities add up
@@ -128,23 +194,90 @@ def score_teacher(model, seqs: list[dict], key: str, tea_tok, *, batch_size: int
                 for code, ids in events.items():
                     got = torch.where(cand == code, lp[:, ids].logsumexp(-1, keepdim=True), got)
                 seqs[i][key][c] = torch.where(cand == UNMAPPED, 0.0, got).cpu()
+            for t, text, col, cands in seqs[i].get("tea_chain", []):
+                start = int(seqs[i]["tea_pos"][t])
+                rows = torch.log_softmax(head(h[b, start:start + min(len(text), longest) + 1]).float(), -1).cpu()
+                seqs[i][key][t, col] = torch.tensor(number_chain(lambda j: rows[j], digit_ids, text, cands, longest))
+            places: dict[bytes, list[int]] = {}
+            for t, place in enumerate(seqs[i].get("tea_num", [])):
+                if place:
+                    places.setdefault(place[1], []).append(t)
+            for digits, rows in places.items():
+                at = torch.tensor([seqs[i]["tea_num"][t][0] for t in rows], device=device)
+                lp = torch.log_softmax(head(h[b, at]).float(), -1)
+                begun = lp[:, packs[digits]].logsumexp(-1, keepdim=True)
+                # the number ends here, and then the ordinary score, which is 0 inside a pack: the teacher never stood there
+                ends = lp[:, packs[digits][:1]] - begun
+                cand, old = seqs[i]["tea_cand"][rows].to(device), seqs[i][key][rows].to(device)
+                got = torch.where(cand == UNMAPPED, 0.0, ends + old)
+                for d in range(10):
+                    more = lp[:, packs[digits + str(d).encode()]].logsumexp(-1, keepdim=True) - begun
+                    got = torch.where(cand == DIGIT - d, more, got)
+                seqs[i][key][rows] = got.cpu()
+
+
+@torch.inference_mode()
+def teacher_top(model, seqs: list[dict], k: int, stu_tok, tea_tok, *, batch_size: int, device: str) -> tuple[list, float]:
+    """The RL teacher's k most likely tokens at every matched position, as student tokens with the same bytes.
+
+    Where there is none (other bytes, a stop token, no matched position) the student's own first choice is repeated;
+    repeats are dropped later. Also returns the teacher's mean probability on found tokens the student's list leaves out.
+    """
+    from .offline_compiler import resolve_text_backbone_and_lm_head
+
+    backbone, head = resolve_text_backbone_and_lm_head(model)
+    stu_b, tea_b, fill = token_bytes(stu_tok), token_bytes(tea_tok), stop_ids(tea_tok)[0]
+    same = {b: i for i, b in reversed(list(enumerate(stu_b))) if b}
+    back = torch.tensor([same.get(b, -1) if b else -1 for b in tea_b])
+    out, missed, total = [q["top_idx"][:, :1].long().repeat(1, k) for q in seqs], 0.0, 0
+    order = sorted(range(len(seqs)), key=lambda i: len(seqs[i]["tea_ids"]))
+    for st in range(0, len(order), batch_size):
+        idx = order[st:st + batch_size]
+        inp = torch.full((len(idx), max(len(seqs[i]["tea_ids"]) for i in idx)), fill, dtype=torch.long)
+        for b, i in enumerate(idx):
+            inp[b, :len(seqs[i]["tea_ids"])] = seqs[i]["tea_ids"]
+        h = backbone(input_ids=inp.to(device), use_cache=False).last_hidden_state
+        for b, i in enumerate(idx):
+            for c in (seqs[i]["tea_pos"] >= 0).nonzero()[:, 0].split(1024):
+                lp = torch.log_softmax(head(h[b, seqs[i]["tea_pos"][c].to(device)])[:, :len(tea_b)].float(), -1)
+                p, t = (x.cpu() for x in lp.topk(k, dim=-1))
+                got = back[t]
+                new = (got[:, :, None] != seqs[i]["top_idx"][c].long()[:, None, :]).all(-1) & (got >= 0)
+                missed, total = missed + float((p.exp() * new).sum()), total + len(c)
+                out[i][c] = torch.where(got >= 0, got, out[i][c])
+    return out, missed / max(1, total)
 
 
 def prepare(seqs: list[dict], stu_tok, tea_tok, tea_prompts: list[str]) -> dict:
     """Add the teacher's tokens, positions and candidates to answers that already have `top_idx`."""
     stu_b, tea_b, table = token_bytes(stu_tok), token_bytes(tea_tok), candidate_map(stu_tok, tea_tok)
+    pack = [any(b and len(b) > 1 and b.isdigit() for b in x) for x in (stu_b, tea_b)] == [False, True]
+    chain = [any(b and len(b) > 1 and b.isdigit() for b in x) for x in (stu_b, tea_b)] == [True, False]
     n = lost = 0
     for q, prompt in zip(seqs, tea_prompts):
         p = tea_tok(prompt)["input_ids"]
         tea, where = align(q["ids"][q["p_len"]:].tolist(), stu_b, tea_b, tea_tok)
         w = torch.tensor(where)
+        num = number_places(q["ids"][q["p_len"]:].tolist(), tea, stu_b, tea_b) if pack else [None] * len(where)
+        q["tea_num"] = [(m[0] + len(p) - 1, m[1]) if m else None for m in num]
+        gone = (w < 0) & ~torch.tensor([m is not None for m in num])
         q["tea_ids"] = torch.tensor(p + tea)
         q["tea_pos"] = torch.where(w >= 0, w + len(p) - 1, -1)
         top = q["top_idx"].long()
         q["tea_cand"] = torch.where(top < len(table), table[top.clamp_max(len(table) - 1)], UNMAPPED)
-        q["tea_cand"][w < 0] = UNMAPPED
+        q["tea_cand"][gone] = UNMAPPED
         q["mapped"] = q["tea_cand"] != UNMAPPED
-        n, lost = n + len(w), lost + int((w < 0).sum())
+        q["tea_chain"] = []
+        for t in (w >= 0).nonzero()[:, 0].tolist() if chain else ():
+            got = [(k, stu_b[c]) for k, c in enumerate(top[t].tolist()) if c < len(stu_b) and stu_b[c] and stu_b[c].isdigit()]
+            if got:
+                text = b""  # the digits that follow in the answer, at most as many as one student token can hold
+                for x in tea[where[t]:where[t] + 3]:
+                    if not tea_b[x].isdigit():
+                        break
+                    text += tea_b[x]
+                q["tea_chain"].append((t, text, [k for k, _ in got], [b for _, b in got]))
+        n, lost = n + len(w), lost + int(gone.sum())
     mass = torch.cat([(q["lp_m2"].float().exp() * q["mapped"]).sum(-1)[q["tea_pos"] >= 0] for q in seqs])
     return {"positions_without_a_shift": round(lost / n, 4), "student_mass_mapped": round(float(mass.mean()), 4)}
 

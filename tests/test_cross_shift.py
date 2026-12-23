@@ -93,6 +93,51 @@ def test_a_digit_counts_every_number_token_that_starts_with_it(toks):
     assert torch.allclose(q["lp"][at][[0, 2, 3]], want, atol=1e-4)
 
 
+def test_digits_inside_a_number_the_teacher_reads_as_one_token(toks):
+    """Every number probability must follow from the teacher's own next-token probabilities at the number's start."""
+    ll, qw = toks["llama"], toks["qwen"]
+    torch.manual_seed(1)
+    model = transformers.LlamaForCausalLM(transformers.LlamaConfig(
+        vocab_size=128256, hidden_size=16, intermediate_size=16, num_hidden_layers=1, num_attention_heads=2,
+        num_key_value_heads=1, bos_token_id=1, eos_token_id=2))
+    text = "so 12 is 4567"
+    p, g = qw("Q: ")["input_ids"], qw(text, add_special_tokens=False)["input_ids"] + [151643]
+    word = {s: m_of(qw, s) for s in (*"0123456789", " is")}
+    top = torch.tensor([[*word.values(), 151643]] * len(g))
+    q = {"ids": torch.tensor(p + g), "p_len": len(p), "top_idx": top, "lp_m2": torch.zeros(len(g), 12)}
+    info = cs.prepare([q], qw, ll, ["Question: "])
+    assert info["positions_without_a_shift"] == 0
+    cs.score_teacher(model, [q], "lp", ll, batch_size=1, device="cpu")
+    with torch.inference_mode():
+        pr = model(q["tea_ids"][None]).logits[0].float().softmax(-1)
+    b = cs.token_bytes(ll)
+
+    def starts(row, s):
+        return pr[row, [i for i, x in enumerate(b) if x and x.isdigit() and x.startswith(s)]].sum()
+
+    said, before = [qw.decode([i]) for i in g], ""
+    seen = set()
+    for k, s in enumerate(said):
+        tail = before[len(before.rstrip("0123456789")):]
+        tail = tail[len(tail) // 3 * 3:]  # Llama packs digits in threes from the left
+        if tail:
+            row = q["tea_num"][k][0]
+            start = before[:len(before) - len(tail)]
+            assert ll.decode(q["tea_ids"][:row + 1]).endswith("Question: " + start)
+            for d in range(10):
+                want = starts(row, (tail + str(d)).encode()) / starts(row, tail.encode())
+                assert abs(q["lp"][k][d].exp() - want) < 1e-4
+            exact = pr[row, b.index(tail.encode())] / starts(row, tail.encode())
+            assert abs(q["lp"][k][:10].exp().sum() + exact - 1) < 1e-4  # ten digits or the end: nothing else can follow
+            here = 1.0 if q["tea_pos"][k] < 0 else pr[q["tea_pos"][k], m_of(ll, " is")]
+            assert torch.allclose(q["lp"][k][10].exp(), exact * here, rtol=1e-3, atol=1e-9)
+            seen.add((tail, bool(q["tea_pos"][k] >= 0)))
+        else:
+            assert q["tea_num"][k] is None
+        before += s if k < len(said) - 1 else ""
+    assert seen == {("1", False), ("12", True), ("4", False), ("45", False), ("7", True)}
+
+
 def m_of(tok, s):
     return tok(s, add_special_tokens=False)["input_ids"][0]
 

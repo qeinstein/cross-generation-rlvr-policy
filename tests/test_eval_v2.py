@@ -151,7 +151,8 @@ def test_knowledge_takes_the_most_likely_letter(tmp_path, monkeypatch, capsys):
 
 
 def test_llama_can_stop_under_the_chat_prompt():
-    assert ev.audit.stop_rules("simplerl", "llama_8b") == ev.audit.stop_rules("simplerl", "rl_llama_8b") == {"stop": ["<|im_end|>"]}
+    assert ev.audit.stop_rules("simplerl", "llama_8b") == ev.audit.stop_rules("simplerl", "rl_llama_8b") == {
+        "stop": ["<|im_end|>"], "stop_token_ids": [128009, 128001]}
     assert ev.audit.stop_rules("simplerl", "student_1.7b") == {"stop_token_ids": [151645, 151643]}
 
 

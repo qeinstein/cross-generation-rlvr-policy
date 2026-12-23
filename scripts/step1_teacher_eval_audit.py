@@ -80,7 +80,7 @@ SIMPLERL_PROMPT = (
 )
 # SimpleRL's simple prompt ("abel"), used to train Qwen2.5-0.5B/1.5B, Llama-3.1-8B and Mistral-7B.
 ABEL_PROMPT = "Question:\n{input}\nAnswer:\nLet's think step by step.\n"
-ABEL_STOPS = ["\nQuestion:"]
+ABEL_STOPS = ["\nQuestion:", "\nQuestion ", "\nProblem:", "\n\nProblem"]  # widened 2026-12-23, before any run with this prompt
 # The chat template of allenai/Olmo-3-7B-RL-Zero-Math, i.e. the prompt it was trained with. It asks for no box.
 OLMO_PROMPT = (
     "Solve the following math problem step by step. The last line of your response should be the answer to the problem "
@@ -93,7 +93,8 @@ HARNESS_STOPS = ["\n\nProblem:", "\nProblem:", "\n\nQuestion:", "\n\nExercise:"]
 # A string stop would not work: vLLM strips special tokens from the text it matches against.
 CHATML_STOP_IDS = [151645, 151643]
 # <|im_end|> and <|endoftext|> have other ids in these vocabularies.
-OTHER_CHATML_STOP_IDS = {"qwen35_9b": [248046, 248044], "olmo_7b": [100265, 100257], "rl_olmo_7b": [100265, 100257]}
+# Llama 3 has <|eot_id|> and <|end_of_text|>. The base stops only at the second; an adapter learns that both mean "stop here".
+OTHER_CHATML_STOP_IDS = {"llama_8b": [128009, 128001], "rl_llama_8b": [128009, 128001], "qwen35_9b": [248046, 248044], "olmo_7b": [100265, 100257], "rl_olmo_7b": [100265, 100257]}
 
 LIMITS = [768, 2048, 4096]
 STAGES = {
@@ -121,7 +122,7 @@ def stop_rules(style: str, model: str = "", suite: str = "") -> dict:
         # adapters and RAST learn from chat answers, so they may end with the chat stop token here too
         return {"stop": code_suites.stop_strings(suite), "stop_token_ids": CHATML_STOP_IDS}
     if style == "simplerl" and "Llama" in MODELS.get(model, ""):
-        return {"stop": ["<|im_end|>"]}  # ordinary text to Llama, whose vocabulary has no such token
+        return {"stop": ["<|im_end|>"], "stop_token_ids": OTHER_CHATML_STOP_IDS[model]}  # the string is ordinary text to Llama, whose vocabulary has no such token
     if style in ("simplerl", "code_chat", "olmo"):  # after "olmo" too: adapted Qwen students may end with either token
         return {"stop_token_ids": OTHER_CHATML_STOP_IDS.get(model, CHATML_STOP_IDS),
                 **({"stop": ["\nSolve the following math problem"]} if style == "olmo" else {})}

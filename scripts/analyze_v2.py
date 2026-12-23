@@ -92,10 +92,10 @@ def grade(text: str, gold, prompt: str) -> int:
 
 
 def stated_answer(text: str) -> str | None:
-    """What follows the last "answer is": the first formula between $ signs, else the words up to the end of the
+    """What follows the last "answer is" or "answer:": the first formula between $ signs, else the words up to the end of the
     sentence, cut where prose begins ("5 apples" -> "5"). Without any, the last number in the text."""
     math = r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]"
-    for m in reversed(list(re.finditer(r"answer is", text, re.I))):
+    for m in reversed(list(re.finditer(r"answer is|answer\s*:", text, re.I))):
         rest = re.split(r"\n\s*\n", text[m.end():].lstrip(" :*\n"), maxsplit=1)[0]
         first = re.search(math, rest, re.S)
         sentence = re.split(r"\.(?=\s|$)|\n", rest, maxsplit=1)[0]
@@ -186,12 +186,12 @@ def cmd_tune(args) -> None:
     """
     acc = {}
     for name in args.names:
-        ps = {t: audit.OUT_DIR / "generations" / f"{args.student}+{name}_s42__dev__simplerl__T{t}__s42.json.gz" for t in TEMPS}
+        ps = {t: audit.OUT_DIR / "generations" / f"{args.student}+{name}_s42__dev__{args.prompt}__T{t}__s42.json.gz" for t in TEMPS}
         missing = [p.name for p in ps.values() if not p.exists()]
         if missing:
             sys.exit(f"{name}: held-out runs missing: {missing}")
         got = {t: matrix([p])[0] for t, p in ps.items()}
-        best = max(TEMPS, key=lambda t: preference(float(got[t].mean()), "simplerl", t))
+        best = max(TEMPS, key=lambda t: preference(float(got[t].mean()), args.prompt, t))
         acc[name] = round(float(got[best].mean()), 9)
         print(f"{name}: best T={best}, " + " ".join(f"{t}:{100 * float(m.mean()):.1f}" for t, m in got.items()), file=sys.stderr)
     print(max(acc, key=acc.get))
@@ -381,6 +381,7 @@ def main() -> None:
     u = sub.add_parser("tune")
     u.add_argument("--student", required=True)
     u.add_argument("--names", nargs="+", required=True, help="adapter names without _s42")
+    u.add_argument("--prompt", default="simplerl")
     u.set_defaults(fn=cmd_tune)
     k = sub.add_parser("knowledge")
     k.add_argument("--name", required=True, help="label for the output file")

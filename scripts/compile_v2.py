@@ -82,6 +82,19 @@ def in_student_tokens(pair: str, p: dict, out, stu_tok) -> tuple[list[int], list
     return prompt, gen + (stop_ids(stu_tok)[:1] if out.finish_reason == "stop" else [])
 
 
+def without_stop_string(gen: list[int], text: str, tok) -> list[int]:
+    """The answer without the stop string ("\\nQuestion:"), which vLLM cuts from the text but not from the tokens.
+
+    It ends with the stop token instead: the student chose to finish there, so the decision to stop gets a target too.
+    """
+    from src.compiler.cross_shift import stop_ids
+
+    n = len(gen)
+    while n and len(tok.decode(gen[:n], skip_special_tokens=True)) > len(text):
+        n -= 1
+    return gen[:n] + stop_ids(tok)[:1]
+
+
 def calibration_problems(seed: int, n: int = N_PROMPTS, code: bool = False) -> list[dict]:
     """MATH train, level >= 2, without MATH-500 and without the held-out dev problems. Or prompts for Python code."""
     if code:
@@ -114,6 +127,9 @@ def load_rollouts(pair: str, source: str, seed: int, cap: int) -> list[dict]:
     d = torch.load(rollout_path(pair, source, seed, cap), weights_only=False)
     if source.startswith("after_") and d["adapter_sha"] != audit.file_hash(adapter_of(pair, source, seed)):
         sys.exit(f"{source} s{seed}: these answers were written with another version of the adapter. Move them away.")
+    want = prompt_style(pair, "rl" if source.startswith("teacher") else "student")
+    if d.get("prompt", want) != want:  # files from before 2026-12-23 do not say
+        sys.exit(f"{source} s{seed}: these answers were written after the prompt {d['prompt']}, not {want}. Move them away.")
     return d["seqs"]
 
 
@@ -157,6 +173,9 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
         kw = {"enable_lora": True, "max_loras": len(todo), "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
     llm = LLM(model=repo_of(args.pair, role), dtype="float16" if args.source == "teacher_f16" else "bfloat16", max_model_len=args.cap + 2048, **kw,
               seed=audit.engine_seed(args.pair, args.source if after else role, args.cap, todo), enable_prefix_caching=True, **audit.engine_memory(PAIRS[args.pair][role]))
+    rules = audit.stop_rules(style, PAIRS[args.pair][role])
+    if after:  # an adapter may end with the chat stop token it was trained with, as in eval_v2
+        rules["stop_token_ids"] = audit.stop_rules("simplerl", PAIRS[args.pair][role]).get("stop_token_ids")
     reqs = [(s, k, audit.build_prompt(p["problem"], style)) for s in todo for k, p in enumerate(problems[s])]
     if after:
         from eval_v2 import check_adapters
@@ -167,7 +186,7 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
     t0 = time.time()
     outs = llm.generate(
         [r[2] for r in reqs],
-        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, **audit.stop_rules(style, PAIRS[args.pair][role]))] * len(reqs),
+        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, **rules)] * len(reqs),
         **({"lora_request": [loras[r[0]] for r in reqs]} if after else {}))
     for s in todo:
         seqs, n_len = [], 0
@@ -177,13 +196,15 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
             gen = list(o.outputs[0].token_ids)  # includes the stop token, so learning to stop is part of the target
             n_len += o.outputs[0].finish_reason == "length"
             p = list(o.prompt_token_ids)
+            if isinstance(o.outputs[0].stop_reason, str) and not stu_tok:
+                gen = without_stop_string(gen, o.outputs[0].text, llm.get_tokenizer())
             if stu_tok:
                 p, gen = in_student_tokens(args.pair, problems[s][k], o.outputs[0], stu_tok)
             if gen:
                 seqs.append({"ids": torch.tensor(p + gen), "p_len": len(p), "g_len": len(gen), "prompt_idx": k})
         path = rollout_path(args.pair, args.source, s, args.cap)
         path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save({"seqs": seqs, "problem_ids": [p["id"] for p in problems[s]], "wall_sec": time.time() - t0,
+        torch.save({"seqs": seqs, "problem_ids": [p["id"] for p in problems[s]], "wall_sec": time.time() - t0, "prompt": style,
                     "adapter_sha": audit.file_hash(adapter_of(args.pair, args.source, s)) if after else None}, path)
         print(f"[v2] {path.name}: {len(seqs)} answers, mean {sum(q['g_len'] for q in seqs) / len(seqs):.0f} tokens, "
               f"{n_len} hit the limit", flush=True)
@@ -279,7 +300,7 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
             cache_m2_topk_batched(m, flat, top_k=args.top_k, **kw)
         del m
         _free()
-        if union:
+        if union and not is_cross(args.pair):
             widen(args, flat, n_vocab, pad)
         if is_cross(args.pair):
             _cross_teachers(args, {s: out[s] for s in todo})
@@ -307,7 +328,7 @@ def widen(args: argparse.Namespace, seqs: list[dict], n_vocab: int, pad: int) ->
 
     kw = dict(shared_vocab=n_vocab, pad_token_id=pad, batch_size=args.cache_batch, device=_device())
     tea = [{k: q[k] for k in ("ids", "p_len", "g_len")} for q in seqs]
-    m = _load(repo_of(args.pair, "rl"), torch.float32 if getattr(args, "teacher_dtype", "bfloat16") == "float32" else torch.bfloat16)
+    m = _load(repo_of(args.pair, "rl"), _teacher_dtype(args))
     with torch.inference_mode():
         cache_m2_topk_batched(m, tea, top_k=UNION[1], **kw)
     del m
@@ -349,6 +370,64 @@ def union_targets(seqs: list[dict], clip: float) -> list:
     return out
 
 
+def reshape_shift(seqs: list[dict], scale: float, kl_cap: float, clip: float) -> tuple[list[dict], dict]:
+    """Scale the shift, limit it to +-clip, then shrink it per token to the largest share whose KL stays under kl_cap."""
+    import torch
+
+    out, capped, total = [], 0, 0
+    for q in seqs:
+        lp = q["lp_m2"].float()
+        ref = torch.log_softmax(lp, -1)
+        d = ((q["lp_m1_rl"].float() - q["lp_m1_base"].float()) * scale).clamp(-clip, clip)
+
+        def kl(a):
+            t = torch.log_softmax(lp + a * d, -1)
+            return (t.exp() * (t - ref)).sum(-1, keepdim=True)
+
+        a = torch.ones(len(lp), 1)
+        if kl_cap:
+            over = kl(a) > kl_cap  # the KL grows with a: along the line lp + a d its derivative is a times a variance
+            low, high = torch.zeros_like(a), torch.ones_like(a)
+            for _ in range(20):
+                mid = (low + high) / 2
+                low, high = torch.where(kl(mid) > kl_cap, low, mid), torch.where(kl(mid) > kl_cap, mid, high)
+            a = torch.where(over, low, a)
+            capped += int(over.sum())
+        total += len(lp)
+        out.append({**q, "lp_m1_rl": q["lp_m1_base"].float() + a * d})
+    return out, {"tokens_capped": round(capped / total, 4)}
+
+
+def _teacher_dtype(args: argparse.Namespace):
+    import torch
+
+    return torch.float32 if getattr(args, "teacher_dtype", "bfloat16") == "float32" else torch.bfloat16
+
+
+def _cross_union(args: argparse.Namespace, flat: list[dict], prompts: list[str], stu_tok, tea_tok) -> None:
+    """The student's top tokens become its top 24, the RL teacher's top 8 written as student tokens, and the stop tokens."""
+    import torch
+    from src.compiler.cross_shift import prepare, stop_ids, teacher_top
+    from src.compiler.offline_compiler import cache_student_at_topidx_batched
+
+    prepare(flat, stu_tok, tea_tok, prompts)
+    m = _load(repo_of(args.pair, "rl"), _teacher_dtype(args))
+    extra, missed = teacher_top(m, flat, UNION[1], stu_tok, tea_tok, batch_size=args.cache_batch, device=_device())
+    del m
+    _free()
+    print(f"[v2] RL teacher probability on tokens outside the student's top {args.top_k}: {100 * missed:.3f}% on average", flush=True)
+    stops = torch.tensor(stop_ids(stu_tok), dtype=torch.int32)
+    for q, e in zip(flat, extra):
+        q["top_idx"] = torch.cat([q["top_idx"][:, :UNION[0]].int(), e.int(), stops.expand(len(e), -1)], dim=-1)
+    n_vocab, pad = _shared_vocab(args.pair)
+    m = _load(repo_of(args.pair, "student"))
+    with torch.inference_mode():
+        cache_student_at_topidx_batched(m, flat, lp_key="lp_m2", ent_key="ent_m2", shared_vocab=n_vocab, pad_token_id=pad,
+                                        batch_size=args.cache_batch, device=_device())
+    del m
+    _free()
+
+
 def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> None:
     import torch
     from src.compiler.cross_shift import prepare, score_teacher, stop_ids, token_bytes
@@ -362,9 +441,11 @@ def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> No
         problems = calibration_problems(s, code=args.pair.startswith("code"))
         flat += qs
         prompts += [audit.build_prompt(problems[q["prompt_idx"]]["problem"], prompt_style(args.pair, "rl")) for q in qs]
+    if getattr(args, "support", "top") == "union":
+        _cross_union(args, flat, prompts, stu_tok, tea_tok)
     print(f"[v2] matching tokens: {prepare(flat, stu_tok, tea_tok, prompts)}", flush=True)
     for key, role in (("lp_m1_base", "base"), ("lp_m1_rl", "rl")):
-        m = _load(repo_of(args.pair, role), torch.float32 if getattr(args, "teacher_dtype", "bfloat16") == "float32" else torch.bfloat16)
+        m = _load(repo_of(args.pair, role), _teacher_dtype(args))
         score_teacher(m, flat, key, tea_tok, batch_size=args.cache_batch, device=_device())
         del m
         _free()
@@ -487,16 +568,19 @@ def cmd_fit(args: argparse.Namespace) -> None:
         return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
 
     keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers",
-            "loss", "weight_power", "support", "length_normalize", "teacher_dtype", "teacher_answers")
+            "loss", "weight_power", "support", "length_normalize", "teacher_dtype", "teacher_answers",
+            "init", "shift_scale", "kl_cap")
     before = {"reshuffle": False, "clean": False, "answers": ["student"], "loss": "forward", "weight_power": 0.0,
               "support": "top", "length_normalize": False, "teacher_dtype": "bfloat16",
-              "teacher_answers": "teacher"}  # adapters built before these options existed
+              "teacher_answers": "teacher", "init": "random", "shift_scale": 1.0, "kl_cap": 0.0}  # adapters built before these options existed
     if args.like:
         pair, _, name = args.like.rpartition("/")
         like = json.loads((OUT_DIR / (pair or args.pair) / f"{name}_s42.json").read_text())["config"]
         if like["arm"] != args.arm:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
-        given = {k for k in ("answers", "epochs", "loss", "weight_power", "support", "teacher_dtype", "teacher_answers") if getattr(args, k) is not None}
+        given = {k for k in ("answers", "epochs", "loss", "weight_power", "support", "teacher_dtype", "teacher_answers",
+                             "init", "shift_scale", "kl_cap", "lr") if getattr(args, k) is not None}
+        given |= {k for k in ("reshuffle", "clean", "length_normalize") if getattr(args, k)}
         for k in set(keys) - {"rank", "shift"} - given:
             setattr(args, k, like.get(k, before.get(k)) if k in before else like[k])
     if args.shift != "rl" and not args.like:
@@ -512,9 +596,11 @@ def cmd_fit(args: argparse.Namespace) -> None:
         sys.exit("--teacher-answers is for the sft and dpo arms: the port never sees a teacher answer")
     if args.arm != "dpo" and args.length_normalize:
         sys.exit("--length-normalize is for the dpo arm")
-    if args.support == "union" and (is_cross(args.pair) or args.shift != "rl"):
-        sys.exit("--support union is not written for pairs with different tokenizers or for controls")
-    if (args.loss != "forward" or args.weight_power or args.support != "top") and args.lr is None and args.arm == "port":
+    if args.support == "union" and args.shift != "rl":
+        sys.exit("--support union is not written for controls")
+    if args.arm != "port" and (args.shift_scale != 1.0 or args.kl_cap) or args.shift != "rl" and (args.shift_scale != 1.0 or args.kl_cap):
+        sys.exit("--shift-scale and --kl-cap are for the port arm, without controls")
+    if (args.loss != "forward" or args.weight_power or args.support != "top" or args.shift_scale != 1.0 or args.kl_cap) and args.lr is None and args.arm == "port":
         sys.exit("--loss, --weight-power and --support need an explicit --lr")
     if args.arm == "sft" and args.answers != ["student"]:
         sys.exit("SFT does not use the student's answers")
@@ -555,6 +641,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
                 from src.compiler.cross_shift import fill_unmapped
 
                 seqs = fill_unmapped(seqs, args.clip)
+            if args.shift_scale != 1.0 or args.kl_cap:
+                seqs, info["kl_cap"] = reshape_shift(seqs, args.shift_scale, args.kl_cap, args.clip)
             if args.support == "union":
                 targets = union_targets(seqs, args.clip)
             else:
@@ -573,7 +661,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
                     grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=lr is None, device=_device(),
                     restore_best_epoch=True, stage_name=f"{args.arm} s{s}",
                     pass_tokens=args.pass_tokens, free_tokens=free, reshuffle=args.reshuffle,
-                    loss=args.loss, weight_power=args.weight_power)
+                    loss=args.loss, weight_power=args.weight_power, init=args.init)
         else:
             rolls = {src: {q["prompt_idx"]: q for q in cut(load_rollouts(args.pair, args.teacher_answers if src == "teacher" else src, s, args.cap), args.max_new_tokens)}
                      for src in (["teacher"] if args.arm == "sft" else ["teacher", *args.answers])}
@@ -581,7 +669,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
             pairs = [(src, i) for src in list(rolls)[1:] or ["teacher"] for i in sorted(set(rolls["teacher"]) & set(rolls[src]))]
             chosen = [rolls["teacher"][i] for _, i in pairs]
             kw = dict(pad_token_id=pad, epochs=args.epochs, batch_size=16, grad_checkpointing=args.grad_ckpt,
-                      seed=s, save_path=path(s), device=_device(), pass_tokens=args.pass_tokens)
+                      seed=s, save_path=path(s), device=_device(), pass_tokens=args.pass_tokens, init=args.init)
 
             def fit(mb: int) -> dict:
                 if args.arm == "sft":
@@ -612,6 +700,50 @@ def cmd_fit(args: argparse.Namespace) -> None:
         path(s).with_suffix(".json").write_text(json.dumps(info, indent=2, default=str), encoding="utf-8")
         print(f"[v2] wrote {path(s).name}: {json.dumps({k: info[k] for k in info if k != 'config'})}", flush=True)
         _free()
+
+
+def cmd_scale(args: argparse.Namespace) -> None:
+    """NAME_s{seed} -> NAME_x{factor}_s{seed}: the same adapter, stronger or weaker. Allowed for every method alike."""
+    import torch
+
+    for s in args.seeds:
+        src = OUT_DIR / args.pair / f"{args.name}_s{s}.pt"
+        for x in args.factors:
+            dst = src.with_name(f"{args.name}_x{x:g}_s{s}.pt")
+            if dst.exists():
+                print(f"[v2] exists: {dst.name}")
+                continue
+            info = json.loads(src.with_suffix(".json").read_text())
+            torch.save({k: {**v, "lora_B": v["lora_B"] * x} for k, v in torch.load(src, weights_only=True).items()}, dst)
+            info["scaled"] = {"from": src.name, "factor": x}
+            dst.with_suffix(".json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+            print(f"[v2] wrote {dst.name}")
+
+
+def cmd_kl(args: argparse.Namespace) -> None:
+    """How far port adapters are from their target on answers they were not trained on: --on SOURCE of --on-seed."""
+    import torch
+    from src.compiler.offline_compiler import fit_rank_adapter_kl
+    from src.compiler.rank_adapter import load_rank_adapters
+    from src.compiler.targets import build_target_probs
+
+    n_vocab, pad = _shared_vocab(args.pair)
+    args.seeds, args.top_k = [args.on_seed], 32
+    seqs = [q for q in cached_shift(args, args.on)[args.on_seed]]
+    seqs, _ = clean(seqs, 2048)
+    if is_cross(args.pair):
+        from src.compiler.cross_shift import fill_unmapped
+
+        seqs = fill_unmapped(seqs, args.clip)
+    targets, _ = build_target_probs(seqs, shift_mode="raw_rl", mask_mode="alltok", clip_val=args.clip, seed=args.on_seed)
+    for name in args.names:
+        rank = torch.load(OUT_DIR / args.pair / f"{name}.pt", weights_only=True).popitem()[1]["lora_A"].shape[0]
+        student, adapters = fit_model(args.pair, rank)
+        load_rank_adapters(adapters, OUT_DIR / args.pair / f"{name}.pt")
+        r = fit_rank_adapter_kl(student, adapters, seqs, targets, shared_vocab=n_vocab, pad_token_id=pad, epochs=0,
+                                micro_batch_size=args.micro_batch, warm_start=True, device=_device(), measure_only=True)
+        print(f"[v2] {name} on {args.on} answers of seed {args.on_seed}: KL {r['kl_init']:.4f} without, {r['kl']:.4f} with the "
+              f"adapter ({100 * (1 - r['kl'] / r['kl_init']):.0f}% closed)", flush=True)
 
 
 def fit_many(ap: argparse.ArgumentParser, file: Path) -> None:
@@ -656,6 +788,12 @@ def main() -> None:
     f.add_argument("--teacher-dtype", choices=("bfloat16", "float32"), default=None,
                    help="port: number format of both teachers when the shift is measured. SimpleRL-Zoo stores its models in "
                         "float32, and most of what RL changed is smaller than a bf16 step")
+    f.add_argument("--init", choices=("random", "data"), default=None,
+                   help="data: start lora_A from the gradient of the method's own loss on 64 of its answers (all arms)")
+    f.add_argument("--shift-scale", type=float, default=None, help="port: multiply the shift before it is limited")
+    f.add_argument("--kl-cap", type=float, default=None, metavar="NATS",
+                   help="port: shrink the whole shift of a token until KL(target || student) is at most this, instead of "
+                        "cutting single candidates; use with --clip 10, which then only guards against extremes")
     f.add_argument("--teacher-answers", choices=("teacher", "teacher_f16"), default=None,
                    help="sft and dpo: answers of the teacher run in bf16, or in float16, which keeps nearly all of its RL changes")
     f.add_argument("--length-normalize", action="store_true", help="dpo: mean instead of summed log-probs")
@@ -675,7 +813,20 @@ def main() -> None:
     m = sub.add_parser("fit-many", help="several fits in one process: one `fit` argument line per line of the file")
     m.add_argument("file", type=Path)
     m.set_defaults(fn=lambda args: fit_many(ap, args.file))
-    for p in (r, f):
+    x = sub.add_parser("scale", help="copies of finished adapters with a stronger or weaker effect")
+    x.add_argument("--name", required=True)
+    x.add_argument("--factors", type=float, nargs="+", default=[1.25, 1.5])
+    x.set_defaults(fn=cmd_scale)
+    k = sub.add_parser("kl", help="distance of port adapters to their target on answers they were not trained on")
+    k.add_argument("--names", nargs="+", required=True, help="file names without .pt")
+    k.add_argument("--on", default="student", help="whose answers: student, or after_NAME")
+    k.add_argument("--on-seed", type=int, default=123)
+    k.add_argument("--clip", type=float, default=3.0)
+    k.add_argument("--teacher-dtype", choices=("bfloat16", "float32"), default="float32")
+    k.add_argument("--cache-batch", type=int, default=8)
+    k.add_argument("--micro-batch", type=int, default=8)
+    k.set_defaults(fn=cmd_kl)
+    for p in (r, f, x, k):
         p.add_argument("--pair", choices=PAIRS, required=True)
         p.add_argument("--seeds", type=int, nargs="+", default=[42])
         p.add_argument("--cap", type=int, default=2048)
