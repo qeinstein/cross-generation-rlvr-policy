@@ -792,6 +792,12 @@ def cmd_kl(args: argparse.Namespace) -> None:
     n_vocab, pad = _shared_vocab(args.pair)
     args.seeds, args.top_k = [args.on_seed], 32
     seqs = [q for q in cached_shift(args, args.on)[args.on_seed]]
+    if args.unseen_by:  # leave out problems that the adapters' own prompt sets contain
+        code, (seed, n) = args.pair.startswith("code"), args.unseen_by
+        known = {p["id"] for p in calibration_problems(seed, n, code)}
+        mine = calibration_problems(args.on_seed, code=code)
+        seqs = [q for q in seqs if mine[q["prompt_idx"]]["id"] not in known]
+        print(f"[v2] {len(seqs)} answers to problems outside the first {n} of seed {seed}", flush=True)
     seqs, _ = clean(seqs, 2048)
     if is_cross(args.pair):
         from src.compiler.cross_shift import fill_unmapped
@@ -892,6 +898,7 @@ def main() -> None:
     k.add_argument("--names", nargs="+", required=True, help="file names without .pt")
     k.add_argument("--on", default="student", help="whose answers: student, or after_NAME")
     k.add_argument("--on-seed", type=int, default=123)
+    k.add_argument("--unseen-by", type=int, nargs=2, metavar=("SEED", "N"), help="only problems that are not among the first N of SEED")
     k.add_argument("--clip", type=float, default=3.0)
     k.add_argument("--teacher-dtype", choices=("bfloat16", "float32"), default="float32")
     k.add_argument("--cache-batch", type=int, default=8)
