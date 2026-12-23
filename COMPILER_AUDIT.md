@@ -185,3 +185,20 @@ Port minus base: -27.1 [-32.4, -21.9] at the best temperature, -25.1 [-28.6, -21
 answer per problem) SFT scores 30.3 and DPO 12.7; their other temperatures are not scored yet. The teacher itself is right on
 20.5% of its 1,024 training answers. The port also took over its habit of ending without a box (12% with a box, plain student 93%).
 In 14 of the answers graded wrong, about 3 were right but missed by the lenient reader, for example an answer given twice in two forms.
+
+## Go-or-stop test 1: the gain is RL's content, not confidence (2026-12-23, passed)
+
+Qwen2.5-7B SimpleRL to Qwen3-1.7B, 300 held-out problems, seed 42, 4 samples, boxed grading, each arm at its best temperature. All
+port-type arms use the same student answers, steps and learning rate. The rule was committed before the adapters existed (`b3b9f6e`).
+
+| Arm | Score | Port minus this arm |
+|---|---|---|
+| Plain student | 65.8 | +12.2 |
+| Sharpened (same confidence, no teacher) | 67.6 | +10.4 [6.6, 14.2] |
+| Shuffled (real shifts at wrong tokens) | 67.7 | +10.3 [5.7, 15.0] |
+| Plain distillation (teacher copied, base not subtracted) | 75.3 | +2.7 [-0.3, 5.7] |
+| SFT | 76.4 | +1.6 [-1.6, 4.8] |
+| Port | 78.0 | |
+
+Both controls pass the rule. Against plain distillation the port is ahead but the interval touches zero. One seed; the port, SFT and
+DPO settings were chosen on these same problems.
