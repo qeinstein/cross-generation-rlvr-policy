@@ -11,8 +11,13 @@ for _ in range(200):
 torch.cuda.synchronize(); speed = 201 * 2 * 8192**3 / (time.time() - t) / 1e12
 print(f"{total / 2**30:.0f} GB, {free / 2**30:.0f} free, bf16 {speed:.0f} TFLOPS")
 assert torch.equal(first, b), "the same product gave two answers"
-x = torch.arange(int(free * 0.9) // 8, device="cuda"); time.sleep(5)
-assert all(bool((c == torch.arange(i * 2**27, i * 2**27 + len(c), device="cuda")).all()) for i, c in enumerate(x.split(2**27))), "bad memory"
+del a, b, first
+torch.cuda.empty_cache()
+base = torch.arange(2**27, device="cuda")  # 1 GB; every block gets its own numbers
+blocks = [base + i * 2**27 for i in range(int(torch.cuda.mem_get_info()[0] * 0.93) // 2**30 - 3)]
+time.sleep(5)
+assert not any(bool((c != base + i * 2**27).any()) for i, c in enumerate(blocks)), "bad memory"
+print(len(blocks), "GB written and read back")
 assert speed > 80 and free > 60 * 2**30, "too slow or too small"
 P
 # without FlashInfer's kernels vLLM would only log a warning and sample at half speed. queue.sh turns that into an error
