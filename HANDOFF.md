@@ -9,6 +9,11 @@ Paused 2026-12-22 for lack of compute; expected to resume in January or February
 - **Not known yet:** whether our method beats DPO. On 300 held-out problems: port 74.0, SFT 73.3, DPO 72.6. Port minus DPO is +1.4 [-0.4, +3.2], so they are not separable. The base model has no held-out score yet.
 - **Lost, must be run again:** the temperature runs (job 18). The T4/float16 check on Kaggle was also stopped without results; it is optional.
 
+## Before spending anything
+
+- Repeat the overlap check in [`LITERATURE_REVIEW.md`](LITERATURE_REVIEW.md) (last done 2026-12-23). The field moves monthly.
+- ICML 2027 closes on January 22, 2027 (abstracts January 14), so a February restart means a later venue.
+
 ## Do this first: two tests, about 6 to 11 A100 hours
 
 They decide whether the rest is worth paying for. Run only these, then stop and look. Job files are in [`scripts/gpu_queue/jobs_tests_a100/`](scripts/gpu_queue/README.md), in this order. Finished outputs are skipped.

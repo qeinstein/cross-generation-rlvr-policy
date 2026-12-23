@@ -109,6 +109,16 @@ These were missing from the review, and RAST is the closest work we have found. 
 
 **What this means for novelty:** "the RL shift moves between models" is already published. What we can still claim, if the experiments support it, is that the shift fits in a very small adapter, that it survives a change of model family and tokenizer, and a measurement of how much of the gain it carries. RAST is therefore the main reference in [`plan.md`](plan.md).
 
+### Overlap check, 2026-12-23
+
+| Paper | Reference | What it already shows | What it does not do |
+| :--- | :--- | :--- | :--- |
+| **Direct-OPD** | `arXiv:2607.05394` | Trains a stronger model on a weaker model's RL shift. Qwen3-1.7B goes from 48.3 to 58.3 on AIME 2024 in 4 hours on 8 A100s. | Trains on the student's own rollouts, not offline; the paper text mentions no small adapter |
+| **CompassOPD** | `arXiv:2609.10154` | Moves a within-family likelihood shift to a student from another family; up to 5.5 points better than plain cross-family distillation. | The shift is strong teacher minus a weaker model of the same family, not RL minus its base; trains on student rollouts |
+| **ReasonMaxxer** (*Rethinking RL for LLM Reasoning*) | `arXiv:2605.06241` | A rank-32 adapter distilled from the RL model matches it on MATH-500 and GSM8K. An RL-free method matches full RL in minutes on one GPU. | The adapter is for the RL model's own base; nothing is moved to another model |
+
+**Effect on our claims:** "the RL shift moves to another model", "a shift can cross model families" and "RL's change fits in a small adapter" are each published separately. What we did not find: extracting the shift once, offline, into a rank-1 adapter for a different base model, and measuring what share of a real RL run on that model it gives. ReasonMaxxer is also a possible baseline, since it needs no RL teacher. This was a quick search, not a full review; repeat it before restarting.
+
 ### Explicit Positioning vs. Late-2026 Frontier (Jul–Nov 2026)
 
 | Dimension | Proxy OPD (`2607.11505`) & Rel. Policy Diff (`2610.13205`) | Consolidating RLVR (`2608.27409`) | Learning to Steer (`2609.34344`) | No Free Lunch in RLVR (`2610.39295`) | **Ours (Cross-Gen Fork Compilation)** |
