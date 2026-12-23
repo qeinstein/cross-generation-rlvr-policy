@@ -1,0 +1,94 @@
+{
+  "suite": "dev",
+  "problems": 300,
+  "first": "dpo",
+  "reference": null,
+  "arms": {
+    "dpo": {
+      "prompt": "simplerl",
+      "temperature": 0.3,
+      "held_out": 74.7,
+      "held_out_settings_tried": 5,
+      "cut_off": 1.8,
+      "per_seed": [
+        75.3,
+        73.7,
+        75.2
+      ],
+      "accuracy": 74.7,
+      "ci95": [
+        70.333,
+        78.944
+      ],
+      "minus_first": 0.0,
+      "minus_first_ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "sft": {
+      "prompt": "simplerl",
+      "temperature": 0.0,
+      "held_out": 72.6,
+      "held_out_settings_tried": 5,
+      "cut_off": 1.9,
+      "per_seed": [
+        76.0,
+        70.7,
+        71.0
+      ],
+      "accuracy": 72.6,
+      "ci95": [
+        67.111,
+        77.889
+      ],
+      "minus_first": -2.2,
+      "minus_first_ci95": [
+        -6.167,
+        2.056
+      ]
+    },
+    "port": {
+      "prompt": "simplerl",
+      "temperature": 0.5,
+      "held_out": 74.6,
+      "held_out_settings_tried": 5,
+      "cut_off": 2.5,
+      "per_seed": [
+        75.2,
+        74.2,
+        74.5
+      ],
+      "accuracy": 74.6,
+      "ci95": [
+        70.167,
+        78.778
+      ],
+      "minus_first": -0.1,
+      "minus_first_ci95": [
+        -2.667,
+        2.5
+      ]
+    },
+    "base": {
+      "prompt": "simplerl",
+      "temperature": 0.3,
+      "held_out": 65.8,
+      "held_out_settings_tried": 10,
+      "cut_off": 3.8,
+      "per_seed": [
+        65.8
+      ],
+      "accuracy": 65.8,
+      "ci95": [
+        61.25,
+        70.0
+      ],
+      "minus_first": -9.0,
+      "minus_first_ci95": [
+        -12.028,
+        -5.833
+      ]
+    }
+  }
+}
