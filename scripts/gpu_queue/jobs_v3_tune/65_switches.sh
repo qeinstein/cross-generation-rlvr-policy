@@ -1,6 +1,6 @@
 # fixes 3 and 4, each added alone to the best port build so far
 best() { python scripts/analyze_v2.py tune --student student_1.7b --names "$@"; }
-O=results/adapters_v2/7b_1.7b; F="p3_lr1e-3_e12 p3_lr2e-3_e12 p3_lr2e-3_e12_loops p3_lr1e-3_e6 p3_round2_both p3_round2_new"
+O=results/adapters_v2/7b_1.7b; F="p3_lr1e-3_e12_tf32 p3_lr2e-3_e12_tf32 p3_lr2e-3_e12_loops_tf32 p3_lr1e-3_e6_tf32 p3_round2_both p3_round2_new"
 p=$(best $F); echo "best port build so far: $p"
 P="--pair 7b_1.7b --seeds 42 --pass-tokens 0 --arm port --like $p"
 printf '%s\n' "$P --name p3_union --support union" "$P --name p3_mix --loss mix" "$P --name p3_weight --weight-power 0.5" > /content/fits65.txt

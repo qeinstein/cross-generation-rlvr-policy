@@ -75,7 +75,8 @@ def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int, dtype: 
 
     lg = []
     for repo in repos:
-        m = audit.reference_model(repo, lambda r, d: AutoModelForCausalLM.from_pretrained(r, dtype=d))
+        m = audit.reference_model(repo, lambda r, d: AutoModelForCausalLM.from_pretrained(r, dtype=d),
+                                  torch.float32 if dtype == "float16" else None)  # never a rounded reference for float16
         with torch.inference_mode():
             for w in m.parameters() if dtype == "bfloat16" else ():
                 w.copy_(w.bfloat16())
@@ -90,7 +91,7 @@ def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int, dtype: 
         total += len(g)
     print(f"[rast] engine check: mean |log-prob gap| {sum(gaps) / total:.4f}, max {max(gaps):.4f}; same top token "
           f"{same}/{total}; differs from the student alone at {moved}/{total}", flush=True)
-    if sum(gaps) / total > 0.08 or same < 0.95 * total:
+    if not sum(gaps) / total <= 0.08 or same < 0.95 * total:
         sys.exit("the vLLM engine does not match the reference formula")
 
 
@@ -191,11 +192,13 @@ def sample(args, llm, tok, shared: int, todo: list[tuple], SamplingParams, befor
         ids, first = [i for r in outs for o in r.outputs for i in o.token_ids], audit.build_prompt(items[stage][0]["problem"], style)
         print(f"[rast] {len(ids)} tokens, {wall:.0f}s after the one before, {sum(i >= shared for i in ids)} student-only tokens", flush=True)
         before_saving()
+        broken = sum(len(o.token_ids) >= 20 and not any(o.token_ids[-20:]) for r in outs for o in r.outputs)
+        print(f"[rast] {broken} answers end in repeated token 0 (what a float16 overflow looks like; expected 0)", flush=True)
         audit.write_generations(out, {
             "model": args.name, "repo": args.student, "stage": stage, "prompt": style, "temperature": temp,
             "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": first,
             "rast": vars(args), "teachers": [args.teacher_rl, args.teacher_base], "n": n if temp > 0 else 1,
-            "wall_sec": round(wall, 1), "wall_sec_shared_by": 1,
+            "wall_sec": round(wall, 1), "wall_sec_shared_by": 1, "ends_in_token_0": broken,
             "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
                      for it, r in zip(items[stage], outs)]})
         print(f"[rast] wrote {out.name}", flush=True)
@@ -240,8 +243,8 @@ def main() -> None:
         ap.error("--adaptive needs --spec and CUDA graphs")
     if args.engine == "hf" and args.prompt != ["simplerl"]:
         ap.error("the hf engine only knows the maths prompt")
-    if args.dtype != "bfloat16" and (args.engine != "vllm" or args.dtype not in args.name):
-        ap.error("--dtype float16 needs the vllm engine and a --name that contains float16, to keep its answers apart")
+    if (args.dtype == "float16") != ("float16" in args.name) or args.dtype == "float16" and args.engine != "vllm":
+        ap.error("float16 needs the vllm engine, and exactly its runs have float16 in --name, to keep the answers apart")
     if args.engine == "vllm":
         return run_vllm(args)
     if len(args.temperature) != 1:

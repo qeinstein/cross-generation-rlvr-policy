@@ -10,6 +10,7 @@ $P --name p3_lr2e-3_e12_loops_tf32 --teacher-dtype float32 --lr 2e-3 --epochs 12
 $P --name p3_lr1e-3_e6_tf32 --teacher-dtype float32 --clean --lr 1e-3 --epochs 6
 $P --name p3_lr1e-3_e12 --clean --lr 1e-3 --epochs 12
 T
-python -u scripts/compile_v2.py fit-many /content/fits63.txt
-A=""; for f in p3_lr1e-3_e12_tf32 p3_lr2e-3_e12_tf32 p3_lr2e-3_e12_loops_tf32 p3_lr1e-3_e6_tf32 p3_lr1e-3_e12; do A="$A ${f}_s42=results/adapters_v2/7b_1.7b/${f}_s42.pt"; done
+python -u scripts/compile_v2.py fit-many /content/fits63.txt || echo "SOME BUILDS FAILED: scoring the others"
+A=""; for f in p3_lr1e-3_e12_tf32 p3_lr2e-3_e12_tf32 p3_lr2e-3_e12_loops_tf32 p3_lr1e-3_e6_tf32 p3_lr1e-3_e12; do p=results/adapters_v2/7b_1.7b/${f}_s42; [ ! -e $p.json ] || A="$A ${f}_s42=$p.pt"; done
 python scripts/eval_v2.py --parts 2 --model student_1.7b --suite dev --settings simplerl:0 simplerl:0.3 simplerl:0.5 simplerl:0.7 simplerl:1.0 --arms $A --n 4 --check
+[ $(wc -w <<<"$A") = 5 ]  # marks the job as failed if a build is missing

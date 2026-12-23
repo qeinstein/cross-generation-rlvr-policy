@@ -41,8 +41,8 @@
   "teacher_number_format": {
     "added": "2026-12-23, before any RAST score and before any v3 adapter exists",
     "why": "SimpleRL-Zoo 7B is stored in float32. In bf16 84 to 94% of the changed weights fall back to the base value in the four large matrices checked, and mean KL(RL || base) falls from 0.375 to 0.242 (533 tokens of 12 student answers). Every earlier adapter, and the teacher's own answers and scores, used the bf16 teacher",
-    "port": "the shift is measured with both teachers in float32 (--teacher-dtype float32, names end in _tf32). These four builds take the place of the four bf16 port builds of job 63. One bf16 build of the first setting is a control and cannot be chosen",
-    "rast": "the first-step rule is read on RAST in float16 (rast_7b_1.7b_float16), which must match float32 in the engine check. The bf16 version is used only if float16 fails that check",
+    "port": "the shift is measured with both teachers in float32 (--teacher-dtype float32, names end in _tf32). These four builds take the place of the four bf16 port builds of jobs_v3_tune/63_tune.sh. One bf16 build of the first setting is a control and cannot be chosen",
+    "rast": "the first-step rule is read on RAST in float16 (rast_7b_1.7b_float16), which must pass the engine check against float32 (mean gap at most 0.08, same top token at least 95%). The bf16 version is used only if float16 fails that check",
     "still_open": "SFT and DPO learn from answers of the bf16 teacher. Before the final comparison they need answers from the unrounded teacher too"
   }
 }
