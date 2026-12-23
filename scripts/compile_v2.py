@@ -573,6 +573,8 @@ def control_targets(seqs: list[dict], targets: list, kind: str, clip: float, see
               the real targets. Same confidence, no information from the teacher.
     shuffled  the real shifts, dealt out to other tokens with nearly the same student entropy (blocks of 64 in entropy
               order). Same sizes and same sharpening on average, but the content no longer fits the context.
+    teacher   ordinary distillation: the RL teacher's own distribution over the student's top tokens, without its base and
+              without a clip. A baseline, not a control: does taking the difference to the base help at all?
     """
     import torch
 
@@ -589,6 +591,9 @@ def control_targets(seqs: list[dict], targets: list, kind: str, clip: float, see
             beta = (lo * hi) ** 0.5
             lo, hi = (beta, hi) if entropy(torch.softmax(beta * lp, -1)) > want else (lo, beta)
         p, info = torch.softmax(beta * lp, -1), {"inverse_temperature": round(beta, 4)}
+    elif kind == "teacher":
+        rl = torch.cat([q["lp_m1_rl"] for q in seqs]).float()
+        p, info = torch.softmax(rl, -1), {"teacher_mass_in_top_k": round(float(rl.exp().sum(-1).mean()), 4)}
     else:
         d = torch.cat([q["lp_m1_rl"] - q["lp_m1_base"] for q in seqs]).float().clamp(-clip, clip)
         order = torch.cat([q["ent_m2"] for q in seqs]).float().argsort(stable=True)
@@ -650,6 +655,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
         sys.exit("--teacher-answers is for the sft and dpo arms: the port never sees a teacher answer")
     if args.arm != "dpo" and args.length_normalize:
         sys.exit("--length-normalize is for the dpo arm")
+    if args.shift == "teacher" and is_cross(args.pair):
+        sys.exit("--shift teacher needs a teacher with the student's tokens: other pairs hold no plain teacher probabilities")
     if args.support == "union" and args.shift != "rl":
         sys.exit("--support union is not written for controls")
     if args.arm != "port" and (args.shift_scale != 1.0 or args.kl_cap) or args.shift != "rl" and (args.shift_scale != 1.0 or args.kl_cap):
@@ -857,7 +864,8 @@ def main() -> None:
     f.add_argument("--clip", type=float, default=None, help="default: 3")
     f.add_argument("--top-k", type=int, default=None, help="default: 32")
     f.add_argument("--rank", type=int, default=1)
-    f.add_argument("--shift", choices=("rl", "sharpen", "shuffled"), default="rl", help="controls, port arm only")
+    f.add_argument("--shift", choices=("rl", "sharpen", "shuffled", "teacher"), default="rl",
+                   help="port arm only: two controls, and 'teacher' = ordinary distillation")
     f.add_argument("--epochs", type=int, default=None, help="default: 6, or what --like used")
     f.add_argument("--loss", choices=("forward", "reverse", "mix"), default=None, help="port: direction of the KL")
     f.add_argument("--weight-power", type=float, default=None, help="port: weight tokens by the size of the change to this power")

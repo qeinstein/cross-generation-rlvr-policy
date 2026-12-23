@@ -56,5 +56,18 @@
     "changes_after_seeing_results_elsewhere": "the port's settings may be changed once by what jobs 64 and 65 show on the Qwen pair, before job 70 starts; the change is written here",
     "change_made": "2026-12-23 16:00 UTC, before any answer or adapter of this pair exists. On the Qwen pair the adapter memorised 256 answers (KL closed: 90% on them, 21 to 32% on unseen ones); 1024 prompts closed 37% and scored best. So every method gets 1024 prompts, 3 epochs, --clean and --cut-after-box, at the learning rate that was best for it on the Qwen pair. One build per method instead of three, because the credit ends",
     "grading": "Written 2026-12-23 16:55 UTC, after reading the Llama teacher's 1024 training answers and before any score of this pair. None of them has a \\boxed{} answer, none says 'answer is', 224 hit the 2048-token limit, and 20.5% are right (temperature 1). The boxed grader would give SFT and DPO almost zero for their format alone. So on this pair every arm, the plain student included, is graded by its last boxed answer or, without one, by its stated answer or last number (the 'abel' rule of analyze_v2.py). The boxed score is reported beside it"
+  },
+  "go_or_stop": {
+    "added": "2026-12-23 17:45 UTC, before any of these adapters exists. Known by then: port 78.0, SFT 76.4, DPO 74.3, base 65.8 on the Qwen pair (seed 42), and Llama to Qwen at temperature 0 only (lenient: base 65.7, port 40.0, SFT 30.3, DPO 12.7)",
+    "problems": "the 300 held-out problems, 4 samples, five temperatures, 1024 prompts, 3 epochs. No MATH-500 score. Paired 95% CIs over problems at each arm's best temperature decide; the mean over temperatures is reported too",
+    "test_1_is_it_RL": "job 74. port - sharpened control and port - shuffled control on the Qwen pair, seed 42. Passes if both CIs are above zero",
+    "test_2_strong_teacher_other_family": "job 75. Qwen2.5-7B SimpleRL to Llama-3.1-8B (7b_llama8b), seed 42, each method at the settings of the Qwen pair, prompt 'abel' for the student and its lenient grading for all arms. Passes if port - base has a CI above zero. Llama's own published RL version is scored beside it as the reference for real RL",
+    "test_3_against_plain_distillation": "job 74. port against --shift teacher (the teacher's own distribution, no base subtracted). Does not decide go or stop. If plain distillation is clearly better, the paper cannot present the subtraction as the better method",
+    "test_4_three_seeds": "job 76. seeds 123 and 456 for port, SFT and DPO on the Qwen pair, pooled with seed 42. Does not decide go or stop. Unless port - SFT has a CI above zero, the paper says it ties SFT",
+    "go": "tests 1 and 2 pass: go on with the paper about what part of RL is small and portable, to other families too",
+    "narrow": "test 1 passes and test 2 does not: the claim holds inside the Qwen line only. A smaller paper, not aimed at an oral",
+    "stop": "test 1 fails: the gain is mostly confidence and this story ends",
+    "weak_teacher": "Llama to Qwen is reported whatever happens here, as the limit of the method",
+    "predictions": "sharpened 68, shuffled 64, plain distillation 79; Llama-3.1-8B base 15, port 22, SFT 32, DPO 28, its own RL 24"
   }
 }

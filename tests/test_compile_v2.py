@@ -124,6 +124,10 @@ def test_controls():
     assert [len(x) for x in p] == [300, 41, 700]
     assert abs(info["entropy_control_targets"] - info["entropy_real_targets"]) < 1e-3
     assert info["inverse_temperature"] > 1
+    whole = [{**q, "lp_m1_rl": torch.log_softmax(q["lp_m1_rl"] * 9, -1) - 0.1} for q in seqs]  # 10% outside the top tokens
+    p, info = cv.control_targets(whole, real, "teacher", 3.0, 42)
+    assert [len(x) for x in p] == [300, 41, 700] and abs(info["teacher_mass_in_top_k"] - 0.9048) < 1e-3
+    assert torch.allclose(torch.cat(p), torch.cat([q["lp_m1_rl"] for q in whole]).add(0.1).exp(), atol=1e-5)  # no clip, no student
     p, info = cv.control_targets(seqs, real, "shuffled", 3.0, 42)
     used = torch.cat(p).log() - torch.cat([q["lp_m2"] for q in seqs])
     used, d = used - used.mean(-1, keepdim=True), torch.cat([q["lp_m1_rl"] for q in seqs]).clamp(-3, 3)
