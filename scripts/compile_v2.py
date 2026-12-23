@@ -75,11 +75,11 @@ def tokenizer(pair: str, role: str):
 
 def in_student_tokens(pair: str, p: dict, out, stu_tok) -> tuple[list[int], list[int]]:
     """A teacher answer as the student would have written it: its own prompt, tokens and stop token."""
-    from src.compiler.cross_shift import stop_ids
+    from src.compiler.cross_shift import own_stop
 
     prompt = stu_tok(audit.build_prompt(p["problem"], prompt_style(pair, "student")))["input_ids"]
-    gen = stu_tok(out.text, add_special_tokens=False)["input_ids"]
-    return prompt, gen + (stop_ids(stu_tok)[:1] if out.finish_reason == "stop" else [])
+    gen = stu_tok(out.text, add_special_tokens=False, split_special_tokens=True)["input_ids"]
+    return prompt, gen + ([own_stop(stu_tok)] if out.finish_reason == "stop" else [])
 
 
 def without_stop_string(gen: list[int], text: str, tok) -> list[int]:
@@ -87,12 +87,12 @@ def without_stop_string(gen: list[int], text: str, tok) -> list[int]:
 
     It ends with the stop token instead: the student chose to finish there, so the decision to stop gets a target too.
     """
-    from src.compiler.cross_shift import stop_ids
+    from src.compiler.cross_shift import own_stop
 
     n = len(gen)
     while n and len(tok.decode(gen[:n], skip_special_tokens=True)) > len(text):
         n -= 1
-    return gen[:n] + stop_ids(tok)[:1]
+    return gen[:n] + [own_stop(tok)]
 
 
 def calibration_problems(seed: int, n: int = N_PROMPTS, code: bool = False) -> list[dict]:
@@ -206,8 +206,9 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         torch.save({"seqs": seqs, "problem_ids": [p["id"] for p in problems[s]], "wall_sec": time.time() - t0, "prompt": style,
                     "adapter_sha": audit.file_hash(adapter_of(args.pair, args.source, s)) if after else None}, path)
+        boxed = sum("\\boxed" in o.outputs[0].text for (rs, *_), o in zip(reqs, outs) if rs == s)
         print(f"[v2] {path.name}: {len(seqs)} answers, mean {sum(q['g_len'] for q in seqs) / len(seqs):.0f} tokens, "
-              f"{n_len} hit the limit", flush=True)
+              f"{n_len} hit the limit, {boxed} with a box", flush=True)
 
 
 def _shared_vocab(pair: str):
@@ -263,7 +264,7 @@ def fit_model(pair: str, rank: int):
     return _FIT_MODEL[pair, rank]
 
 
-CROSS_SCORING = 2  # raise it when cross_shift.py scores tokens differently: old caches and adapters are then not reused
+CROSS_SCORING = 3  # raise it when cross_shift.py scores tokens differently: old caches and adapters are then not reused
 
 
 def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int, list[dict]]:
@@ -494,13 +495,45 @@ def clean(seqs: list[dict], limit: int) -> tuple[list[dict], dict]:
     return out, info
 
 
+AFTER_BOX = 32
+
+
+def cut_after_box(seqs: list[dict], tok) -> tuple[list[dict], dict]:
+    """End an answer 32 tokens after its first complete \\boxed{...}. What a base model writes later is mostly another
+    problem or nonsense; the 32 tokens keep the place where the teacher says "stop here"."""
+    from src.compiler.cross_shift import token_bytes
+
+    names, out, info = token_bytes(tok), [], {"cut_after_box": 0, "tokens_cut_after_box": 0}
+    for q in seqs:
+        text, depth, end = b"", 0, None
+        for n, t in enumerate(q["ids"][q["p_len"]:].tolist(), 1):
+            at = len(text)
+            text += (names[t] if t < len(names) else None) or b""
+            for i in range(at, len(text)):
+                if depth:
+                    depth += {123: 1, 125: -1}.get(text[i], 0)
+                    end = n if depth == 0 else None
+                elif text[i] == 123 and text[:i].endswith(b"\\boxed"):
+                    depth = 1
+                if end:
+                    break
+            if end:
+                break
+        if end and int(q["g_len"]) > end + AFTER_BOX:
+            info["cut_after_box"] += 1
+            info["tokens_cut_after_box"] += int(q["g_len"]) - end - AFTER_BOX
+            q = cut([q], end + AFTER_BOX)[0]
+        out.append(q)
+    return out, info
+
+
 def cut(seqs: list[dict], limit: int) -> list[dict]:
     """The same answers as if they had been sampled with a shorter token limit."""
     out = []
     for q in seqs:
         g = min(int(q["g_len"]), limit)
         r = {**q, "g_len": g, "ids": q["ids"][: q["p_len"] + g]}
-        for k in ("ent_m2", "lp_m2", "top_idx", "lp_m1_base", "lp_m1_rl", "mapped"):
+        for k in ("ent_m2", "lp_m2", "top_idx", "lp_m1_base", "lp_m1_rl", "mapped", "no_target"):
             if k in q:
                 r[k] = q[k][:g]
         out.append(r)
@@ -576,10 +609,10 @@ def cmd_fit(args: argparse.Namespace) -> None:
 
     keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers",
             "loss", "weight_power", "support", "length_normalize", "teacher_dtype", "teacher_answers",
-            "init", "shift_scale", "kl_cap", "scoring")
+            "init", "shift_scale", "kl_cap", "scoring", "cut_after_box")
     before = {"reshuffle": False, "clean": False, "answers": ["student"], "loss": "forward", "weight_power": 0.0,
               "support": "top", "length_normalize": False, "teacher_dtype": "bfloat16",
-              "teacher_answers": "teacher", "init": "random", "shift_scale": 1.0, "kl_cap": 0.0, "scoring": 1}  # adapters built before these options existed
+              "teacher_answers": "teacher", "init": "random", "shift_scale": 1.0, "kl_cap": 0.0, "scoring": 1, "cut_after_box": False}  # adapters built before these options existed
     args.scoring = CROSS_SCORING if args.arm == "port" and is_cross(args.pair) else 1
     if args.like:
         pair, _, name = args.like.rpartition("/")
@@ -588,7 +621,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
         given = {k for k in ("answers", "epochs", "loss", "weight_power", "support", "teacher_dtype", "teacher_answers",
                              "init", "shift_scale", "kl_cap", "lr", *PLAIN) if getattr(args, k) is not None}
-        given |= {k for k in ("reshuffle", "clean", "length_normalize") if getattr(args, k)}
+        given |= {k for k in ("reshuffle", "clean", "length_normalize", "cut_after_box") if getattr(args, k)}
         for k in set(keys) - {"rank", "shift", "scoring"} - given:
             setattr(args, k, like.get(k, before.get(k)) if k in before else like[k])
     if args.shift != "rl" and not args.like:
@@ -596,8 +629,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
     for k, v in (before | PLAIN | {"epochs": 6}).items():
         if getattr(args, k) is None:
             setattr(args, k, v)
-    if args.arm != "port" and (args.reshuffle or args.clean or args.loss != "forward" or args.weight_power or args.support != "top"):
-        sys.exit("--reshuffle, --clean, --loss, --weight-power and --support are for the port arm (SFT and DPO always reshuffle)")
+    if args.arm != "port" and (args.reshuffle or args.loss != "forward" or args.weight_power or args.support != "top"):
+        sys.exit("--reshuffle, --loss, --weight-power and --support are for the port arm (SFT and DPO always reshuffle)")
     if args.teacher_dtype != "bfloat16" and args.arm != "port":
         sys.exit("--teacher-dtype is for the port arm; sft and dpo have --teacher-answers")
     if args.teacher_answers != "teacher" and args.arm == "port":
@@ -645,6 +678,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
             seqs, lr = [q for c in caches for q in cut(c[s], args.max_new_tokens)], args.lr
             if args.clean:
                 seqs, info["clean"] = clean(seqs, args.max_new_tokens)
+            if args.cut_after_box:
+                seqs, info["cut_after_box"] = cut_after_box(seqs, tokenizer(args.pair, "student"))
             if args.shift_scale != 1.0 or args.kl_cap:
                 seqs, info["kl_cap"] = reshape_shift(seqs, args.shift_scale, args.kl_cap, args.clip)
             if is_cross(args.pair):  # last: it depends on the final size of the other shifts
@@ -666,13 +701,19 @@ def cmd_fit(args: argparse.Namespace) -> None:
                 return fit_rank_adapter_kl(
                     student, adapters, seqs, targets, shared_vocab=n_vocab, pad_token_id=pad, epochs=args.epochs,
                     batch_size=16, micro_batch_size=mb, lr=lr or 1e-3, eta_min=1e-5, warmup_frac=0.10,
-                    grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=lr is None, device=_device(),
+                    grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=lr is None and not is_cross(args.pair), device=_device(),
                     restore_best_epoch=True, stage_name=f"{args.arm} s{s}",
                     pass_tokens=args.pass_tokens, free_tokens=free, reshuffle=args.reshuffle,
                     loss=args.loss, weight_power=args.weight_power, init=args.init)
         else:
-            rolls = {src: {q["prompt_idx"]: q for q in cut(load_rollouts(args.pair, args.teacher_answers if src == "teacher" else src, s, args.cap), args.max_new_tokens)}
-                     for src in (["teacher"] if args.arm == "sft" else ["teacher", *args.answers])}
+            rolls = {}
+            for src in (["teacher"] if args.arm == "sft" else ["teacher", *args.answers]):
+                got = cut(load_rollouts(args.pair, args.teacher_answers if src == "teacher" else src, s, args.cap), args.max_new_tokens)
+                if args.clean:
+                    got, info[f"clean_{src}"] = clean(got, args.max_new_tokens)
+                if args.cut_after_box:
+                    got, info[f"cut_after_box_{src}"] = cut_after_box(got, tokenizer(args.pair, "student"))
+                rolls[src] = {q["prompt_idx"]: q for q in got}
             # one pair per prompt and source of worse answers: the teacher's answer against each
             pairs = [(src, i) for src in list(rolls)[1:] or ["teacher"] for i in sorted(set(rolls["teacher"]) & set(rolls[src]))]
             chosen = [rolls["teacher"][i] for _, i in pairs]
@@ -731,7 +772,7 @@ def cmd_scale(args: argparse.Namespace) -> None:
 def cmd_kl(args: argparse.Namespace) -> None:
     """How far port adapters are from their target on answers they were not trained on: --on SOURCE of --on-seed."""
     import torch
-    from src.compiler.offline_compiler import fit_rank_adapter_kl
+    from src.compiler.offline_compiler import cache_student_at_topidx_batched, fit_rank_adapter_kl
     from src.compiler.rank_adapter import load_rank_adapters
     from src.compiler.targets import build_target_probs
 
@@ -752,6 +793,14 @@ def cmd_kl(args: argparse.Namespace) -> None:
                                 micro_batch_size=args.micro_batch, warm_start=True, device=_device(), measure_only=True)
         print(f"[v2] {name} on {args.on} answers of seed {args.on_seed}: KL {r['kl_init']:.4f} without, {r['kl']:.4f} with the "
               f"adapter ({100 * (1 - r['kl'] / r['kl_init']):.0f}% closed)", flush=True)
+        # the plain loss does not see where else the adapter puts probability
+        got = [{k: q[k] for k in ("ids", "p_len", "g_len", "top_idx")} for q in seqs]
+        with torch.inference_mode():
+            cache_student_at_topidx_batched(student, got, lp_key="lp", ent_key="ent", shared_vocab=n_vocab, pad_token_id=pad,
+                                            batch_size=args.cache_batch, device=_device())
+        a, b = (1 - torch.cat([q[k] for q in x]).float().exp().sum(-1) for x, k in ((seqs, "lp_m2"), (got, "lp")))
+        print(f"[v2]   outside the plain student's top {args.top_k}: {100 * a.mean():.2f}% without, {100 * b.mean():.2f}% with the adapter; "
+              f"places with over 10% there: {100 * (a > 0.1).float().mean():.2f}% and {100 * (b > 0.1).float().mean():.2f}%", flush=True)
 
 
 def fit_many(ap: argparse.ArgumentParser, file: Path) -> None:
@@ -810,7 +859,8 @@ def main() -> None:
     f.add_argument("--micro-batch", type=int, default=8)
     f.add_argument("--cache-batch", type=int, default=8)
     f.add_argument("--reshuffle", action="store_true", help="port: new random batches every epoch, as SFT and DPO have")
-    f.add_argument("--clean", action="store_true", help="port: drop answers under 8 tokens and the looping end of cut-off answers")
+    f.add_argument("--clean", action="store_true", help="drop answers under 8 tokens and the looping end of cut-off answers")
+    f.add_argument("--cut-after-box", action="store_true", help=f"end every answer {AFTER_BOX} tokens after its first complete \\\\boxed{{}}")
     f.add_argument("--answers", nargs="+", default=None, metavar="SOURCE",
                    help="default: student, or what --like used. Whose answers to train on (port) or to prefer the teacher's over (dpo); a second round is: student after_NAME")
     f.add_argument("--grad-ckpt", action="store_true")

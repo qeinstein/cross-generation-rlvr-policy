@@ -1250,6 +1250,11 @@ def fit_rank_adapter_kl(
         weights = [(token_kl(s, t, ref_key) + 1e-3) ** weight_power for s, t in zip(seqs, targets)]
         mean = float(torch.cat(weights).mean())
         weights = [w / mean for w in weights]
+    if any("no_target" in s for s in seqs):  # places where nothing is known about the teacher teach nothing, not "stay"
+        keep = [(~s["no_target"]).float() for s in seqs]
+        weights = [k * w for k, w in zip(keep, weights)] if weights else keep
+        mean = float(torch.cat(weights).mean())
+        weights = [w / mean for w in weights]
     plain_loss = loss == "forward" and weights is None and not full_vocab
     if auto_lr and not plain_loss:
         raise ValueError("the automatic learning rate is only for the plain loss")

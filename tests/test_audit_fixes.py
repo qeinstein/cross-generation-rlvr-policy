@@ -196,6 +196,41 @@ def test_packed_numbers_of_a_whole_answer():
     assert {b"123", b"45", b"678", b"9", b""} <= texts
 
 
+def test_what_follows_the_boxed_answer_is_cut():
+    try:
+        tok = transformers.AutoTokenizer.from_pretrained("Qwen/Qwen2.5-7B")
+    except OSError:
+        pytest.skip("tokenizer not available")
+
+    def seq(text):
+        g = tok(text, add_special_tokens=False)["input_ids"]
+        return {"ids": torch.tensor([1, 2] + g), "p_len": 2, "g_len": len(g), "lp_m2": torch.zeros(len(g), 4), "prompt_idx": 0}
+
+    long = "So $x = \\boxed{\\frac{1}{2}}$."
+    seqs = [seq(long + " and then another problem" * 40), seq(long + " Done."), seq("no box here " * 50), seq("open \\boxed{1" + " and on" * 50)]
+    out, info = cv.cut_after_box(seqs, tok)
+    text = tok.decode(out[0]["ids"][2:])
+    assert text.startswith(long[:-2]) and out[0]["g_len"] == len(out[0]["lp_m2"]) == len(out[0]["ids"]) - 2
+    left = text[text.index("}}") + 2:]
+    assert cv.AFTER_BOX - 2 <= len(tok(left, add_special_tokens=False)["input_ids"]) <= cv.AFTER_BOX + 2
+    assert all(a["g_len"] == b["g_len"] for a, b in zip(seqs[1:], out[1:])) and info["cut_after_box"] == 1
+
+
+def test_places_without_a_teacher_teach_nothing():
+    """Training with such places must equal training with any other targets there."""
+    got = []
+    for noise in (0.0, 2.0):
+        m, seqs = tiny(0), data()
+        ads = attach_rank_adapters(m, rank=1)
+        for q in seqs:
+            q["no_target"] = torch.arange(len(q["lp_m2"])) % 3 == 0
+            q["lp_m1_rl"] = q["lp_m1_rl"] + noise * q["no_target"][:, None] * torch.linspace(-1, 1, q["lp_m2"].shape[1])
+        targets = [torch.softmax(q["lp_m2"] + q["lp_m1_rl"], -1) for q in seqs]
+        fit_rank_adapter_kl(m, ads, seqs, targets, shared_vocab=m.config.vocab_size, epochs=2, batch_size=4, lr=1e-2, device="cpu")
+        got.append(torch.cat([a.lora_B.detach().flatten() for a in ads.values()]))
+    assert got[0].norm() > 0 and torch.allclose(*got, atol=1e-7)
+
+
 def test_unknown_tokens_keep_their_share_at_any_scale():
     seqs = data()
     for q in seqs:

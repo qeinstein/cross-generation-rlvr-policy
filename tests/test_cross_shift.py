@@ -55,6 +55,23 @@ def test_text_after_a_special_token_or_half_a_character_is_not_matched(toks):
     assert t.decode(tea) == "one two" and where == [0, 1, 2]
 
 
+def test_a_stray_byte_does_not_end_the_matching(toks):
+    for a, b in (("qwen", "llama"), ("llama", "qwen")):
+        s, t = toks[a], toks[b]
+        sb, tb = cs.token_bytes(s), cs.token_bytes(t)
+        stray = [sb.index(bytes([x])) for x in (0xBE, 0xE4)]
+        ids = s("so x is", add_special_tokens=False)["input_ids"] + stray + s(" four, 中文 and so on.", add_special_tokens=False)["input_ids"] + [s.eos_token_id]
+        tea, where = cs.align(ids, sb, tb, t)
+        assert b"".join(tb[i] for i in tea) == b"".join(sb[i] for i in ids[:-1])
+        assert where[-1] == len(tea) and sum(w < 0 for w in where) <= 3
+        for k, w in enumerate(where):
+            assert w < 0 or b"".join(sb[i] for i in ids[:k]) == b"".join(tb[i] for i in tea[:w])
+
+
+def test_a_rewritten_answer_ends_as_the_base_model_ends_its_own(toks):
+    assert cs.own_stop(toks["qwen"]) == 151643 and cs.own_stop(toks["llama"]) == 128001
+
+
 def test_candidate_map(toks):
     m = cs.candidate_map(toks["llama"], toks["qwen"])
     ll, qw = toks["llama"], toks["qwen"]

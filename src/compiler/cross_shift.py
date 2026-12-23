@@ -33,6 +33,13 @@ def stop_ids(tok) -> list[int]:
     return [vocab[s] for s in STOP_TOKENS if s in vocab]
 
 
+def own_stop(tok) -> int:
+    """The stop token a base model writes by itself: Qwen's ends 229 of 229 finished answers with <|endoftext|>, none with
+    <|im_end|>. A teacher's answer rewritten for it must end the same way, or DPO only learns to tell the two apart."""
+    stops = stop_ids(tok)
+    return tok.eos_token_id if tok.eos_token_id in stops else stops[0]
+
+
 def _byte_decoder() -> dict[str, int]:
     """Inverse of GPT-2's byte-to-character table, which every byte-level BPE vocabulary uses."""
     keep = [*range(33, 127), *range(161, 173), *range(174, 256)]
@@ -89,9 +96,17 @@ def align(ids: list[int], stu_bytes: list, tea_bytes: list, tea_tok) -> tuple[li
             break
         text += b
         ends.append(len(text))
-    # an answer cut inside a character would be re-encoded with a replacement mark
-    s = text.decode("utf-8", errors="ignore")
-    tea = tea_tok(s, add_special_tokens=False, split_special_tokens=True)["input_ids"]  # a written "<|im_end|>" is text
+    tea, rest = [], text
+    while rest:
+        try:
+            good, bad = rest.decode("utf-8"), b""
+        except UnicodeDecodeError as e:  # a stray byte: the teacher reads it as the token for that byte
+            good, bad = rest[:e.start].decode("utf-8"), rest[e.start:e.end]
+            if e.end == len(rest) and e.reason == "unexpected end of data":  # cut inside a character: leave the piece out
+                rest, bad = rest[:e.start], b""
+        tea += tea_tok(good, add_special_tokens=False, split_special_tokens=True)["input_ids"]  # a written "<|im_end|>" is text
+        tea += [tea_bytes.index(bytes([x])) for x in bad]
+        rest = rest[len(good.encode()) + len(bad):]
     at, pos, good = {0: 0}, 0, 0
     for n, t in enumerate(tea, 1):
         b = tea_bytes[t]
@@ -295,5 +310,5 @@ def fill_unmapped(seqs: list[dict], clip: float) -> list[dict]:
         lp = q["lp_m2"].float().masked_fill(~q["mapped"], -1e9)
         c = (lp + d).logsumexp(-1, keepdim=True) - lp.logsumexp(-1, keepdim=True)
         c = torch.where(q["mapped"].any(-1, keepdim=True), c, 0.0)
-        out.append({**q, "lp_m1_rl": torch.where(q["mapped"], q["lp_m1_rl"], q["lp_m1_base"] + c)})
+        out.append({**q, "no_target": ~q["mapped"].any(-1), "lp_m1_rl": torch.where(q["mapped"], q["lp_m1_rl"], q["lp_m1_base"] + c)})
     return out

@@ -73,9 +73,50 @@ The maths, the gradients and the unchanged defaults are correct. Six gaps in the
 - Two caches could share one file name.
 - The draft rule was unclear on the base prompt, second rounds for the other seeds, and what the 0.8 share of RAST decides.
 
+## The RL teacher was rounded, 2026-12-23
+
+SimpleRL-Zoo stores its models in float32. Loading them in bf16 returns 84 to 94% of the changed weights to the base value in the four large matrices checked, and the RL effect (mean KL, RL against base) falls from 0.375 to 0.242 on 533 tokens. Every adapter before `p3_*_tf32`, the SFT and DPO teacher answers and the teacher's own score used the rounded teacher. Fixes: `--teacher-dtype float32` for the port, `--teacher-answers teacher_f16` for SFT and DPO, `--dtype float16` for RAST.
+
+## First scores of the repaired compiler, 2026-12-23
+
+Held-out problems (300), seed 42, 4 samples (the first compiler, DPO and SFT: 2), each at its best temperature. RAST with the float16 teacher: 87.2.
+
+| Build | Training KL closed | Score |
+|---|---|---|
+| Old port | 60% | 75.7 |
+| DPO | | 75.5 |
+| SFT | | 76.0 |
+| lr 1e-3, 6 epochs | 68% | 76.7 (minus DPO: +1.2, 95% interval -1.6 to 3.9) |
+| lr 2e-3, 12 epochs | 90% | 74.5 |
+| lr 2e-3, 12 epochs, loops kept | | 74.6 |
+| lr 1e-3, 12 epochs | 87% | 73.4 |
+| lr 1e-3, 12 epochs, rounded teacher (control) | | 75.0 |
+
+A closer fit does not score better. No build differs clearly from DPO.
+
+## Cross-family audits: Opus 5.6 (high), Gemini 4 Neon (xhigh), Gemini 4 Carbon (high), 2026-12-23
+
+Fixed and tested on the laptop, not yet run on a GPU:
+
+| Found | Fix |
+|---|---|
+| Packed digits in one tokenizer lost their shift in the other | `number_places`, `number_chain` |
+| `lora_A` stays near its random start | `--init data` |
+| The clip at 3 changes the direction of the shift | `--kl-cap` with a larger `--clip`; `--shift-scale` |
+| `--like` ignored a typed `--clip` and four others | typed settings always win |
+| Teacher answers for SFT and DPO ended in `<\|im_end\|>`, the student's own in `<\|endoftext\|>`: DPO could win by telling the two apart | `own_stop` |
+| About 5% of the training tokens come after the boxed answer (another problem, nonsense) | `--cut-after-box`, for every method |
+| One stray byte ended the matching of an answer (3 of 250 answers, 1.3% of tokens) | the teacher reads that byte as its own token |
+| Places where the teacher has no token boundary were trained towards "no change" | they no longer count |
+| `--clean` was only for the port | for every method |
+
+Open: whether Llama's answers carry a box. The student is graded on its box, so SFT and DPO would suffer from answers without one. `rollouts` now prints the count.
+
+Carbon's guesses about the plateau, not tested yet: memorising 250 answers; probability leaking outside the student's top 32, which the plain loss does not see (`--support union` does); drift on the adapter's own answers. `compile_v2.py kl` measures all three.
+
 ## Status, 2026-12-23
 
-Changes 1 to 4 are written and tested on tiny models only; no GPU run yet. All are off by default, and the default still gives the old adapters. On the saved answers, cleaning removes a few very short or purely looping answers and the looping ends of others, about 8 to 10% of the tokens. Change 5 is not written.
+Changes 1 to 4 are written and tested on tiny models; change 1 has now run on a GPU (above); 2, 3 and 4 have not. All are off by default, and the default still gives the old adapters. On the saved answers, cleaning removes a few very short or purely looping answers and the looping ends of others, about 8 to 10% of the tokens. Change 5 is not written.
 
 | Change | Option of `scripts/compile_v2.py` |
 |---|---|
