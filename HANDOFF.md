@@ -17,7 +17,7 @@ Paused 2026-12-22 for lack of compute; expected to resume in January or February
 
 ## Do this first: two tests, about 6 to 11 A100 hours
 
-**Start with jobs 11, 19 and 20 (RAST and the base model on held-out problems; `jobs_v3/` holds the same step).** They cost the least and show whether a better compiler could win on this pair at all; [`COMPILER_AUDIT.md`](COMPILER_AUDIT.md) says how to read the result.
+**Start with `jobs_v3/` (RAST, the base model and our present adapters on held-out problems; the same runs as jobs 11, 18, 19 and 20, plus a comparison).** They cost the least and show whether a better compiler could win on this pair at all; [`COMPILER_AUDIT.md`](COMPILER_AUDIT.md) says how to read the result.
 
 They decide whether the rest is worth paying for. Run only these, then stop and look. Job files are in [`scripts/gpu_queue/jobs_tests_a100/`](scripts/gpu_queue/README.md), in this order. Finished outputs are skipped.
 

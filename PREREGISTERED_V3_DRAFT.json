@@ -16,9 +16,10 @@
   ],
   "tuning": {
     "problems": "the 300 held-out MATH-train problems only",
-    "budget": "nine builds per method, listed in scripts/gpu_queue/jobs_v3_tune (63, 64, 65); the DPO and SFT builds of the first version count",
+    "budget": "thirteen builds per method, first version included: port 4 old + 9, dpo 3 old + 10, sft 2 old + 11, listed in scripts/gpu_queue/jobs_v3_tune (63, 64, 65). The four old port builds chose the clip and token limit that v3 keeps, on the same 300 problems",
     "choice": "seed 42, 4 samples per problem, each build at its own best temperature from {0, 0.3, 0.5, 0.7, 1.0}; a tie goes to the first listed",
-    "then": "the chosen settings are built for seeds 42, 123 and 456 under the new names port3, dpo3 and sft3, with 2 held-out samples per problem and seed; each method's temperature is chosen again over all three seeds"
+    "then": "the chosen settings are built for seeds 42, 123 and 456 under the new names port3, dpo3 and sft3, with 2 held-out samples per problem and seed; each method's temperature is chosen again over all three seeds",
+    "second_round": "if a second round is chosen, seeds 123 and 456 first get their own first-round adapter and that adapter's own answers"
   },
   "primary_test": "MATH-500, 8 samples per problem and adapter seed",
   "v3_wins_only_if_all_hold": [
@@ -29,12 +30,12 @@
   "if_it_ties": "Report the tie. On this pair the method is not the contribution; test a pair from another model family.",
   "scope": "Qwen2.5-7B SimpleRL-Zoo teacher to Qwen3-1.7B-Base only. A pair from another family needs its own entry before it is run.",
   "first_step": {
-    "jobs": "scripts/gpu_queue/jobs_v3: base model and RAST on the held-out problems, 4 samples",
-    "rule": "best RAST score 75.5 or less: no tuning on this pair, go to another family. 77.5 or more: tune. Between: tune only if RAST - dpo has a 95% CI above zero"
+    "jobs": "scripts/gpu_queue/jobs_v3 (58 to 62): on the held-out problems, base and RAST with 4 samples and the first version's port, dpo and sft (3 seeds, 2 samples each), all at five temperatures",
+    "rule": "best RAST score 75.5 or less: no tuning on this pair, go to another family. 77.5 or more: tune. Between: tune only if RAST - dpo (student_1.7b+dpo_s*, each at its best held-out temperature, from job 62) has a 95% CI above zero"
   },
   "baselines": {
-    "base": "same prompt and temperature grid, 4 held-out samples, 8 test samples",
-    "rast": "reported next to the port as its ceiling, not part of the win rule",
-    "share_of_rast": "(port - base) / (RAST - base) is reported with its interval; at least 0.8 is needed to continue, as in the first brief"
+    "base": "best of both prompts (simplerl, harness) and the five temperatures on held-out problems, 4 samples; 8 test samples",
+    "rast": "reported next to the port as its ceiling; no part in deciding whether v3 wins",
+    "share_of_rast": "(port - base) / (RAST - base) is reported with its interval. It decides only whether the rest of plan.md goes on: that needs a v3 win and a share of at least 0.8, as in the first brief"
   }
 }

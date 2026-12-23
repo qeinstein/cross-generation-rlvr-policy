@@ -47,7 +47,7 @@ It read the repaired code and the job files, and found that the jobs were not sa
 - Tuning runs (4 samples) and final runs (2 samples) use different files, and the analysis could silently fall back to T=0. It now stops with a message. The chosen builds also get new names for the final runs.
 - A second round doubled the number of training steps. It now uses half the epochs, or only the new answers.
 - The control adapters can now use second-round answers, and small leftover batches are gone.
-- Our method had more tuning runs than DPO and SFT. Now it is nine each.
+- Our method had more tuning runs than DPO and SFT. Now it is 13 each, counting the first version's builds.
 - RAST does not fit a 24 GB L4, and is tight on 40 GB; the jobs now set the memory limit.
 
 Its warning: removing looping ends may also remove the signal that teaches the model not to loop. One build therefore keeps them.
@@ -62,9 +62,20 @@ Its guesses, not measurements: 15 to 20% that the repaired compiler clearly beat
 | between | Unclear. Decide with the interval against DPO. |
 | 77.5 or more | There is room. Run the tuning jobs. |
 
+## Third audit: Opus 5.6 (high), new code only, 2026-12-23
+
+The maths, the gradients and the unchanged defaults are correct. Six gaps in the jobs, the rule and the file handling were found and fixed:
+
+- The "between" row above needs RAST minus DPO, but the DPO runs for it were missing. `jobs_v3/` now makes them and prints the comparison.
+- The budget left out our four first-version builds. DPO and SFT got four more each.
+- The sample-count check missed runs where only some seeds came from tuning.
+- Clean-up could cut a genuine list of similar cases. The threshold went from 65% to 75% repeats. On the saved answers it still cuts 34 of the 35 loops. A list of some 50 or more near-identical lines can still lose its tail.
+- Two caches could share one file name.
+- The draft rule was unclear on the base prompt, second rounds for the other seeds, and what the 0.8 share of RAST decides.
+
 ## Status, 2026-12-23
 
-Changes 1 to 4 are written and tested on tiny models only; no GPU run yet. All are off by default, and the default still gives the old adapters. On the saved answers, cleaning removes a few very short or purely looping answers and the looping ends of others, 8 to 10% of the tokens. Change 5 is not written.
+Changes 1 to 4 are written and tested on tiny models only; no GPU run yet. All are off by default, and the default still gives the old adapters. On the saved answers, cleaning removes a few very short or purely looping answers and the looping ends of others, about 8 to 10% of the tokens. Change 5 is not written.
 
 | Change | Option of `scripts/compile_v2.py` |
 |---|---|
