@@ -60,21 +60,37 @@ def load_suite(suite: str) -> list[dict]:
     return items
 
 
-def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str], dtype: str = "bfloat16") -> None:
+def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str], dtype: str = "bfloat16",
+                   background: bool = False):
     """Greedy tokens and log-probs from vLLM for every adapter, against the training code's forward pass.
+
+    background: compare in a process of its own while the engine goes on, and return it. Save nothing before its wait().
 
     The reference is float32 where it fits in memory: more exact than bf16, for a bf16 engine as for a float16 one.
     """
-    import torch
     from vllm import SamplingParams
+
+    def answers(**kw) -> list[tuple]:
+        """(prompt tokens, answer tokens, the engine's log-prob of each)"""
+        return [(list(o.prompt_token_ids), list(o.outputs[0].token_ids),
+                 [x[t].logprob for t, x in zip(o.outputs[0].token_ids, o.outputs[0].logprobs)])
+                for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0), **kw)]
+
+    data = {a: answers(lora_request=r) for a, r in reqs.items()}, answers(), repo, {a: str(p) for a, p in pts.items()}, dtype
+    if background:
+        from src.eval_harness.background_check import BackgroundCheck
+
+        return BackgroundCheck(judge_adapters, *data)
+    judge_adapters(*data)
+
+
+def judge_adapters(outs: dict, plain: list, repo: str, pts: dict, dtype: str) -> None:
+    import torch
 
     from src.compiler.offline_compiler import load_text_causal_lm
     from src.compiler.rank_adapter import attach_rank_adapters, load_rank_adapters
 
-    outs = {a: llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0), lora_request=r)
-            for a, r in reqs.items()}
     rank_of = {a: torch.load(p, weights_only=True).popitem()[1]["lora_A"].shape[0] for a, p in pts.items()}
-    plain = llm.generate(prompts, SamplingParams(temperature=0, max_tokens=64, logprobs=0))
     loaded = m = ads = None
     for arm, pt in sorted(pts.items(), key=lambda x: rank_of[x[0]]):
         if rank_of[arm] != loaded:
@@ -89,24 +105,23 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str], dt
             for ad in ads.values():
                 ad.scale = scale
             d, lps[scale] = [], []
-            for o in outs[arm]:
-                p, g = list(o.prompt_token_ids), list(o.outputs[0].token_ids)
+            for p, g, engine in outs[arm]:
                 with torch.inference_mode():
                     lp = torch.log_softmax(m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float(), -1)
                 lps[scale] += lp[range(len(g)), g].tolist()
-                d += [abs(float(a) - x[t].logprob) for a, x, t in zip(lp[range(len(g)), g], o.outputs[0].logprobs, g)]
+                d += [abs(float(a) - x) for a, x in zip(lp[range(len(g)), g], engine)]
             gap[scale] = sum(d) / len(d)
         effect = sum(abs(a - b) for a, b in zip(lps[1.0], lps[0.0])) / len(lps[0.0])
         print(f"[eval] adapter check {arm}: mean |log-prob gap| {gap[1.0]:.4f}, with the adapter off {gap[0.0]:.4f}; "
               f"the adapter itself moves log-probs by {effect:.4f}"
               + ("" if effect > 0.05 else " (too little to tell whether vLLM applies it)"), flush=True)
         moved = 0.0  # does vLLM itself give other log-probs with the adapter, on the same tokens?
-        for o, b in zip(outs[arm], plain):
-            for t, u, x, y in zip(o.outputs[0].token_ids, b.outputs[0].token_ids, o.outputs[0].logprobs, b.outputs[0].logprobs):
+        for (_, g, engine), (_, g0, engine0) in zip(outs[arm], plain):
+            for t, u, x, y in zip(g, g0, engine, engine0):
                 if t != u:
                     moved = 1.0
                     break
-                moved = max(moved, abs(x[t].logprob - y[u].logprob))
+                moved = max(moved, abs(x - y))
         if effect > 0.002 and moved == 0:
             sys.exit(f"vLLM ignores {arm}: identical log-probs with and without it")
         if not math.isfinite(gap[1.0]) or gap[1.0] > 0.08 or effect > 0.05 and gap[1.0] > 0.8 * gap[0.0]:
@@ -194,6 +209,7 @@ def main() -> None:
     at = {f: [(v.split(":")[0], float(v.split(":")[1]))] for f, v in (x.split("=", 1) for x in args.at)}
     if set(at) - set(map(family, arms)) or at and args.then:
         ap.error("--at names an arm that is not in --arms, or was combined with --then")
+    check = None
     llm, loras, items, resumed = None, {}, {}, [sorted(at.items())] if at else []
 
     def output(suite: str, arm: str, style: str, temp: float) -> tuple[Path, int]:
@@ -203,7 +219,7 @@ def main() -> None:
                 / f"{name}__{suite}__{style}__T{temp}__s{args.seed}{audit.n_tag(n, temp)}.json.gz"), n if temp > 0 else 1
 
     def start_engine() -> None:
-        nonlocal llm
+        nonlocal llm, check
         from vllm import LLM
         from vllm.lora.request import LoRARequest
 
@@ -233,8 +249,16 @@ def main() -> None:
         else:
             llm = LLM(**common)
         if args.check and loras:
-            check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms.items() if p is not None},
-                           [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]], args.dtype)
+            check = check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms.items() if p is not None},
+                                   [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]],
+                                   args.dtype, background=True)
+
+    def checked() -> None:
+        """Called before anything is saved: waits for the check that runs beside the engine."""
+        nonlocal check
+        if check:
+            check.wait()
+            check = None
 
     def sampling(suite: str, arm: str, style: str, temp: float, n: int):
         from vllm import SamplingParams
@@ -286,6 +310,7 @@ def main() -> None:
 
         def save(k: int, now: list[tuple], outs: list) -> None:
             nonlocal t0
+            checked()
             tok, wall, at = llm.get_tokenizer(), round(time.time() - t0, 1), 0
             t0 = time.time()
             for suite, arm, style, temp, out, n in now:
@@ -353,6 +378,7 @@ def main() -> None:
         n_tok = sum(len(o.token_ids) for r in outs for o in r.outputs)
         for suite, arm, style, temp, out, n in todo:
             part, at = outs[at:at + len(items[suite])], at + len(items[suite])
+            checked()
             audit.write_generations(out, {
                 "model": out.name.split("__")[0], "repo": audit.MODELS[args.model], "adapter": arms[arm],
                 "adapter_sha": audit.file_hash(arms[arm]) if arms[arm] else None, "n": n, "stage": suite,
@@ -380,6 +406,7 @@ def main() -> None:
     if args.knowledge:
         if llm is None:
             start_engine()
+        checked()
         knowledge(llm, loras, arms, args.model)
 
 

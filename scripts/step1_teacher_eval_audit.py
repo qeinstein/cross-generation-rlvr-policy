@@ -28,6 +28,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import multiprocessing
 import os
 import random
 import re
@@ -196,7 +197,8 @@ def reference_model(repo: str, load, dtype=None):
     import psutil
     import torch
 
-    torch.set_num_threads(cpu_cores())
+    beside_engine = multiprocessing.parent_process() is not None
+    torch.set_num_threads(max(1, cpu_cores() - (4 if beside_engine else 0)))
     size = re.search(r"(\d+(?:\.\d+)?)B", repo.split("/")[-1])
     fits = size and psutil.virtual_memory().available > 5e9 * float(size.group(1))  # 4 bytes per weight and some room
     dtype = dtype or (torch.float32 if fits else torch.bfloat16)

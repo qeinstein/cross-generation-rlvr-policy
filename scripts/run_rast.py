@@ -49,27 +49,36 @@ def shared_vocab(args):
     return toks[0], shared
 
 
-def check_vllm(llm, args, shared: int, prompts: list[str]) -> None:
-    """Greedy tokens and log-probs from the engine, against three independent forward passes in transformers."""
+def check_vllm(llm, args, shared: int, prompts: list[str]):
+    """Greedy tokens and log-probs from the engine; the comparison runs beside it. Save nothing before its wait()."""
+    from vllm import SamplingParams
+
+    from src.eval_harness.background_check import BackgroundCheck
+
+    # Run a full batch, as the real runs do (vLLM uses a separate graph per batch size); compare the first four.
+    outs = [(list(o.prompt_token_ids), list(o.outputs[0].token_ids),
+             [x[t].logprob for t, x in zip(o.outputs[0].token_ids, o.outputs[0].logprobs)])
+            for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=48, logprobs=0))][:4]
+    return BackgroundCheck(judge_vllm, outs, (args.student, args.teacher_rl, args.teacher_base), args.lam, shared)
+
+
+def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int) -> None:
+    """The engine's answers against three independent forward passes in transformers."""
     import torch
     from transformers import AutoModelForCausalLM
-    from vllm import SamplingParams
 
     from src.eval_harness.rast import rast_logits
 
-    # Run a full batch, as the real runs do (vLLM uses a separate graph per batch size); compare the first four.
-    outs = [(list(o.prompt_token_ids), list(o.outputs[0].token_ids), o.outputs[0].logprobs)
-            for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=48, logprobs=0))][:4]
     lg = []
-    for repo in (args.student, args.teacher_rl, args.teacher_base):
+    for repo in repos:
         m = audit.reference_model(repo, lambda r, d: AutoModelForCausalLM.from_pretrained(r, dtype=d))
         with torch.inference_mode():
             lg.append([m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float() for p, g, _ in outs])
         del m
     gaps, same, moved, total = [], 0, 0, 0
     for (_, g, lps), st, rl, ba in zip(outs, *lg):
-        ref = torch.log_softmax(rast_logits(st, rl, ba, lam=args.lam, shared_vocab=shared), -1)
-        gaps += [abs(float(ref[i, t]) - lps[i][t].logprob) for i, t in enumerate(g)]
+        ref = torch.log_softmax(rast_logits(st, rl, ba, lam=lam, shared_vocab=shared), -1)
+        gaps += [abs(float(ref[i, t]) - lps[i]) for i, t in enumerate(g)]
         same += int((ref.argmax(-1) == torch.tensor(g)).sum())
         moved += int((st.argmax(-1) != torch.tensor(g)).sum())
         total += len(g)
@@ -77,7 +86,6 @@ def check_vllm(llm, args, shared: int, prompts: list[str]) -> None:
           f"{same}/{total}; differs from the student alone at {moved}/{total}", flush=True)
     if sum(gaps) / total > 0.08 or same < 0.95 * total:
         sys.exit("the vLLM engine does not match the reference formula")
-    engine_ok(args).write_text(json.dumps({k: getattr(args, k) for k in ENGINE_MODE}), encoding="utf-8")
 
 
 ENGINE_MODE = ("eager", "spec", "adaptive", "host_embed", "max_seqs")
@@ -133,14 +141,25 @@ def run_vllm(args) -> None:
     from vllm import SamplingParams
 
     tok = llm.get_tokenizer()
+    check = None
     if args.check:
-        check_vllm(llm, args, shared, [audit.build_prompt(it["problem"], args.prompt[0]) for it in load_suite(args.stage)][:args.max_seqs])
+        check = check_vllm(llm, args, shared, [audit.build_prompt(it["problem"], args.prompt[0]) for it in load_suite(args.stage)][:args.max_seqs])
+
+    def checked() -> None:
+        nonlocal check
+        if check:
+            check.wait()
+            engine_ok(args).write_text(json.dumps({k: getattr(args, k) for k in ENGINE_MODE}), encoding="utf-8")
+            check = None
+
+    if not todo:
+        checked()
     while todo:
-        sample(args, llm, tok, shared, todo, SamplingParams)
+        sample(args, llm, tok, shared, todo, SamplingParams, checked)
         todo = then() if args.then else []
 
 
-def sample(args, llm, tok, shared: int, todo: list[tuple], SamplingParams) -> None:
+def sample(args, llm, tok, shared: int, todo: list[tuple], SamplingParams, before_saving=lambda: None) -> None:
     """One queue for all sampled jobs, so the GPU stays full; each file is written as soon as its own answers are there."""
     items = {s: load_suite(s)[: args.limit] for s in dict.fromkeys(j[0] for j in todo)}
     todo = sorted(todo, key=lambda j: j[2] > 0)  # greedy answers first, on their own: mixed in they halve the sampling speed
@@ -165,6 +184,7 @@ def sample(args, llm, tok, shared: int, todo: list[tuple], SamplingParams) -> No
         wall, t0 = time.time() - t0, time.time()
         ids, first = [i for r in outs for o in r.outputs for i in o.token_ids], audit.build_prompt(items[stage][0]["problem"], style)
         print(f"[rast] {len(ids)} tokens, {wall:.0f}s after the one before, {sum(i >= shared for i in ids)} student-only tokens", flush=True)
+        before_saving()
         audit.write_generations(out, {
             "model": args.name, "repo": args.student, "stage": stage, "prompt": style, "temperature": temp,
             "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": first,
