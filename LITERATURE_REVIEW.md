@@ -153,6 +153,12 @@ Read on OpenReview by me, 2026-12-23 (abstract and reviews, not the papers):
 | **SpanShift** | ICLR 2027 submission `i26Cjm6qSf` | Trains each student ONLINE on its own answers, rewarded by the RL teacher's shift on raw text; Llama, Gemma and Mistral students | Rejected: +0.6 (maths) and +1.2 (code) over the best baseline, no intervals, 230 GPU-hours. No shared file, no one-step install, no unseen family |
 | **Pilot, Pilot-X** | ICLR 2027 submission `mVHVsRvooy` | A transfer operator meta-trained with labels for ONE source and target pair, reused for other adapters; across architectures it uses the source's answers and one target backward pass | Withdrawn after three weak rejects: seven multiple-choice tasks, plain LoRA on the target is simpler and better, trained again for every pair |
 
+Read on arXiv by me, 2026-12-23 (abstract, related work, porting section and conclusion):
+
+| Paper | Where | What it does | What it leaves |
+|---|---|---|---|
+| **Internalizer** | `arXiv:2610.11715` | One shared network, pre-trained on five small open models, reads a host's activations on a document and writes a LoRA; carried over to the 284B DeepSeek v4 Flash | Every new model needs its own entry and exit layers trained (about 10% of the parameters). Tested on repeating documents, not on tasks or RL. It is the closest network to a shared scanner: "one shared network makes adapters for many models" is NOT ours to claim; "nothing is trained for the new model" and "it carries an RL gain" still are |
+
 Titles seen but pages not read (the site's human check came back): CrossGMN `poJTvNuPke`, Logit Grafting `tzXBBz5tmq`, From Weights to Words
 `kpcp40UgGj`, Training-Free Latent Memory Transfer `eUUqg3Cjf6`, MetaOPD. Read them before claiming novelty.
 
