@@ -49,10 +49,11 @@
     "added": "2026-12-23, before any adapter or answer of this pair exists",
     "pair": "teacher Llama-3.1-8B-SimpleRL-Zoo and its base Llama-3.1-8B, student Qwen3-1.7B-Base (llama8b_1.7b)",
     "why": "the teacher comes from another family and its base is no better at maths than the student. The port copies only what RL changed; SFT and DPO copy the teacher as a whole",
-    "job": "scripts/gpu_queue/jobs_llama/70: seed 42, held-out problems, 4 samples, five temperatures, three builds per method. Every method learns from the unrounded teacher. No MATH-500 score",
+    "job": "scripts/gpu_queue/jobs_vast2/72 (replaces jobs_llama/70, which never ran): seed 42, held-out problems, 4 samples, five temperatures, one build per method, 1024 prompts and 3 epochs each. Every method learns from the unrounded teacher. No MATH-500 score",
     "reading": "each method's best build and temperature on the held-out problems. Choosing among builds on the same problems flatters all three alike, so this is a first look and not the paper's result",
     "go_on": "seeds 123 and 456 for all three methods if port - base has a 95% CI above zero and port - max(sft, dpo) is above -2 points",
     "stop": "if port - base has no 95% CI above zero, report that Llama's RL shift does not carry over with this method",
-    "changes_after_seeing_results_elsewhere": "the port's settings may be changed once by what jobs 64 and 65 show on the Qwen pair, before job 70 starts; the change is written here"
+    "changes_after_seeing_results_elsewhere": "the port's settings may be changed once by what jobs 64 and 65 show on the Qwen pair, before job 70 starts; the change is written here",
+    "change_made": "2026-12-23 16:00 UTC, before any answer or adapter of this pair exists. On the Qwen pair the adapter memorised 256 answers (KL closed: 90% on them, 21 to 32% on unseen ones); 1024 prompts closed 37% and scored best. So every method gets 1024 prompts, 3 epochs, --clean and --cut-after-box, at the learning rate that was best for it on the Qwen pair. One build per method instead of three, because the credit ends"
   }
 }
