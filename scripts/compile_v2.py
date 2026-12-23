@@ -288,11 +288,11 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
     from src.compiler.offline_compiler import cache_m2_topk_batched, cache_teacher_at_topidx_batched
 
     union = getattr(args, "support", "top") == "union"
-    exact = getattr(args, "teacher_dtype", "bfloat16") == "float32"
+    exact = {"float32": "_tf32", "float16": "_tf16"}.get(getattr(args, "teacher_dtype", "bfloat16"), "")
 
     def path(s: int) -> Path:
         tag = ("" if source == "student" else f"{source}_")
-        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}{'_tf32' if exact else ''}{prompts_tag()}{f'_x{CROSS_SCORING}' if is_cross(args.pair) else ''}.pt"
+        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}{exact}{prompts_tag()}{f'_x{CROSS_SCORING}' if is_cross(args.pair) else ''}.pt"
 
     def fresh(s: int) -> bool:  # rebuilt rollouts make the cache stale
         r = rollout_path(args.pair, source, s, args.cap)
@@ -321,10 +321,12 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
             _cross_teachers(args, {s: out[s] for s in todo})
         for key, role in (() if is_cross(args.pair) else (("lp_m1_base", "base"), ("lp_m1_rl", "rl"))):
             cache_teacher_at_topidx_batched(repo_of(args.pair, role), flat, key=key, eos_token_id=pad,
-                                            dtype=torch.float32 if exact else torch.bfloat16, **kw)
+                                            dtype=_teacher_dtype(args), **kw)
             _free()
         if union:
             drop_repeats(flat)
+        if any(not torch.isfinite(q[k]).all() for q in flat for k in ("lp_m1_base", "lp_m1_rl")):  # a float16 overflow
+            sys.exit("the teachers' log-probs are not all finite: use --teacher-dtype float32")
         for s in todo:
             torch.save(out[s], path(s))
     return out
@@ -416,7 +418,7 @@ def reshape_shift(seqs: list[dict], scale: float, kl_cap: float, clip: float) ->
 def _teacher_dtype(args: argparse.Namespace):
     import torch
 
-    return torch.float32 if getattr(args, "teacher_dtype", "bfloat16") == "float32" else torch.bfloat16
+    return getattr(torch, getattr(args, "teacher_dtype", "bfloat16"))
 
 
 def _cross_union(args: argparse.Namespace, flat: list[dict], prompts: list[str], stu_tok, tea_tok) -> None:
@@ -861,7 +863,7 @@ def main() -> None:
     f.add_argument("--weight-power", type=float, default=None, help="port: weight tokens by the size of the change to this power")
     f.add_argument("--support", choices=("top", "union"), default=None,
                    help="port: the student's top tokens only, or also the RL teacher's, the stop tokens and one entry for the rest")
-    f.add_argument("--teacher-dtype", choices=("bfloat16", "float32"), default=None,
+    f.add_argument("--teacher-dtype", choices=("bfloat16", "float16", "float32"), default=None,
                    help="port: number format of both teachers when the shift is measured. SimpleRL-Zoo stores its models in "
                         "float32, and most of what RL changed is smaller than a bf16 step")
     f.add_argument("--init", choices=("random", "data"), default=None,
@@ -900,7 +902,7 @@ def main() -> None:
     k.add_argument("--on-seed", type=int, default=123)
     k.add_argument("--unseen-by", type=int, nargs=2, metavar=("SEED", "N"), help="only problems that are not among the first N of SEED")
     k.add_argument("--clip", type=float, default=3.0)
-    k.add_argument("--teacher-dtype", choices=("bfloat16", "float32"), default="float32")
+    k.add_argument("--teacher-dtype", choices=("bfloat16", "float16", "float32"), default="float32")
     k.add_argument("--cache-batch", type=int, default=8)
     k.add_argument("--micro-batch", type=int, default=8)
     k.set_defaults(fn=cmd_kl)
