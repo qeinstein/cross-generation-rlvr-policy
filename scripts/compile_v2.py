@@ -125,8 +125,8 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
     import torch
 
     after = args.source.startswith("after_")
-    if not after and args.source not in ("student", "teacher"):
-        sys.exit("--source must be student, teacher or after_NAME")
+    if not after and args.source not in ("student", "teacher", "teacher_f16"):
+        sys.exit("--source must be student, teacher, teacher_f16 or after_NAME")
     todo = []
     for s in args.seeds:
         if rollout_path(args.pair, args.source, s, args.cap).exists():
@@ -139,7 +139,7 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
     from vllm import LLM, SamplingParams
 
     problems = {s: calibration_problems(s, code=args.pair.startswith("code")) for s in todo}
-    role = "rl" if args.source == "teacher" else "student"
+    role = "rl" if args.source.startswith("teacher") else "student"
     style = prompt_style(args.pair, role)
     loras, kw = {}, {}
     if after:
@@ -155,7 +155,7 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
             d, r = export_adapters_as_peft_dir([AdapterSpec(path=adapter_of(args.pair, args.source, s))], tmp / str(s), rename=names)
             loras[s], rank = LoRARequest(f"{args.source}_s{s}", i + 1, d), max(rank, r)
         kw = {"enable_lora": True, "max_loras": len(todo), "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
-    llm = LLM(model=repo_of(args.pair, role), dtype="bfloat16", max_model_len=args.cap + 2048, **kw,
+    llm = LLM(model=repo_of(args.pair, role), dtype="float16" if args.source == "teacher_f16" else "bfloat16", max_model_len=args.cap + 2048, **kw,
               seed=audit.engine_seed(args.pair, args.source if after else role, args.cap, todo), enable_prefix_caching=True, **audit.engine_memory(PAIRS[args.pair][role]))
     reqs = [(s, k, audit.build_prompt(p["problem"], style)) for s in todo for k, p in enumerate(problems[s])]
     if after:
@@ -486,15 +486,16 @@ def cmd_fit(args: argparse.Namespace) -> None:
         return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
 
     keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers",
-            "loss", "weight_power", "support", "length_normalize", "teacher_dtype")
+            "loss", "weight_power", "support", "length_normalize", "teacher_dtype", "teacher_answers")
     before = {"reshuffle": False, "clean": False, "answers": ["student"], "loss": "forward", "weight_power": 0.0,
-              "support": "top", "length_normalize": False, "teacher_dtype": "bfloat16"}  # adapters built before these options existed
+              "support": "top", "length_normalize": False, "teacher_dtype": "bfloat16",
+              "teacher_answers": "teacher"}  # adapters built before these options existed
     if args.like:
         pair, _, name = args.like.rpartition("/")
         like = json.loads((OUT_DIR / (pair or args.pair) / f"{name}_s42.json").read_text())["config"]
         if like["arm"] != args.arm:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
-        given = {k for k in ("answers", "epochs", "loss", "weight_power", "support", "teacher_dtype") if getattr(args, k) is not None}
+        given = {k for k in ("answers", "epochs", "loss", "weight_power", "support", "teacher_dtype", "teacher_answers") if getattr(args, k) is not None}
         for k in set(keys) - {"rank", "shift"} - given:
             setattr(args, k, like.get(k, before.get(k)) if k in before else like[k])
     if args.shift != "rl" and not args.like:
@@ -506,6 +507,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
         sys.exit("--reshuffle, --clean, --loss, --weight-power and --support are for the port arm (SFT and DPO always reshuffle)")
     if args.teacher_dtype != "bfloat16" and (args.arm != "port" or is_cross(args.pair)):
         sys.exit("--teacher-dtype is for the port arm and pairs with one tokenizer")
+    if args.teacher_answers != "teacher" and args.arm == "port":
+        sys.exit("--teacher-answers is for the sft and dpo arms: the port never sees a teacher answer")
     if args.arm != "dpo" and args.length_normalize:
         sys.exit("--length-normalize is for the dpo arm")
     if args.support == "union" and (is_cross(args.pair) or args.shift != "rl"):
@@ -571,7 +574,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
                     pass_tokens=args.pass_tokens, free_tokens=free, reshuffle=args.reshuffle,
                     loss=args.loss, weight_power=args.weight_power)
         else:
-            rolls = {src: {q["prompt_idx"]: q for q in cut(load_rollouts(args.pair, src, s, args.cap), args.max_new_tokens)}
+            rolls = {src: {q["prompt_idx"]: q for q in cut(load_rollouts(args.pair, args.teacher_answers if src == "teacher" else src, s, args.cap), args.max_new_tokens)}
                      for src in (["teacher"] if args.arm == "sft" else ["teacher", *args.answers])}
             # one pair per prompt and source of worse answers: the teacher's answer against each
             pairs = [(src, i) for src in list(rolls)[1:] or ["teacher"] for i in sorted(set(rolls["teacher"]) & set(rolls[src]))]
@@ -633,12 +636,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("rollouts")
-    r.add_argument("--source", required=True, help="student, teacher, or after_NAME: the student carrying the adapter NAME_s{seed}")
+    r.add_argument("--source", required=True, help="student, teacher (bf16), teacher_f16 (float16), or after_NAME: the student carrying the adapter NAME_s{seed}")
     r.set_defaults(fn=cmd_rollouts)
     f = sub.add_parser("fit")
     f.add_argument("--arm", choices=("port", "sft", "dpo"), required=True)
     f.add_argument("--name", help="output name, when it is not just the arm")
-    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and any of --answers, --epochs, --loss, --weight-power, --support, --teacher-dtype given here")
+    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and any of --answers, --epochs, --loss, --weight-power, --support, --teacher-dtype, --teacher-answers given here")
     f.add_argument("--max-new-tokens", type=int, default=2048)
     f.add_argument("--clip", type=float, default=3.0)
     f.add_argument("--top-k", type=int, default=32)
@@ -652,6 +655,8 @@ def main() -> None:
     f.add_argument("--teacher-dtype", choices=("bfloat16", "float32"), default=None,
                    help="port: number format of both teachers when the shift is measured. SimpleRL-Zoo stores its models in "
                         "float32, and most of what RL changed is smaller than a bf16 step")
+    f.add_argument("--teacher-answers", choices=("teacher", "teacher_f16"), default=None,
+                   help="sft and dpo: answers of the teacher run in bf16, or in float16, which keeps nearly all of its RL changes")
     f.add_argument("--length-normalize", action="store_true", help="dpo: mean instead of summed log-probs")
     f.add_argument("--lr", type=float, default=None, help="default: 1e-3 port, 3e-4 sft, 1e-4 dpo")
     f.add_argument("--beta", type=float, default=0.1)
