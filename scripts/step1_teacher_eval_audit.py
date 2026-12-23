@@ -177,6 +177,33 @@ def engine_memory(model: str, util: float | None = None) -> dict:
     return {"max_num_seqs": 112 if big else 512, **({"gpu_memory_utilization": util} if util else {})}
 
 
+def cpu_cores() -> int:
+    """Cores this container may use. Inside one, torch sees the whole host and starts far too many threads."""
+    n = len(os.sched_getaffinity(0))
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        n = n if quota == "max" else min(n, max(1, int(quota) // int(period)))
+    except (OSError, ValueError):
+        pass
+    return n
+
+
+def reference_model(repo: str, load, dtype=None):
+    """A model on the CPU for checking an engine: float32 if it fits in memory, else bf16.
+
+    float32 is the more exact reference, and about 5 times faster on CPUs without bf16 instructions.
+    """
+    import psutil
+    import torch
+
+    torch.set_num_threads(cpu_cores())
+    size = re.search(r"(\d+(?:\.\d+)?)B", repo.split("/")[-1])
+    fits = size and psutil.virtual_memory().available > 5e9 * float(size.group(1))  # 4 bytes per weight and some room
+    dtype = dtype or (torch.float32 if fits else torch.bfloat16)
+    print(f"[check] reference {repo.split('/')[-1]}: {str(dtype).split('.')[-1]}, {torch.get_num_threads()} threads", flush=True)
+    return load(repo, dtype)
+
+
 def n_tag(n: int, temp: float) -> str:
     return "" if n == 4 or temp == 0 else f"__n{n}"
 

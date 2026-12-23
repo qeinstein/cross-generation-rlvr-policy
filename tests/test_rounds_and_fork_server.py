@@ -23,12 +23,14 @@ def test_rast_one_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(rast_vllm, "build_llm", lambda *a, **k: sys.modules["vllm"].LLM())
     monkeypatch.setattr(rr, "shared_vocab", lambda a: (None, 10))
     monkeypatch.setattr(rr, "load_suite", lambda s: ITEMS[s])
+    # the shared queue itself is tested in test_rast_rounds.py and test_streamed_rounds.py
+    monkeypatch.setattr(rr, "generate_rounds", lambda llm, rounds, waves: ((k, llm.generate(p, sp)) for k, (p, sp, _) in enumerate(rounds)))
     argv = ["--student", "a/s", "--teacher-rl", "a/r", "--teacher-base", "a/b", "--name", "rast_x", "--stage", "dev", "--temperature", "0", "0.5", "1.0", "--then", "confirm"]
     with pytest.raises(SystemExit, match="passed --check"):
         run(monkeypatch, rr, *argv)
     (tmp_path / "rast_engine_ok__s_r_b.json").write_text("{}")
     run(monkeypatch, rr, *argv)
-    assert calls == ["start", 150, 300, 150]
+    assert calls == ["start", 150, 150, 150, 150]
     d = load(tmp_path / "generations/rast_x__confirm__simplerl__T0.5__s42__lam1__n8.json.gz")
     assert len(d["rows"][0]["samples"]) == 8 and d["prompt"] == "simplerl" and d["stage"] == "confirm"
     run(monkeypatch, rr, *argv)

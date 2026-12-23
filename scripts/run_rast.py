@@ -28,7 +28,7 @@ sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 import step1_teacher_eval_audit as audit  # noqa: E402
 from eval_v2 import SAMPLES, SUITES, load_suite  # noqa: E402
 from src.eval_harness import code_suites  # noqa: E402
-from src.eval_harness.drafting import generate, graph_limits, speculation  # noqa: E402
+from src.eval_harness.drafting import generate, generate_rounds, graph_limits, speculation  # noqa: E402
 
 
 def out_path(args, temperature: float, prompt: str | None = None, stage: str | None = None, n: int | None = None) -> Path:
@@ -62,9 +62,9 @@ def check_vllm(llm, args, shared: int, prompts: list[str]) -> None:
             for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=48, logprobs=0))][:4]
     lg = []
     for repo in (args.student, args.teacher_rl, args.teacher_base):
-        m = AutoModelForCausalLM.from_pretrained(repo, dtype=torch.bfloat16)
+        m = audit.reference_model(repo, lambda r, d: AutoModelForCausalLM.from_pretrained(r, dtype=d))
         with torch.inference_mode():
-            lg.append([m(torch.tensor([p + g])).logits[0, len(p) - 1:-1] for p, g, _ in outs])
+            lg.append([m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float() for p, g, _ in outs])
         del m
     gaps, same, moved, total = [], 0, 0, 0
     for (_, g, lps), st, rl, ba in zip(outs, *lg):
@@ -141,25 +141,35 @@ def run_vllm(args) -> None:
 
 
 def sample(args, llm, tok, shared: int, todo: list[tuple], SamplingParams) -> None:
+    """One queue for all sampled jobs, so the GPU stays full; each file is written as soon as its own answers are there."""
     items = {s: load_suite(s)[: args.limit] for s in dict.fromkeys(j[0] for j in todo)}
-    prompts, params = [], []
-    for stage, style, temp, n, _ in todo:
-        prompts += [audit.build_prompt(it["problem"], style) for it in items[stage]]
-        params += [SamplingParams(n=n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
-                                  **audit.stop_rules(style, suite=stage))] * len(items[stage])
+    todo = sorted(todo, key=lambda j: j[2] > 0)  # greedy answers first, on their own: mixed in they halve the sampling speed
+
+    def requests(job: tuple) -> tuple:
+        stage, style, temp, n, _ = job
+        return ([audit.build_prompt(it["problem"], style) for it in items[stage]],
+                [SamplingParams(n=n if temp > 0 else 1, temperature=temp, top_p=0.95, max_tokens=args.max_tokens,
+                                **audit.stop_rules(style, suite=stage))] * len(items[stage]), None)
+
+    def results():
+        greedy = [j for j in todo if j[2] == 0]
+        for j in greedy:
+            yield j, generate(llm, *requests(j)[:2])
+        sampled = todo[len(greedy):]
+        if sampled:
+            for k, outs in generate_rounds(llm, [requests(j) for j in sampled], waves=args.spec is not None):
+                yield sampled[k], outs
+
     t0 = time.time()
-    all_outs = generate(llm, prompts, params, waves=args.spec is not None)
-    wall, at = time.time() - t0, 0
-    ids = [i for r in all_outs for o in r.outputs for i in o.token_ids]
-    print(f"[rast] {len(ids)} tokens in {wall:.0f}s ({len(ids) / wall:.0f} tok/s), "
-          f"{sum(i >= shared for i in ids)} student-only tokens", flush=True)
-    for stage, style, temp, n, out in todo:
-        outs, first, at = all_outs[at:at + len(items[stage])], prompts[at], at + len(items[stage])
+    for (stage, style, temp, n, out), outs in results():
+        wall, t0 = time.time() - t0, time.time()
+        ids, first = [i for r in outs for o in r.outputs for i in o.token_ids], audit.build_prompt(items[stage][0]["problem"], style)
+        print(f"[rast] {len(ids)} tokens, {wall:.0f}s after the one before, {sum(i >= shared for i in ids)} student-only tokens", flush=True)
         audit.write_generations(out, {
             "model": args.name, "repo": args.student, "stage": stage, "prompt": style, "temperature": temp,
             "top_p": 0.95, "max_tokens": args.max_tokens, "seed": args.seed, "example_prompt": first,
             "rast": vars(args), "teachers": [args.teacher_rl, args.teacher_base], "n": n if temp > 0 else 1,
-            "wall_sec": round(wall, 1), "wall_sec_shared_by": len(todo),
+            "wall_sec": round(wall, 1), "wall_sec_shared_by": 1,
             "rows": [{**it, "samples": [audit.sample_record(o, tok) for o in r.outputs]}
                      for it, r in zip(items[stage], outs)]})
         print(f"[rast] wrote {out.name}", flush=True)

@@ -63,7 +63,7 @@ def load_suite(suite: str) -> list[dict]:
 def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str], dtype: str = "bfloat16") -> None:
     """Greedy tokens and log-probs from vLLM for every adapter, against the training code's forward pass.
 
-    A float16 engine is compared with float32, which it follows more closely than bf16's coarser rounding does.
+    The reference is float32 where it fits in memory: more exact than bf16, for a bf16 engine as for a float16 one.
     """
     import torch
     from vllm import SamplingParams
@@ -79,8 +79,8 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str], dt
     for arm, pt in sorted(pts.items(), key=lambda x: rank_of[x[0]]):
         if rank_of[arm] != loaded:
             m = ads = None  # free the old model first: two 14B copies do not fit in host memory
-            m = load_text_causal_lm(repo, device="cpu", dtype=torch.bfloat16 if dtype == "bfloat16" else torch.float32,
-                                    attn_implementation="sdpa")
+            m = audit.reference_model(repo, lambda r, d: load_text_causal_lm(r, device="cpu", dtype=d, attn_implementation="sdpa"),
+                                      None if dtype == "bfloat16" else torch.float32)
             loaded = rank_of[arm]
             ads = attach_rank_adapters(m, rank=loaded)
         load_rank_adapters(ads, pt)
