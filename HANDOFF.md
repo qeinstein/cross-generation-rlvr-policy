@@ -6,6 +6,7 @@ Paused 2026-12-22 for lack of compute; expected to resume in January or February
 
 - **Question:** when RL improves a model, how much of the gain is a small piece that can move to another model?
 - **Done:** both teachers check out on MATH-500 (7B 76.4, 14B 80.0). All nine final adapters for Qwen2.5-7B → Qwen3-1.7B are built: our method ("port"), SFT and DPO, three seeds each.
+- **Compiler audit (2026-12-23):** training problems and planned fixes are in [`COMPILER_AUDIT.md`](COMPILER_AUDIT.md). None is fixed yet.
 - **Not known yet:** whether our method beats DPO. On 300 held-out problems: port 74.0, SFT 73.3, DPO 72.6. Port minus DPO is +1.4 [-0.4, +3.2], so they are not separable. The base model has no held-out score yet.
 - **Lost, must be run again:** the temperature runs (job 18). The T4/float16 check on Kaggle was also stopped without results; it is optional.
 
