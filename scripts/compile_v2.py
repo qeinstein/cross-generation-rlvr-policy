@@ -350,6 +350,7 @@ def union_targets(seqs: list[dict], clip: float) -> list:
 
 
 def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> None:
+    import torch
     from src.compiler.cross_shift import prepare, score_teacher, stop_ids, token_bytes
 
     stu_tok, tea_tok = tokenizer(args.pair, "student"), tokenizer(args.pair, "rl")
@@ -363,7 +364,7 @@ def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> No
         prompts += [audit.build_prompt(problems[q["prompt_idx"]]["problem"], prompt_style(args.pair, "rl")) for q in qs]
     print(f"[v2] matching tokens: {prepare(flat, stu_tok, tea_tok, prompts)}", flush=True)
     for key, role in (("lp_m1_base", "base"), ("lp_m1_rl", "rl")):
-        m = _load(repo_of(args.pair, role))
+        m = _load(repo_of(args.pair, role), torch.float32 if getattr(args, "teacher_dtype", "bfloat16") == "float32" else torch.bfloat16)
         score_teacher(m, flat, key, tea_tok, batch_size=args.cache_batch, device=_device())
         del m
         _free()
@@ -505,8 +506,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
             setattr(args, k, v)
     if args.arm != "port" and (args.reshuffle or args.clean or args.loss != "forward" or args.weight_power or args.support != "top"):
         sys.exit("--reshuffle, --clean, --loss, --weight-power and --support are for the port arm (SFT and DPO always reshuffle)")
-    if args.teacher_dtype != "bfloat16" and (args.arm != "port" or is_cross(args.pair)):
-        sys.exit("--teacher-dtype is for the port arm and pairs with one tokenizer")
+    if args.teacher_dtype != "bfloat16" and args.arm != "port":
+        sys.exit("--teacher-dtype is for the port arm; sft and dpo have --teacher-answers")
     if args.teacher_answers != "teacher" and args.arm == "port":
         sys.exit("--teacher-answers is for the sft and dpo arms: the port never sees a teacher answer")
     if args.arm != "dpo" and args.length_normalize:
