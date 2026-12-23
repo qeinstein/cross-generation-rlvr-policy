@@ -184,6 +184,9 @@ Port minus base: -27.1 [-32.4, -21.9] at the best temperature, -25.1 [-28.6, -21
 `PREREGISTERED_V3_DRAFT.json` this pair stops: Llama's RL shift does not carry over with this method. At temperature 0 only (one
 answer per problem) SFT scores 30.3 and DPO 12.7; their other temperatures are not scored yet. The teacher itself is right on
 20.5% of its 1,024 training answers. The port also took over its habit of ending without a box (12% with a box, plain student 93%).
+Do not read this as a limit of RL shifts from weak teachers. The later audit found that student and teachers read different prompts
+here (one asks for a box, the other does not), and Direct-OPD (`arXiv:2607.05394`) does move a weaker teacher's shift into stronger
+students. Prompt mismatch and weak teacher have not been separated.
 In 14 of the answers graded wrong, about 3 were right but missed by the lenient reader, for example an answer given twice in two forms.
 
 ## Go-or-stop test 1: the gain is RL's content, not confidence (2026-12-23, passed)
