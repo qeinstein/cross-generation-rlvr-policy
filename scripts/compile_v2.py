@@ -263,6 +263,9 @@ def fit_model(pair: str, rank: int):
     return _FIT_MODEL[pair, rank]
 
 
+CROSS_SCORING = 2  # raise it when cross_shift.py scores tokens differently: old caches and adapters are then not reused
+
+
 def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int, list[dict]]:
     """Student top-k log-probs and both teachers' log-probs at the same tokens, for every seed. Cached on disk.
 
@@ -277,7 +280,7 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
 
     def path(s: int) -> Path:
         tag = ("" if source == "student" else f"{source}_")
-        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}{'_tf32' if exact else ''}.pt"
+        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}{'_tf32' if exact else ''}{f'_x{CROSS_SCORING}' if is_cross(args.pair) else ''}.pt"
 
     def fresh(s: int) -> bool:  # rebuilt rollouts make the cache stale
         r = rollout_path(args.pair, source, s, args.cap)
@@ -558,6 +561,10 @@ def control_targets(seqs: list[dict], targets: list, kind: str, clip: float, see
     return list(p.split(lens)), info
 
 
+# defaults of `fit`, filled in late so that --like can tell which ones were typed
+PLAIN = {"max_new_tokens": 2048, "clip": 3.0, "top_k": 32, "beta": 0.1, "cap": 2048}
+
+
 def cmd_fit(args: argparse.Namespace) -> None:
     import torch
     from src.compiler.offline_baselines import fit_rank1_offline_dpo, fit_rank1_offline_sft
@@ -569,23 +576,24 @@ def cmd_fit(args: argparse.Namespace) -> None:
 
     keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers",
             "loss", "weight_power", "support", "length_normalize", "teacher_dtype", "teacher_answers",
-            "init", "shift_scale", "kl_cap")
+            "init", "shift_scale", "kl_cap", "scoring")
     before = {"reshuffle": False, "clean": False, "answers": ["student"], "loss": "forward", "weight_power": 0.0,
               "support": "top", "length_normalize": False, "teacher_dtype": "bfloat16",
-              "teacher_answers": "teacher", "init": "random", "shift_scale": 1.0, "kl_cap": 0.0}  # adapters built before these options existed
+              "teacher_answers": "teacher", "init": "random", "shift_scale": 1.0, "kl_cap": 0.0, "scoring": 1}  # adapters built before these options existed
+    args.scoring = CROSS_SCORING if args.arm == "port" and is_cross(args.pair) else 1
     if args.like:
         pair, _, name = args.like.rpartition("/")
         like = json.loads((OUT_DIR / (pair or args.pair) / f"{name}_s42.json").read_text())["config"]
         if like["arm"] != args.arm:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
         given = {k for k in ("answers", "epochs", "loss", "weight_power", "support", "teacher_dtype", "teacher_answers",
-                             "init", "shift_scale", "kl_cap", "lr") if getattr(args, k) is not None}
+                             "init", "shift_scale", "kl_cap", "lr", *PLAIN) if getattr(args, k) is not None}
         given |= {k for k in ("reshuffle", "clean", "length_normalize") if getattr(args, k)}
-        for k in set(keys) - {"rank", "shift"} - given:
+        for k in set(keys) - {"rank", "shift", "scoring"} - given:
             setattr(args, k, like.get(k, before.get(k)) if k in before else like[k])
     if args.shift != "rl" and not args.like:
         sys.exit("controls need --like: they train with the settings and learning rate of the real adapter")
-    for k, v in (before | {"epochs": 6}).items():
+    for k, v in (before | PLAIN | {"epochs": 6}).items():
         if getattr(args, k) is None:
             setattr(args, k, v)
     if args.arm != "port" and (args.reshuffle or args.clean or args.loss != "forward" or args.weight_power or args.support != "top"):
@@ -637,12 +645,12 @@ def cmd_fit(args: argparse.Namespace) -> None:
             seqs, lr = [q for c in caches for q in cut(c[s], args.max_new_tokens)], args.lr
             if args.clean:
                 seqs, info["clean"] = clean(seqs, args.max_new_tokens)
-            if is_cross(args.pair):
+            if args.shift_scale != 1.0 or args.kl_cap:
+                seqs, info["kl_cap"] = reshape_shift(seqs, args.shift_scale, args.kl_cap, args.clip)
+            if is_cross(args.pair):  # last: it depends on the final size of the other shifts
                 from src.compiler.cross_shift import fill_unmapped
 
                 seqs = fill_unmapped(seqs, args.clip)
-            if args.shift_scale != 1.0 or args.kl_cap:
-                seqs, info["kl_cap"] = reshape_shift(seqs, args.shift_scale, args.kl_cap, args.clip)
             if args.support == "union":
                 targets = union_targets(seqs, args.clip)
             else:
@@ -774,10 +782,10 @@ def main() -> None:
     f = sub.add_parser("fit")
     f.add_argument("--arm", choices=("port", "sft", "dpo"), required=True)
     f.add_argument("--name", help="output name, when it is not just the arm")
-    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and any of --answers, --epochs, --loss, --weight-power, --support, --teacher-dtype, --teacher-answers given here")
-    f.add_argument("--max-new-tokens", type=int, default=2048)
-    f.add_argument("--clip", type=float, default=3.0)
-    f.add_argument("--top-k", type=int, default=32)
+    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and any setting given here")
+    f.add_argument("--max-new-tokens", type=int, default=None, help="default: 2048")
+    f.add_argument("--clip", type=float, default=None, help="default: 3")
+    f.add_argument("--top-k", type=int, default=None, help="default: 32")
     f.add_argument("--rank", type=int, default=1)
     f.add_argument("--shift", choices=("rl", "sharpen", "shuffled"), default="rl", help="controls, port arm only")
     f.add_argument("--epochs", type=int, default=None, help="default: 6, or what --like used")
@@ -798,7 +806,7 @@ def main() -> None:
                    help="sft and dpo: answers of the teacher run in bf16, or in float16, which keeps nearly all of its RL changes")
     f.add_argument("--length-normalize", action="store_true", help="dpo: mean instead of summed log-probs")
     f.add_argument("--lr", type=float, default=None, help="default: 1e-3 port, 3e-4 sft, 1e-4 dpo")
-    f.add_argument("--beta", type=float, default=0.1)
+    f.add_argument("--beta", type=float, default=None, help="default: 0.1")
     f.add_argument("--micro-batch", type=int, default=8)
     f.add_argument("--cache-batch", type=int, default=8)
     f.add_argument("--reshuffle", action="store_true", help="port: new random batches every epoch, as SFT and DPO have")
@@ -829,7 +837,7 @@ def main() -> None:
     for p in (r, f, x, k):
         p.add_argument("--pair", choices=PAIRS, required=True)
         p.add_argument("--seeds", type=int, nargs="+", default=[42])
-        p.add_argument("--cap", type=int, default=2048)
+        p.add_argument("--cap", type=int, default=None if p is f else 2048, help="default: 2048")
     args = ap.parse_args()
     args.fn(args)
 

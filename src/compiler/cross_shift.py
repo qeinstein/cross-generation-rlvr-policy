@@ -19,7 +19,7 @@ exactly:
 
 from __future__ import annotations
 
-from typing import Callable
+from typing import Callable, Sequence
 
 import torch
 
@@ -113,7 +113,7 @@ def number_tokens(tok_bytes: list) -> dict[bytes, list[int]]:
     return out
 
 
-def number_chain(lp_at: Callable[[int], torch.Tensor], digit_ids: list[int], text: bytes, cands: list[bytes], longest: int) -> list[float]:
+def number_chain(lp_at: Callable[[int], torch.Tensor], digit_ids: Sequence[int], text: bytes, cands: list[bytes], longest: int) -> list[float]:
     """Log-prob of packed numbers for a teacher that writes digit by digit.
 
     text: the digits that really follow; lp_at(j): the teacher's log-probs after the first j of them. A candidate is
@@ -129,7 +129,7 @@ def number_chain(lp_at: Callable[[int], torch.Tensor], digit_ids: list[int], tex
             if text[:j] != c[:j]:
                 break
         if j == len(c) < longest and text[:j] == c:
-            more = float(lp_at(j)[digit_ids].logsumexp(-1))
+            more = float(lp_at(j)[list(digit_ids)].logsumexp(-1))
             total += float(torch.log1p(-torch.tensor(min(more, -1e-6)).exp()))
         out.append(total)
     return out
@@ -194,10 +194,15 @@ def score_teacher(model, seqs: list[dict], key: str, tea_tok, *, batch_size: int
                 for code, ids in events.items():
                     got = torch.where(cand == code, lp[:, ids].logsumexp(-1, keepdim=True), got)
                 seqs[i][key][c] = torch.where(cand == UNMAPPED, 0.0, got).cpu()
-            for t, text, col, cands in seqs[i].get("tea_chain", []):
-                start = int(seqs[i]["tea_pos"][t])
-                rows = torch.log_softmax(head(h[b, start:start + min(len(text), longest) + 1]).float(), -1).cpu()
-                seqs[i][key][t, col] = torch.tensor(number_chain(lambda j: rows[j], digit_ids, text, cands, longest))
+            chain = seqs[i].get("tea_chain", [])
+            starts = [int(seqs[i]["tea_pos"][t]) for t, *_ in chain]
+            need = sorted({s + j for s, (_, text, *_) in zip(starts, chain) for j in range(min(len(text), longest) + 1)})
+            if need:  # every place at once, and only the ten digits leave the GPU
+                digits10 = torch.cat([torch.log_softmax(head(h[b, torch.tensor(c, device=device)]).float(), -1)[:, digit_ids]
+                                      for c in (need[x:x + 1024] for x in range(0, len(need), 1024))]).cpu()
+                row = {p: n for n, p in enumerate(need)}
+                for s, (t, text, col, cands) in zip(starts, chain):
+                    seqs[i][key][t, col] = torch.tensor(number_chain(lambda j: digits10[row[s + j]], range(10), text, cands, longest))
             places: dict[bytes, list[int]] = {}
             for t, place in enumerate(seqs[i].get("tea_num", [])):
                 if place:

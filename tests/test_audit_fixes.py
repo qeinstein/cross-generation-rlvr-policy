@@ -132,7 +132,8 @@ def test_a_stop_string_is_cut_and_becomes_the_decision_to_stop():
     assert got[-1] in cs.stop_ids(tok) and tok.decode(got[:-1]) in ("The answer is 12.", "The answer is 12")
 
 
-def test_like_keeps_what_is_given_and_takes_the_rest(tmp_path, monkeypatch):
+@pytest.mark.parametrize("typed, clip", [((), 2.0), (("--clip", "10"), 10.0), (("--clip", "3"), 3.0)])
+def test_like_keeps_what_is_given_and_takes_the_rest(tmp_path, monkeypatch, typed, clip):
     monkeypatch.setattr(cv, "OUT_DIR", tmp_path)
     (tmp_path / "7b_1.7b").mkdir()
     conf = dict(arm="port", max_new_tokens=2048, clip=2.0, top_k=32, rank=1, epochs=6, lr=None, beta=0.1, cap=2048, shift="rl")
@@ -144,7 +145,7 @@ def test_like_keeps_what_is_given_and_takes_the_rest(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cv, "_shared_vocab", stop)
     monkeypatch.setattr(sys, "argv", ["x", "fit", "--pair", "7b_1.7b", "--arm", "port", "--name", "new", "--like", "old",
-                                      "--reshuffle", "--clean", "--lr", "2e-3", "--init", "data"])
+                                      "--reshuffle", "--clean", "--lr", "2e-3", "--init", "data", *typed])
     real = cv.cmd_fit
 
     def spy(args):
@@ -155,7 +156,8 @@ def test_like_keeps_what_is_given_and_takes_the_rest(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="far enough"):
         cv.main()
     a = seen["args"]
-    assert (a.reshuffle, a.clean, a.lr, a.init, a.clip, a.epochs) == (True, True, 2e-3, "data", 2.0, 6)
+    assert (a.reshuffle, a.clean, a.lr, a.init, a.clip, a.epochs) == (True, True, 2e-3, "data", clip, 6)
+    assert (a.cap, a.top_k, a.max_new_tokens, a.beta, a.scoring) == (2048, 32, 2048, 0.1, 1)
 
 
 def test_packed_numbers_are_scored_digit_by_digit():
@@ -168,6 +170,42 @@ def test_packed_numbers_are_scored_digit_by_digit():
             lp[0][1] + lp[1][9], lp[0][7], lp[0][7]]
     assert got == pytest.approx([float(x) for x in want], abs=1e-4)
     assert cs.number_chain(lambda j: lp[j], ids, b"", [b"12"], 3) == pytest.approx([float(lp[0][1])], abs=1e-5)
+
+
+def test_packed_numbers_of_a_whole_answer():
+    """score_teacher asks for all places at once; each score must equal the one from the teacher's own next-token odds."""
+    try:
+        ll, qw = (transformers.AutoTokenizer.from_pretrained(r) for r in ("NousResearch/Meta-Llama-3.1-8B", "Qwen/Qwen2.5-7B"))
+    except OSError:
+        pytest.skip("tokenizers not available")
+    model = tiny(3, 151936)
+    p, g = ll("Q: ")["input_ids"], ll("so 123 is 45, then 6789", add_special_tokens=False)["input_ids"] + [128001]
+    cands = [ll(s, add_special_tokens=False)["input_ids"][0] for s in ("123", "12", "45", "678", "9", " is")]
+    q = {"ids": torch.tensor(p + g), "p_len": len(p), "top_idx": torch.tensor([cands] * len(g)), "lp_m2": torch.zeros(len(g), 6)}
+    cs.prepare([q], ll, qw, ["Question: "])
+    cs.score_teacher(model, [q], "lp", qw, batch_size=1, device="cpu")
+    with torch.inference_mode():
+        lp = torch.log_softmax(model(q["tea_ids"][None]).logits[0].float(), -1)
+    ids = [qw(str(d), add_special_tokens=False)["input_ids"][0] for d in range(10)]
+    assert len(q["tea_chain"]) == int((q["tea_pos"] >= 0).sum()) >= 6
+    texts = set()
+    for t, text, col, words in q["tea_chain"]:
+        at = int(q["tea_pos"][t])
+        assert q["lp"][t, col].tolist() == pytest.approx(cs.number_chain(lambda j: lp[at + j], ids, text, words, 3), abs=1e-4)
+        texts.add(text)
+    assert {b"123", b"45", b"678", b"9", b""} <= texts
+
+
+def test_unknown_tokens_keep_their_share_at_any_scale():
+    seqs = data()
+    for q in seqs:
+        q["mapped"] = torch.ones_like(q["lp_m2"], dtype=torch.bool)
+        q["mapped"][:, 1] = False
+        q["lp_m1_rl"][:, 1] = q["lp_m1_base"][:, 1] = 0.0
+    for scale, cap in ((1.5, 0.0), (1.5, 0.2)):
+        for q in cs.fill_unmapped(cv.reshape_shift(seqs, scale, cap, 3.0)[0], 3.0):
+            p, t = (torch.softmax(x, -1)[:, 1] for x in (q["lp_m2"], q["lp_m2"] + (q["lp_m1_rl"] - q["lp_m1_base"]).clamp(-3, 3)))
+            assert torch.allclose(p, t, atol=1e-5)
 
 
 def test_cross_union_equals_the_ordinary_union_with_one_tokenizer(tmp_path, monkeypatch):
