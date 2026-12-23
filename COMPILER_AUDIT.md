@@ -94,6 +94,32 @@ Held-out problems (300), seed 42, 4 samples (the first compiler, DPO and SFT: 2)
 
 A closer fit does not score better. No build differs clearly from DPO.
 
+## Where the signal is lost: the adapter memorises its 256 answers, 2026-12-23
+
+| Test (jobs_vast/64 and 65) | Result |
+|---|---|
+| RAST as it is, best temperature | 87.2 |
+| RAST limited to the training target (clip 3, top 32), T = 0 and 0.7 | 85.0 and 85.7 |
+| RAST with top 32 only, T = 0 | 84.7 |
+
+The training target keeps the signal. The adapter does not learn it in general. Share of the KL to the target that it closes:
+
+| Build | Training answers | Unseen plain answers (seed 123) | Its own answers to the training prompts | Score |
+|---|---|---|---|---|
+| lr 2e-3, 12 epochs | 90% | 22% | 11% | 74.5 |
+| lr 1e-3, 12 epochs | 87% | 23% | | 73.4 |
+| lr 1e-3, 6 epochs | 68% | 32% | | 76.7 |
+
+Probability outside the student's top 32 does not grow (1.13% without, 0.99% with the adapter), so that guess is out. Next: more prompts (`--n-prompts`), then the adapter's own answers. The shift is now measured with float16 teachers: 0.02% away from the float32 target and about six times faster (`scripts/gpu_queue/check_teacher_f16.py`).
+
+## Analysis of the saved answers: Opus 5.6 (xhigh), 2026-12-23, before the table above was known
+
+- RAST's successes follow the teacher's (regression weight 0.81), hardly the student's. The teacher alone scores 86.8.
+- The gap is wrong reasoning, mostly on level 4 and 5 problems. Cut-off answers explain 1 to 2 points.
+- Port, DPO and SFT gain on the same problems. The plain student's majority vote already scores 76.0.
+- The held-out problems are MATH train, which the teacher was trained on. The teacher scores 10.1 points higher on them than on MATH-500, the plain student 6.1. Teacher and RAST scores on them may be flattered.
+- Its guess at the ceiling of this pair is 78 to 80, and it expects a clearer advantage where the student is as strong as the teacher's base: gate in jobs_vast2/80 (Qwen3-8B-Base).
+
 ## Cross-family audits: Opus 5.6 (high), Gemini 4 Neon (xhigh), Gemini 4 Carbon (high), 2026-12-23
 
 Fixed and tested on the laptop, not yet run on a GPU:
@@ -112,7 +138,7 @@ Fixed and tested on the laptop, not yet run on a GPU:
 
 Open: whether Llama's answers carry a box. The student is graded on its box, so SFT and DPO would suffer from answers without one. `rollouts` now prints the count.
 
-Carbon's guesses about the plateau, not tested yet: memorising 250 answers; probability leaking outside the student's top 32, which the plain loss does not see (`--support union` does); drift on the adapter's own answers. `compile_v2.py kl` measures all three.
+Carbon's guesses about the plateau, tested above: memorising 250 answers; probability leaking outside the student's top 32, which the plain loss does not see (`--support union` does); drift on the adapter's own answers. `compile_v2.py kl` measures all three.
 
 ## Status, 2026-12-23
 
