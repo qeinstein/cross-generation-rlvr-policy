@@ -4,7 +4,7 @@ import analyze_v2 as az, numpy as np, glob, re, os, json, gzip
 G="results/step1_teacher_eval/generations/"
 if __name__=="__main__":
     best={}
-    fs={s:sorted(f for f in glob.glob(G+f"{s}__dev__simplerl__T*.json.gz")) for s in sys.argv[1:]}
+    fs={s:sorted(f for f in glob.glob(G+f"{s}__dev__simplerl__T*__s42*.json.gz")) for s in sys.argv[1:]}
     from pathlib import Path
     az.grade_many(sorted({Path(f) for v in fs.values() for f in v}))
     ids=None
