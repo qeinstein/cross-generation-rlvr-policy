@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ship.sh SCRATCH REPO: upload code and any new job files; never touches running jobs. Colab sometimes answers 500 to an
 # upload that did arrive, so success is judged by checksum.
-D=$1; cd $2; tar czf $D/code2.tgz --exclude=__pycache__ src scripts tests; tar czf $D/j2.tgz -C ${JOBS:-$D/jobs2} .
+D=$1; cd $2; tar czf $D/code2.tgz --exclude=__pycache__ src scripts tests; tar czf $D/j2.tgz -C ${JOBS:?set JOBS to the job folder} .
 A=$(md5sum < $D/code2.tgz | cut -c1-32); B=$(md5sum < $D/j2.tgz | cut -c1-32)
 cat > $D/ship.py <<P
 import subprocess as s

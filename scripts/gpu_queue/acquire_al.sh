@@ -16,5 +16,6 @@ while :; do
   if [ $rc != 124 ] && ! grep -qiE "503|unavailab|capacity|timed? ?out|connection|temporar|50[024]|429|ssl|resolve" <<<"$o"; then
     other=$((other+1)); [ $other -ge 3 ] && { echo "NON-CAPACITY ERROR: $o"; exit 2; }
   fi
+  [ $rc = 124 ] && sleep 120   # a request that timed out may still be granted late: look again before asking
   w=$((30-SECONDS+t0)); sleep $((w>2?w:2))
 done
