@@ -205,3 +205,21 @@ port-type arms use the same student answers, steps and learning rate. The rule w
 
 Both controls pass the rule. Against plain distillation the port is ahead but the interval touches zero. One seed; the port, SFT and
 DPO settings were chosen on these same problems.
+
+## The held-out problems were in the teacher's RL training data (2026-12-23)
+
+`scripts/seen_split.py`: 220 of the 300 held-out problems are in `simplelr_qwen_level3to5`, SimpleRL-Zoo's published RL data (levels 3 to 5).
+MATH-500 is almost clean (1 of 500). The data holds 8,523 problems, more than MATH's whole original training split, so other MATH
+problems are not safe either: fresh test problems must come from another source.
+
+| Best temperature, boxed grading | Seen by the teacher (220) | Not seen (80) |
+|---|---|---|
+| Plain student | 58.1 | 86.9 |
+| RL teacher | 82.5 | 98.4 |
+| RAST | 83.8 | 96.9 |
+| Port | 72.7 | 92.5 |
+| SFT | 70.8 | 91.9 |
+
+The unseen ones are easier (levels below 3), so this split cannot separate memory from difficulty. The port's share of RAST's gain is
+the same in both parts (57% and 56%). The port, SFT and DPO never used teacher outputs on these problems; the teacher and RAST did, so
+their scores may be flattered and the 57% may be too low.
