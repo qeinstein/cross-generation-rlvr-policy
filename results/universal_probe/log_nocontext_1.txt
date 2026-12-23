@@ -1,0 +1,10 @@
+nocontext 1 parameters 1466838 answers 817 63 126
+epoch 1 36s dev {'kl_closed_%': 6.1, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 12.7, 'wrong_changes_%': 0.66}
+epoch 2 60s dev {'kl_closed_%': 7.49, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 13.3, 'wrong_changes_%': 0.68}
+epoch 3 85s dev {'kl_closed_%': 7.79, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 15.7, 'wrong_changes_%': 0.8}
+epoch 4 111s dev {'kl_closed_%': 7.87, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 16.7, 'wrong_changes_%': 0.85}
+epoch 5 133s dev {'kl_closed_%': 8.17, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 16.1, 'wrong_changes_%': 0.8}
+epoch 6 154s dev {'kl_closed_%': 8.02, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 15.8, 'wrong_changes_%': 0.78}
+epoch 7 175s dev {'kl_closed_%': 8.17, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 16.1, 'wrong_changes_%': 0.8}
+epoch 8 196s dev {'kl_closed_%': 8.19, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 15.9, 'wrong_changes_%': 0.81}
+RESULT {"kind": "nocontext", "seed": 1, "best_epoch": 8, "epochs": 8, "emb_lr": 0.001, "drop": 0.2, "choice_problems": 8.19, "test": {"kl_closed_%": 7.92, "kl_before": 0.1042, "first_choice_changes_%": 6.9, "of_these_right_%": 16.8, "wrong_changes_%": 0.91}, "test_95": [6.37, 9.32], "on_100_training_answers": {"kl_closed_%": 8.57, "kl_before": 0.1068, "first_choice_changes_%": 7.0, "of_these_right_%": 16.3, "wrong_changes_%": 0.8}, "same_nudge_scored_on_the_other_teacher": {"kl_closed_%": -8.65, "kl_before": 0.1203, "first_choice_changes_%": 7.9, "of_these_right_%": 9.8, "wrong_changes_%": 1.16}}

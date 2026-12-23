@@ -130,6 +130,22 @@ These were missing from the review, and RAST is the closest work we have found. 
 
 **Effect on our claims:** "the RL shift moves to another model", "a shift can cross model families" and "RL's change fits in a small adapter" are each published separately. What we did not find: extracting the shift once, offline, into a rank-1 adapter for a different base model, and measuring what share of a real RL run on that model it gives. ReasonMaxxer is also a possible baseline, since it needs no RL teacher. This was a quick search, not a full review; repeat it before restarting.
 
+### One small file for every model family (added 2026-12-23)
+
+Found by five Opus research agents and checked against each other. Read by me: TFRT's project page and PORT's introduction. The rest was read by
+the agents, in part or in full; numbers are theirs. OpenReview blocks automated reading, so ICLR 2027 submissions are only partly covered.
+
+| Paper | Where | What it shows | What it leaves |
+|---|---|---|---|
+| **TFRT: Training-Free RL Transfer Across LLMs** | tfrt-llm.github.io (Microsoft Research and others; no paper or code found yet) | One gradient of the target on its OWN answers, weighted by the source pair's RL shift, layer sizes copied from the source. Qwen3-4B to 8B: 17.3 to 45.3 (90% of direct RL); to OLMo-3-7B: 34.0 to 43.3 | Needs the source pair at install time; no SFT baseline; one foreign family |
+| **PORT: Plug-In Capability Transfer** | `arXiv:2612.32946` | Fixed 0.5B modules plug unchanged into four families through byte matching | Medicine and safety, not reasoning; 0.5B, not megabytes |
+| **Command-V**, **Anchor-Projected Representations**, **Ariadne** | `arXiv:2506.19140`, `2605.09875`, `2610.32581` | Move adapters, vectors or RL activation changes through maps fitted on fixed text | Translate after the fact; no gain shown on generated maths across families |
+| **RISER**, **Master Key** | `arXiv:2601.09269`, `2604.06377` | Steering across Qwen and Llama on MATH: -0.4 to +0.2; with a map, at or below a step-by-step prompt | Same |
+| **Cross-model Control**, **Inverse Value Learning** | `arXiv:2410.17599`, `2410.21027` | One small output model steers other models; across vocabularies only a module trained on several hosts worked acceptably | 15M to 7B parameters; no RL reasoning |
+| **RL of Thoughts**, **rSIM** | `arXiv:2505.14140`, `2512.08300` | A small RL-trained planner moves unchanged between families (2,566 parameters: +0.5 to +5.2 on MATH) | Chooses strategies, not words |
+| **Token cues** | `arXiv:2610.06851` | One or two opening tokens lift OLMo-3-7B from 42 to 78 on MATH-500 (its RL: 75); nothing works on Llama-3.1-8B; the best cue differs per model | A control every method here needs |
+| **Universal Textual Teaching** | `arXiv:2610.12114` | One text file made with DeepSeek Flash lifts Qwen3.6-27B from 34.3 to 60.1 | Strong chat models only |
+
 ### Explicit Positioning vs. Late-2026 Frontier (Jul–Nov 2026)
 
 | Dimension | Proxy OPD (`2607.11505`) & Rel. Policy Diff (`2610.13205`) | Consolidating RLVR (`2608.27409`) | Learning to Steer (`2609.34344`) | No Free Lunch in RLVR (`2610.39295`) | **Ours (Cross-Gen Fork Compilation)** |

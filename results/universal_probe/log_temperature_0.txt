@@ -1,0 +1,6 @@
+temperature 0 parameters 1466838 answers 817 63 126
+epoch 1 13s dev {'kl_closed_%': 1.77, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 0.0, 'wrong_changes_%': 0.0}
+epoch 2 14s dev {'kl_closed_%': 1.86, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 0.0, 'wrong_changes_%': 0.0}
+epoch 3 15s dev {'kl_closed_%': 1.83, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 0.0, 'wrong_changes_%': 0.0}
+epoch 4 16s dev {'kl_closed_%': 1.85, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 0.0, 'wrong_changes_%': 0.0}
+RESULT {"kind": "temperature", "seed": 0, "best_epoch": 2, "epochs": 4, "emb_lr": 0.001, "drop": 0.2, "choice_problems": 1.86, "test": {"kl_closed_%": 1.05, "kl_before": 0.1042, "first_choice_changes_%": 6.9, "of_these_right_%": 0.0, "wrong_changes_%": 0.0}, "test_95": [0.23, 1.73], "on_100_training_answers": {"kl_closed_%": 1.05, "kl_before": 0.1068, "first_choice_changes_%": 7.0, "of_these_right_%": 0.0, "wrong_changes_%": 0.0}, "same_nudge_scored_on_the_other_teacher": {"kl_closed_%": -1.73, "kl_before": 0.1203, "first_choice_changes_%": 7.9, "of_these_right_%": 0.0, "wrong_changes_%": 0.0}}

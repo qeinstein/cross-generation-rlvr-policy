@@ -1,0 +1,10 @@
+full 0 parameters 1466838 answers 817 63 126
+epoch 1 33s dev {'kl_closed_%': 9.33, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 12.7, 'wrong_changes_%': 0.53}
+epoch 2 62s dev {'kl_closed_%': 11.51, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 16.2, 'wrong_changes_%': 0.62}
+epoch 3 92s dev {'kl_closed_%': 11.98, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 16.8, 'wrong_changes_%': 0.65}
+epoch 4 121s dev {'kl_closed_%': 12.98, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 19.1, 'wrong_changes_%': 0.77}
+epoch 5 151s dev {'kl_closed_%': 12.95, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 18.8, 'wrong_changes_%': 0.72}
+epoch 6 181s dev {'kl_closed_%': 12.95, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 21.9, 'wrong_changes_%': 0.9}
+epoch 7 210s dev {'kl_closed_%': 13.46, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 21.4, 'wrong_changes_%': 0.87}
+epoch 8 239s dev {'kl_closed_%': 13.03, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 22.9, 'wrong_changes_%': 0.95}
+TUNED {"kind": "full", "emb_lr": 0.01, "drop": 0.0, "epochs": 8, "best_epoch": 7, "choice_problems": 13.46, "at_the_end": 13.03}

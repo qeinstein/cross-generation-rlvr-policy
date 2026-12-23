@@ -1,0 +1,26 @@
+full 0 parameters 1466838 answers 817 63 126
+epoch 1 33s dev {'kl_closed_%': 8.85, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 11.3, 'wrong_changes_%': 0.47}
+epoch 2 63s dev {'kl_closed_%': 11.13, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 16.8, 'wrong_changes_%': 0.65}
+epoch 3 92s dev {'kl_closed_%': 11.33, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 16.3, 'wrong_changes_%': 0.7}
+epoch 4 121s dev {'kl_closed_%': 12.37, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 17.5, 'wrong_changes_%': 0.77}
+epoch 5 151s dev {'kl_closed_%': 11.57, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 17.8, 'wrong_changes_%': 0.73}
+epoch 6 181s dev {'kl_closed_%': 11.75, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 20.5, 'wrong_changes_%': 0.96}
+epoch 7 210s dev {'kl_closed_%': 12.93, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 17.9, 'wrong_changes_%': 0.7}
+epoch 8 239s dev {'kl_closed_%': 12.55, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 19.5, 'wrong_changes_%': 0.9}
+epoch 9 254s dev {'kl_closed_%': 12.67, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 19.0, 'wrong_changes_%': 0.81}
+epoch 10 269s dev {'kl_closed_%': 13.13, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 20.2, 'wrong_changes_%': 0.89}
+epoch 11 284s dev {'kl_closed_%': 12.1, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 22.0, 'wrong_changes_%': 0.99}
+epoch 12 299s dev {'kl_closed_%': 11.56, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 23.2, 'wrong_changes_%': 1.15}
+epoch 13 314s dev {'kl_closed_%': 12.19, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 21.5, 'wrong_changes_%': 0.98}
+epoch 14 328s dev {'kl_closed_%': 11.54, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 22.7, 'wrong_changes_%': 1.04}
+epoch 15 343s dev {'kl_closed_%': 11.01, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 23.1, 'wrong_changes_%': 1.1}
+epoch 16 358s dev {'kl_closed_%': 10.29, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 23.9, 'wrong_changes_%': 1.15}
+epoch 17 372s dev {'kl_closed_%': 10.15, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 24.0, 'wrong_changes_%': 1.22}
+epoch 18 387s dev {'kl_closed_%': 10.04, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 24.2, 'wrong_changes_%': 1.23}
+epoch 19 402s dev {'kl_closed_%': 9.19, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 24.8, 'wrong_changes_%': 1.25}
+epoch 20 417s dev {'kl_closed_%': 8.6, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 24.7, 'wrong_changes_%': 1.3}
+epoch 21 431s dev {'kl_closed_%': 8.26, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 25.1, 'wrong_changes_%': 1.32}
+epoch 22 446s dev {'kl_closed_%': 7.75, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 25.1, 'wrong_changes_%': 1.31}
+epoch 23 460s dev {'kl_closed_%': 7.53, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 25.2, 'wrong_changes_%': 1.36}
+epoch 24 474s dev {'kl_closed_%': 7.07, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 25.1, 'wrong_changes_%': 1.34}
+TUNED {"kind": "full", "emb_lr": 0.01, "drop": 0.2, "epochs": 24, "best_epoch": 10, "choice_problems": 13.13, "at_the_end": 7.07}

@@ -223,3 +223,27 @@ problems are not safe either: fresh test problems must come from another source.
 The unseen ones are easier (levels below 3), so this split cannot separate memory from difficulty. The port's share of RAST's gain is
 the same in both parts (57% and 56%). The port, SFT and DPO never used teacher outputs on these problems; the teacher and RAST did, so
 their scores may be flattered and the 57% may be too low.
+
+## One small file for every family, output only: stopped (2026-12-23)
+
+`scripts/universal_probe.py`, rule in `PREREGISTERED_UNIVERSAL_PROBE.md`, logs in `results/universal_probe/`. A 1.47 M parameter network sees only
+what every model has (the text and the host's 32 likeliest next tokens as byte strings) and learns the Qwen2.5-7B RL shift on Qwen3-1.7B's
+answers. Score: share of the KL to host + shift closed on 126 unseen problems, three seeds (RTX 3090, 37 minutes, $0.18).
+
+| Version | KL closed, mean | Seeds |
+|---|---|---|
+| `full` | **13.4** | 13.5, 13.7, 13.0 (widest 95% interval 11.4 to 15.3) |
+| `big`: eleven times the parameters | 12.1 | 11.3, 12.6, 12.5 |
+| `nohost`: text and bare candidates | 11.3 | 11.4, 11.2, 11.3 |
+| `half`: half of the problems, same updates | 10.9 | 11.2, 10.6, 10.8 |
+| `nocontext`: no text | 8.0 | 7.9, 7.9, 8.0 |
+| `bias`: one number per string | 7.2 | 7.2, 7.3, 7.3 |
+| `temperature` | 1.1 | 1.1 |
+| Count tables (research agent, same problems) | 11.5 | [9.8, 13.0] |
+| Per-model rank-1 adapter, on other unseen problems | 37 | comparable to about 2 points |
+
+- Under the 15% line, so this route stops. `full` beats `nohost` by 2.1 points, under the 3-point line: it hardly borrows what the host knows.
+- Size is not the limit (`big` is no better). Data is one: doubling the problems added 2.5 points. At that pace 20% would need about six times
+  more answers, an extrapolation from two points; 37% stays far out of reach.
+- The learned nudge makes the other teacher's (Llama-3.1-8B) target worse (-18 to -22%), so it is not a general RL rule. Prompts differed.
+- One teacher, one host, about 800 training answers. This stops the output-only module, not a file that installs itself inside each model.
