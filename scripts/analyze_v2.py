@@ -179,6 +179,24 @@ def cmd_variant(args) -> None:
     print(max(acc, key=acc.get))
 
 
+def cmd_tune(args) -> None:
+    """Print the best of several builds (seed 42), each at its own best held-out temperature. A tie goes to the first.
+
+    4 samples per problem at every temperature, for every build of every method.
+    """
+    acc = {}
+    for name in args.names:
+        ps = {t: audit.OUT_DIR / "generations" / f"{args.student}+{name}_s42__dev__simplerl__T{t}__s42.json.gz" for t in TEMPS}
+        missing = [p.name for p in ps.values() if not p.exists()]
+        if missing:
+            sys.exit(f"{name}: held-out runs missing: {missing}")
+        got = {t: matrix([p])[0] for t, p in ps.items()}
+        best = max(TEMPS, key=lambda t: preference(float(got[t].mean()), "simplerl", t))
+        acc[name] = round(float(got[best].mean()), 9)
+        print(f"{name}: best T={best}, " + " ".join(f"{t}:{100 * float(m.mean()):.1f}" for t, m in got.items()), file=sys.stderr)
+    print(max(acc, key=acc.get))
+
+
 def cmd_setting(args) -> None:
     """Print PROMPT:TEMP chosen on held-out problems for one arm."""
     prompt, temp, acc = pick(args.arm, args.arm, args)
@@ -353,6 +371,10 @@ def main() -> None:
     b.add_argument("--spec", required=True, help="model name as in the file names")
     b.add_argument("--suite", choices=DEV, required=True)
     b.set_defaults(fn=cmd_best)
+    u = sub.add_parser("tune")
+    u.add_argument("--student", required=True)
+    u.add_argument("--names", nargs="+", required=True, help="adapter names without _s42")
+    u.set_defaults(fn=cmd_tune)
     k = sub.add_parser("knowledge")
     k.add_argument("--name", required=True, help="label for the output file")
     k.add_argument("--student", required=True)

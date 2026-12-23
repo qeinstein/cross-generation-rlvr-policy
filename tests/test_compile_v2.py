@@ -1,6 +1,7 @@
 """scripts/compile_v2.py on tiny random models: slicing, caching and all three fits."""
 
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -152,3 +153,60 @@ def test_many_fits_in_one_process_equal_separate_runs(pair, monkeypatch, tmp_pat
         two = torch.load(out / f"{n}_s42.pt", weights_only=True)
         for k in two:
             assert torch.equal(two[k]["lora_A"], one[n][k]["lora_A"]) and torch.equal(two[k]["lora_B"], one[n][k]["lora_B"])
+
+
+def test_loops_are_found_and_normal_text_is_kept():
+    g = random.Random(0)
+    text = [g.randrange(5000) for _ in range(900)]
+    assert cv.loop_start(text) == 900 and cv.loop_start(text[:5]) == 5
+    for period in (1, 7, 60, 300):
+        gen = text[:500] + text[500:500 + period] * (1200 // period + 1)
+        assert 500 <= cv.loop_start(gen) <= 500 + period + 64  # the first pass stays
+    q = lambda gen: {"ids": torch.tensor([1, 2] + gen), "p_len": 2, "g_len": len(gen), "lp_m2": torch.zeros(len(gen), 4), "prompt_idx": 0}
+    loop = (text[:100] + [5, 6, 7] * 400)[:1000]
+    out, info = cv.clean([q(text[:1000]), q(text[:3]), q(loop), q(loop[:999])], 900 + 100)
+    assert info["dropped_short"] == 1 and info["loops_cut"] == 1  # the last one ended by itself, so it is left alone
+    assert [len(x["ids"]) - 2 for x in out] == [x["g_len"] for x in out] == [len(x["lp_m2"]) for x in out]
+    assert 100 <= out[1]["g_len"] < 200
+
+
+def test_second_round_uses_the_adapters_answers_and_the_plain_student(pair, monkeypatch):
+    out = pair / "out" / "7b_1.7b"
+    run(monkeypatch, "--arm", "port", "--name", "r1", "--epochs", "1", "--lr", "0.003", "--reshuffle")
+    d = torch.load(cv.rollout_path("7b_1.7b", "teacher", 42, 64))  # any other answers do for the test
+    new = cv.rollout_path("7b_1.7b", "after_r1", 42, 64)
+    torch.save({**d, "adapter_sha": cv.audit.file_hash(out / "r1_s42.pt")}, new)
+    args = ("--epochs", "2", "--lr", "0.003", "--reshuffle", "--clean")
+    run(monkeypatch, "--arm", "port", "--name", "r2", "--answers", "student", "after_r1", *args)
+    info = json.loads((out / "r2_s42.json").read_text())
+    n = sum(q["g_len"] >= 8 for f in ("student", "after_r1") for q in torch.load(cv.rollout_path("7b_1.7b", f, 42, 64))["seqs"])
+    assert info["fit"]["n_seqs"] == n and info["fit"]["last_kl"] < info["fit"]["kl_init"] and info["fit"]["lr_used"] == 0.003
+    # "lp_m2" must be the plain student at the new places, although a model with an adapter was in use before
+    q = torch.load(out / "cache_shift_after_r1_s42_m64_k16.pt", weights_only=False)[0]
+    m = transformers.AutoModelForCausalLM.from_pretrained(str(pair / "student"), dtype=torch.bfloat16)
+    with torch.inference_mode():
+        lp = torch.log_softmax(m(q["ids"][None]).logits[0, q["p_len"] - 1:-1].float(), -1)
+    assert torch.allclose(lp.gather(-1, q["top_idx"].long()), q["lp_m2"].float(), atol=0.02)
+    run(monkeypatch, "--arm", "dpo", "--name", "d2", "--answers", "student", "after_r1", "--epochs", "1")
+    assert json.loads((out / "d2_s42.json").read_text())["fit"]["n_pairs"] == 19 + 19  # one teacher answer is missing
+    run(monkeypatch, "--arm", "port", "--name", "r2b", "--like", "r1", "--answers", "student", "after_r1")
+    c = json.loads((out / "r2b_s42.json").read_text())["config"]
+    assert c["answers"] == ["student", "after_r1"] and c["reshuffle"] and c["epochs"] == 1
+    torch.save({**d, "adapter_sha": "other"}, new)
+    with pytest.raises(SystemExit, match="another version"):
+        run(monkeypatch, "--arm", "port", "--name", "r3", "--answers", "student", "after_r1", *args)
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "--arm", "sft", "--name", "s2", "--answers", "student", "after_r1")
+
+
+def test_adapters_from_before_the_new_options_still_count_as_done(pair, monkeypatch):
+    run(monkeypatch, "--arm", "port", "--epochs", "1")
+    j = pair / "out" / "7b_1.7b" / "port_s42.json"
+    d = json.loads(j.read_text())
+    for k in ("reshuffle", "clean", "answers"):
+        del d["config"][k]
+    j.write_text(json.dumps(d))
+    run(monkeypatch, "--arm", "port", "--epochs", "1")
+    run(monkeypatch, "--arm", "port", "--name", "again", "--like", "port")
+    with pytest.raises(SystemExit, match="other settings"):
+        run(monkeypatch, "--arm", "port", "--epochs", "1", "--reshuffle")

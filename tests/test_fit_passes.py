@@ -50,13 +50,14 @@ def fit(kind, tmp_path, **kw):
         for q in s:
             q["top_idx"] = torch.stack([torch.randperm(V, generator=g)[:8] for _ in range(q["g_len"])])
         t = [torch.softmax(torch.randn(q["g_len"], 8, generator=g).double(), -1) for q in s]
-        r = fit_rank_adapter_kl(m, ads, s, t, shared_vocab=V, micro_batch_size=4, restore_best_epoch=True, **common)
+        r = fit_rank_adapter_kl(m, ads, s, t, shared_vocab=V, micro_batch_size=4, restore_best_epoch=True,
+                               reshuffle=kind == "kl_reshuffle", **common)
         res = [r["first_kl"], r["last_kl"]]
     assert not any(getattr(x, "gradient_checkpointing", False) for x in m.modules())
     return res, {k: v for k, v in torch.load(tmp_path / "x.pt", weights_only=True).items()}
 
 
-@pytest.mark.parametrize("kind", ["kl", "sft", "dpo"])
+@pytest.mark.parametrize("kind", ["kl", "kl_reshuffle", "sft", "dpo"])
 def test_same_adapter_however_the_step_is_split(tmp_path, kind):
     want, wa = fit(kind, tmp_path)
     for kw in (dict(pass_tokens=130), dict(pass_tokens=300, free_tokens=100), dict(pass_tokens=1000, free_tokens=1)):

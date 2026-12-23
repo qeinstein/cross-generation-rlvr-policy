@@ -104,29 +104,71 @@ def calibration_problems(seed: int, n: int = N_PROMPTS, code: bool = False) -> l
 
 
 def rollout_path(pair: str, source: str, seed: int, cap: int) -> Path:
+    """source: student, teacher, or after_NAME = the student carrying the adapter NAME_s{seed} (second round)."""
     return OUT_DIR / pair / f"cache_rollouts_{source}_s{seed}_m{cap}.pt"
+
+
+def load_rollouts(pair: str, source: str, seed: int, cap: int) -> list[dict]:
+    import torch
+
+    d = torch.load(rollout_path(pair, source, seed, cap), weights_only=False)
+    if source.startswith("after_") and d["adapter_sha"] != audit.file_hash(adapter_of(pair, source, seed)):
+        sys.exit(f"{source} s{seed}: these answers were written with another version of the adapter. Move them away.")
+    return d["seqs"]
+
+
+def adapter_of(pair: str, source: str, seed: int) -> Path:
+    return OUT_DIR / pair / f"{source.removeprefix('after_')}_s{seed}.pt"
 
 
 def cmd_rollouts(args: argparse.Namespace) -> None:
     import torch
 
-    todo = [s for s in args.seeds if not rollout_path(args.pair, args.source, s, args.cap).exists()]
+    after = args.source.startswith("after_")
+    if not after and args.source not in ("student", "teacher"):
+        sys.exit("--source must be student, teacher or after_NAME")
+    todo = []
+    for s in args.seeds:
+        if rollout_path(args.pair, args.source, s, args.cap).exists():
+            load_rollouts(args.pair, args.source, s, args.cap)  # stops if the adapter has changed since
+        else:
+            todo.append(s)
     if not todo:
         print("[v2] rollouts exist, skipping")
         return
     from vllm import LLM, SamplingParams
 
     problems = {s: calibration_problems(s, code=args.pair.startswith("code")) for s in todo}
-    role = "student" if args.source == "student" else "rl"
+    role = "rl" if args.source == "teacher" else "student"
     style = prompt_style(args.pair, role)
-    llm = LLM(model=repo_of(args.pair, role), dtype="bfloat16", max_model_len=args.cap + 2048,
-              seed=audit.engine_seed(args.pair, role, args.cap, todo), enable_prefix_caching=True, **audit.engine_memory(PAIRS[args.pair][role]))
+    loras, kw = {}, {}
+    if after:
+        import tempfile
+
+        from vllm.lora.request import LoRARequest
+
+        from src.eval_harness.model_loader import AdapterSpec, export_adapters_as_peft_dir
+
+        names = ("model.layers.", "model.language_model.layers.") if PAIRS[args.pair]["student"] == "qwen35_9b" else None
+        rank, tmp = 1, Path(tempfile.mkdtemp(prefix="lora_"))
+        for i, s in enumerate(todo):
+            d, r = export_adapters_as_peft_dir([AdapterSpec(path=adapter_of(args.pair, args.source, s))], tmp / str(s), rename=names)
+            loras[s], rank = LoRARequest(f"{args.source}_s{s}", i + 1, d), max(rank, r)
+        kw = {"enable_lora": True, "max_loras": len(todo), "max_lora_rank": next(r for r in (1, 8, 16, 32, 64) if r >= rank)}
+    llm = LLM(model=repo_of(args.pair, role), dtype="bfloat16", max_model_len=args.cap + 2048, **kw,
+              seed=audit.engine_seed(args.pair, args.source if after else role, args.cap, todo), enable_prefix_caching=True, **audit.engine_memory(PAIRS[args.pair][role]))
     reqs = [(s, k, audit.build_prompt(p["problem"], style)) for s in todo for k, p in enumerate(problems[s])]
+    if after:
+        from eval_v2 import check_adapters
+
+        check_adapters(llm, {str(s): r for s, r in loras.items()}, repo_of(args.pair, role),
+                       {str(s): str(adapter_of(args.pair, args.source, s)) for s in todo}, [r[2] for r in reqs[:2]])
     stu_tok = tokenizer(args.pair, "student") if is_cross(args.pair) and role == "rl" else None
     t0 = time.time()
     outs = llm.generate(
         [r[2] for r in reqs],
-        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, **audit.stop_rules(style, PAIRS[args.pair][role]))] * len(reqs))
+        [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=args.cap, **audit.stop_rules(style, PAIRS[args.pair][role]))] * len(reqs),
+        **({"lora_request": [loras[r[0]] for r in reqs]} if after else {}))
     for s in todo:
         seqs, n_len = [], 0
         for (rs, k, _), o in zip(reqs, outs):
@@ -141,7 +183,8 @@ def cmd_rollouts(args: argparse.Namespace) -> None:
                 seqs.append({"ids": torch.tensor(p + gen), "p_len": len(p), "g_len": len(gen), "prompt_idx": k})
         path = rollout_path(args.pair, args.source, s, args.cap)
         path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save({"seqs": seqs, "problem_ids": [p["id"] for p in problems[s]], "wall_sec": time.time() - t0}, path)
+        torch.save({"seqs": seqs, "problem_ids": [p["id"] for p in problems[s]], "wall_sec": time.time() - t0,
+                    "adapter_sha": audit.file_hash(adapter_of(args.pair, args.source, s)) if after else None}, path)
         print(f"[v2] {path.name}: {len(seqs)} answers, mean {sum(q['g_len'] for q in seqs) / len(seqs):.0f} tokens, "
               f"{n_len} hit the limit", flush=True)
 
@@ -199,16 +242,23 @@ def fit_model(pair: str, rank: int):
     return _FIT_MODEL[pair, rank]
 
 
-def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
-    """Student top-k log-probs and both teachers' log-probs at the same tokens, for every seed. Cached on disk."""
+def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int, list[dict]]:
+    """Student top-k log-probs and both teachers' log-probs at the same tokens, for every seed. Cached on disk.
+
+    The student is always the plain one, whoever wrote the answers: in the second round the goal is still
+    "plain student + shift", now at the places the adapted student reaches.
+    """
     import torch
     from src.compiler.offline_compiler import cache_m2_topk_batched, cache_teacher_at_topidx_batched
 
     def path(s: int) -> Path:
-        return OUT_DIR / args.pair / f"cache_shift_s{s}_m{args.cap}_k{args.top_k}.pt"
+        tag = "" if source == "student" else f"{source}_"
+        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}.pt"
 
     def fresh(s: int) -> bool:  # rebuilt rollouts make the cache stale
-        r = rollout_path(args.pair, "student", s, args.cap)
+        r = rollout_path(args.pair, source, s, args.cap)
+        if source != "student":
+            load_rollouts(args.pair, source, s, args.cap)  # stops if they belong to another adapter
         return path(s).exists() and (not r.exists() or path(s).stat().st_mtime >= r.stat().st_mtime)
 
     out = {s: torch.load(path(s), weights_only=False) for s in args.seeds if fresh(s)}
@@ -218,7 +268,7 @@ def cached_shift(args: argparse.Namespace) -> dict[int, list[dict]]:
         _FIT_MODEL.clear()  # it carries an adapter, and its memory is needed here
         _free()
         for s in todo:
-            out[s] = torch.load(rollout_path(args.pair, "student", s, args.cap), weights_only=False)["seqs"]
+            out[s] = load_rollouts(args.pair, source, s, args.cap)
         flat = [q for s in todo for q in out[s]]
         kw = dict(shared_vocab=n_vocab, pad_token_id=pad, batch_size=args.cache_batch, device=_device())
         m = _load(repo_of(args.pair, "student"))
@@ -254,6 +304,43 @@ def _cross_teachers(args: argparse.Namespace, seqs: dict[int, list[dict]]) -> No
         score_teacher(m, flat, key, tea_tok, batch_size=args.cache_batch, device=_device())
         del m
         _free()
+
+
+def loop_start(gen: list[int], block: int = 64, repeated: float = 0.65) -> int:
+    """Where an answer only repeats itself until its end; its length if it does not.
+
+    A place is a repeat when its next 8 tokens already came earlier in the answer. Walks back from the end while at
+    least 65% of a block of 64 are repeats, so loops of any length are found and their first pass is kept.
+    """
+    seen, rep = set(), []
+    for i in range(len(gen) - 7):
+        piece = tuple(gen[i:i + 8])
+        rep.append(piece in seen)
+        seen.add(piece)
+    start = len(rep)
+    while start >= block and sum(rep[start - block:start]) >= repeated * block:
+        start -= block
+    while start < len(rep) and not rep[start]:  # the first block may begin with new text
+        start += 1
+    return start if len(rep) - start >= 2 * block else len(gen)
+
+
+def clean(seqs: list[dict], limit: int) -> tuple[list[dict], dict]:
+    """Without answers under 8 tokens, and without the looping end of answers that hit the token limit."""
+    out, info = [], {"dropped_short": 0, "loops_cut": 0, "loop_tokens_cut": 0}
+    for q in seqs:
+        g = int(q["g_len"])
+        if g >= limit:
+            keep = loop_start(q["ids"][q["p_len"]:].tolist())
+            if keep < g:
+                info["loops_cut"] += 1
+                info["loop_tokens_cut"] += g - keep
+                q, g = cut([q], keep)[0], keep
+        if g < 8:
+            info["dropped_short"] += 1
+        else:
+            out.append(q)
+    return out, info
 
 
 def cut(seqs: list[dict], limit: int) -> list[dict]:
@@ -332,22 +419,32 @@ def cmd_fit(args: argparse.Namespace) -> None:
     def path(s: int) -> Path:
         return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
 
-    keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift")
+    keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers")
+    before = {"reshuffle": False, "clean": False, "answers": ["student"]}  # adapters built before these options existed
     if args.like:
         pair, _, name = args.like.rpartition("/")
         like = json.loads((OUT_DIR / (pair or args.pair) / f"{name}_s42.json").read_text())["config"]
         if like["arm"] != args.arm:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
-        for k in set(keys) - {"rank", "shift"}:
-            setattr(args, k, like[k])
+        for k in set(keys) - {"rank", "shift"} - ({"answers"} if args.answers else set()):
+            setattr(args, k, like.get(k, before.get(k)) if k in before else like[k])
     if args.shift != "rl" and not args.like:
         sys.exit("controls need --like: they train with the settings and learning rate of the real adapter")
+    args.answers = args.answers or ["student"]
+    if args.arm != "port" and (args.reshuffle or args.clean):
+        sys.exit("--reshuffle and --clean are for the port arm: SFT and DPO always reshuffle")
+    if args.arm == "sft" and args.answers != ["student"]:
+        sys.exit("SFT does not use the student's answers")
+    if args.shift != "rl" and args.answers != ["student"]:
+        sys.exit("controls are only built from the student's own answers")
+    if len(set(args.answers)) != len(args.answers) or f"after_{args.name or args.arm}" in args.answers:
+        sys.exit("--answers repeats a source or names the adapter being built")
     settings = {k: getattr(args, k) for k in keys}
     todo = []
     for s in args.seeds:
         if path(s).with_suffix(".json").exists():
             have = json.loads(path(s).with_suffix(".json").read_text())["config"]
-            bad = {k: (have.get(k), v) for k, v in settings.items() if have.get(k) != v}
+            bad = {k: (have.get(k, before.get(k)), v) for k, v in settings.items() if have.get(k, before.get(k)) != v}
             if bad:
                 sys.exit(f"{path(s).name} was built with other settings (have, want): {bad}. Use another --name.")
         else:
@@ -357,7 +454,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
         return
     n_vocab, pad = _shared_vocab(args.pair)
     if args.arm == "port":
-        cache = cached_shift(args)
+        caches = [cached_shift(args, src) for src in args.answers]
     student, adapters = fit_model(args.pair, args.rank)
     free = None
     if args.pass_tokens is not None and _device() == "cuda":
@@ -370,7 +467,9 @@ def cmd_fit(args: argparse.Namespace) -> None:
     for s in todo:
         info: dict = {}
         if args.arm == "port":
-            seqs, lr = cut(cache[s], args.max_new_tokens), args.lr
+            seqs, lr = [q for c in caches for q in cut(c[s], args.max_new_tokens)], args.lr
+            if args.clean:
+                seqs, info["clean"] = clean(seqs, args.max_new_tokens)
             if is_cross(args.pair):
                 from src.compiler.cross_shift import fill_unmapped
 
@@ -389,13 +488,13 @@ def cmd_fit(args: argparse.Namespace) -> None:
                     batch_size=16, micro_batch_size=mb, lr=lr or 1e-3, eta_min=1e-5, warmup_frac=0.10,
                     grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=lr is None, device=_device(),
                     restore_best_epoch=True, stage_name=f"{args.arm} s{s}",
-                    pass_tokens=args.pass_tokens, free_tokens=free)
+                    pass_tokens=args.pass_tokens, free_tokens=free, reshuffle=args.reshuffle)
         else:
-            rolls = {src: {q["prompt_idx"]: q for q in cut(
-                torch.load(rollout_path(args.pair, src, s, args.cap), weights_only=False)["seqs"],
-                args.max_new_tokens)} for src in (("teacher",) if args.arm == "sft" else ("teacher", "student"))}
-            common = sorted(set.intersection(*(set(r) for r in rolls.values())))
-            chosen = [rolls["teacher"][i] for i in common]
+            rolls = {src: {q["prompt_idx"]: q for q in cut(load_rollouts(args.pair, src, s, args.cap), args.max_new_tokens)}
+                     for src in (["teacher"] if args.arm == "sft" else ["teacher", *args.answers])}
+            # one pair per prompt and source of worse answers: the teacher's answer against each
+            pairs = [(src, i) for src in list(rolls)[1:] or ["teacher"] for i in sorted(set(rolls["teacher"]) & set(rolls[src]))]
+            chosen = [rolls["teacher"][i] for _, i in pairs]
             kw = dict(pad_token_id=pad, epochs=args.epochs, batch_size=16, grad_checkpointing=args.grad_ckpt,
                       seed=s, save_path=path(s), device=_device(), pass_tokens=args.pass_tokens)
 
@@ -403,7 +502,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
                 if args.arm == "sft":
                     return fit_rank1_offline_sft(student, adapters, chosen, micro_batch_size=mb, free_tokens=free,
                                                  lr=args.lr or 3e-4, **kw)
-                return fit_rank1_offline_dpo(student, adapters, chosen, [rolls["student"][i] for i in common],
+                return fit_rank1_offline_dpo(student, adapters, chosen, [rolls[src][i] for src, i in pairs],
                                              micro_batch_size=mb, lr=args.lr or 1e-4, beta=args.beta,
                                              free_tokens=free, **kw)
 
@@ -453,12 +552,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("rollouts")
-    r.add_argument("--source", choices=("student", "teacher"), required=True)
+    r.add_argument("--source", required=True, help="student, teacher, or after_NAME: the student carrying the adapter NAME_s{seed}")
     r.set_defaults(fn=cmd_rollouts)
     f = sub.add_parser("fit")
     f.add_argument("--arm", choices=("port", "sft", "dpo"), required=True)
     f.add_argument("--name", help="output name, when it is not just the arm")
-    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank and --shift")
+    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and a given --answers")
     f.add_argument("--max-new-tokens", type=int, default=2048)
     f.add_argument("--clip", type=float, default=3.0)
     f.add_argument("--top-k", type=int, default=32)
@@ -469,6 +568,10 @@ def main() -> None:
     f.add_argument("--beta", type=float, default=0.1)
     f.add_argument("--micro-batch", type=int, default=8)
     f.add_argument("--cache-batch", type=int, default=8)
+    f.add_argument("--reshuffle", action="store_true", help="port: new random batches every epoch, as SFT and DPO have")
+    f.add_argument("--clean", action="store_true", help="port: drop answers under 8 tokens and the looping end of cut-off answers")
+    f.add_argument("--answers", nargs="+", default=None, metavar="SOURCE",
+                   help="default: student, or what --like used. Whose answers to train on (port) or to prefer the teacher's over (dpo); a second round is: student after_NAME")
     f.add_argument("--grad-ckpt", action="store_true")
     f.add_argument("--pass-tokens", type=int, default=None, metavar="N",
                    help="split each step by padded tokens instead of --micro-batch, and checkpoint only when "

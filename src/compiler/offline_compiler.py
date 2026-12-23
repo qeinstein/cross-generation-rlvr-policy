@@ -1167,8 +1167,13 @@ def fit_rank_adapter_kl(
     alpha: float = 1.0,
     pass_tokens: int | None = None,
     free_tokens: int | None = None,
+    reshuffle: bool = False,
 ) -> dict[str, Any]:
-    """Fit attached RankKLinear adapters via vectorized response-only forward KL on top-K targets."""
+    """Fit attached RankKLinear adapters via vectorized response-only forward KL on top-K targets.
+
+    reshuffle: draw new batches every epoch, as the SFT and DPO baselines do. Off: the same length-sorted batches
+    every epoch, which gives a token in a batch of short answers up to 44x the weight of one in a batch of long ones.
+    """
     if len(seqs) != len(targets):
         raise ValueError(f"seqs ({len(seqs)}) and targets ({len(targets)}) length mismatch")
 
@@ -1240,10 +1245,8 @@ def fit_rank_adapter_kl(
     from .fit_passes import PassMemory, micro_batches
 
     memory = PassMemory(student, free_tokens)
-    # Pre-pack every length bucket ONCE on device: zero CPU->GPU copies, zero padding/cat,
-    # and zero repeated torch.unique() sorts inside the epoch loop!
-    packed_buckets: list[list[dict[str, Any]]] = []
-    for batch_idxs in buckets:
+
+    def _pack(batch_idxs: list[int]) -> list[dict[str, Any]]:
         n_batch = len(batch_idxs)
         bucket_total_toks = sum(int(seqs[i]["g_len"]) for i in batch_idxs)
         micro_list: list[dict[str, Any]] = []
@@ -1277,7 +1280,10 @@ def fit_rank_adapter_kl(
                     "bucket_total_toks": max(1, bucket_total_toks),
                 }
             )
-        packed_buckets.append(micro_list)
+        return micro_list
+
+    # Fixed length buckets are packed once on the device. Reshuffled batches are packed when they are drawn.
+    packed_buckets = [] if reshuffle else [_pack(b) for b in buckets]
 
     def _snapshot_adapters() -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
         return {k: (ad.lora_A.detach().clone(), ad.lora_B.detach().clone()) for k, ad in adapters.items()}
@@ -1292,7 +1298,7 @@ def fit_rank_adapter_kl(
     def _eval_full_kl() -> float:
         kl_acc = 0.0
         n_tok = 0
-        for micro_list in packed_buckets:
+        for micro_list in (map(_pack, buckets) if reshuffle else packed_buckets):
             for mb in micro_list:
                 if use_unique_lm_head:
                     h = _call_backbone_no_cache(backbone, mb["inp"], None if omit_mask else mb["msk"])
@@ -1322,15 +1328,17 @@ def fit_rank_adapter_kl(
 
     def _run_fit() -> None:
         nonlocal first_loss, last_loss, best_epoch_kl, best_snap, best_epoch_idx, step_idx
-        bucket_order = list(range(len(packed_buckets)))
+        order = list(range(len(seqs) if reshuffle else len(packed_buckets)))
         for ep_i in range(epochs):
-            rng.shuffle(bucket_order)
+            rng.shuffle(order)
+            batches = ([sorted(order[st : st + batch_size], key=lambda i: int(seqs[i]["ids"].shape[0]))
+                        for st in range(0, len(order), batch_size)] if reshuffle else order)
             epoch_tok_kl_gpu = torch.zeros((), dtype=torch.float32, device=device)
             epoch_tok_count = 0
-            for bi_grp in bucket_order:
+            for bi, batch in enumerate(batches):
                 opt.zero_grad(set_to_none=True)
                 bloss_gpu = torch.zeros((), dtype=torch.float32, device=device)
-                for mb in packed_buckets[bi_grp]:
+                for mb in (_pack(batch) if reshuffle else packed_buckets[batch]):
                     memory.set(mb["inp"].numel())
                     if use_unique_lm_head:
                         h = _call_backbone_no_cache(backbone, mb["inp"], None if omit_mask else mb["msk"])
@@ -1360,7 +1368,7 @@ def fit_rank_adapter_kl(
                 step_idx += 1
                 if first_loss is None:
                     first_loss = float(bloss_gpu.item())
-                if bi_grp == bucket_order[-1]:
+                if bi == len(batches) - 1:
                     last_loss = float(bloss_gpu.item())
 
             ep_kl = float(epoch_tok_kl_gpu.item()) / max(1, epoch_tok_count)

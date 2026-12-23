@@ -1,0 +1,15 @@
+{
+  "title": "DRAFT, not locked: does the repaired compiler (v3) beat DPO and SFT?",
+  "status": "Written 2026-12-23, before any v3 adapter exists. Lock as PREREGISTERED_V3.json after jobs 63 and 64 and before any MATH-500 score of a v3 adapter. PREREGISTERED_V2.json stays valid for the first compiler and its results are always reported too.",
+  "what_changed": ["new random batches every epoch", "answers under 8 tokens and looping ends removed", "learning rate and number of epochs tuned", "optional second round on the adapted student's own answers"],
+  "unchanged": ["rank 1", "256 unlabelled prompts", "all tokens, raw shift, clip 3.0, student's top 32 tokens", "evaluation, grader, seeds, temperatures and confidence intervals of PREREGISTERED_V2.json"],
+  "tuning": {
+    "problems": "the 300 held-out MATH-train problems only",
+    "budget": "port 4 builds, SFT 4, DPO 5; port and DPO may each also use a second round",
+    "choice": "seed 42, 4 samples per problem, each build at its own best temperature from {0, 0.3, 0.5, 0.7, 1.0}; a tie goes to the first listed",
+    "then": "seeds 123 and 456 are built with the chosen settings, and each method's temperature is chosen again over all three seeds"
+  },
+  "primary_test": "MATH-500, 8 samples per problem and adapter seed",
+  "v3_wins_only_if_all_hold": ["port - dpo: 95% CI above zero", "port - sft: 95% CI above zero", "port - base: 95% CI above zero"],
+  "if_it_ties": "Report the tie. On this pair the method is not the contribution; test a pair from another model family."
+}

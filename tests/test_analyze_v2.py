@@ -88,3 +88,21 @@ def test_gate_refuses_a_rebuilt_adapter(tmp_path, monkeypatch):
     monkeypatch.setattr(az, "pick", lambda arm, name, args: ("simplerl", 0.5, 0.5) if arm != "base" else ("harness", 0.3, 0.5))
     with pytest.raises(SystemExit, match="different adapters"):
         gate(tmp_path, monkeypatch)
+
+
+def test_tune_judges_every_build_at_its_own_best_temperature(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(az.audit, "OUT_DIR", tmp_path)
+    right = {"flat": dict.fromkeys(az.TEMPS, 70), "peak": {**dict.fromkeys(az.TEMPS, 40), 0.3: 75}}  # the mean would pick "flat"
+    right["twin"] = right["peak"]
+    for name, acc in right.items():
+        for t, k in acc.items():
+            az.audit.write_generations(tmp_path / "generations" / f"stu+{name}_s42__dev__simplerl__T{t}__s42.json.gz", {
+                "max_tokens": 1, "rows": [{"id": str(i), "gold": "7", "samples": [
+                    {"text": f"\\boxed{{{7 if i < k else 8}}}", "finish": "stop"}]} for i in range(100)]})
+    argv = ["x", "tune", "--student", "stu", "--names"]
+    monkeypatch.setattr(sys, "argv", argv + ["flat", "peak", "twin"])
+    az.main()
+    assert capsys.readouterr().out.strip() == "peak"
+    monkeypatch.setattr(sys, "argv", argv + ["flat", "missing"])
+    with pytest.raises(SystemExit, match="missing"):
+        az.main()

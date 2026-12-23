@@ -38,3 +38,7 @@ Neon's estimate is 2 to 3 A100 hours for changes 1 to 4 on held-out problems. Ru
 ## Ceiling
 
 A perfect adapter would reproduce RAST. So RAST on held-out problems shows how much a better compiler could gain. If RAST is no better than DPO and SFT on this pair, tuning the compiler will not produce a clear win here. Strong-to-weak pairs also suit SFT and DPO; pairs where the student is as strong as the teacher, or from another family, are the better place to look.
+
+## Status, 2026-12-23
+
+Changes 1 and 2 are written and tested on tiny models only; no GPU run yet. The old behaviour is still the default and gives identical adapters. On the saved answers, cleaning removes 2 to 5 very short answers and 11 to 13 looping ends per seed, 8 to 10% of the tokens. DPO gets a second round too, and SFT and DPO get new runs with fewer epochs. Changes 3 to 5 are not started.
