@@ -13,9 +13,9 @@ start)
     { echo "NOT STARTED: the power limit is under 60% of normal, or no answer. Nothing was downloaded."; [ "${FORCE:-0}" = 1 ] || exit 7; }
   on 'touch ~/.no_auto_tmux; mkdir -p /content/step1 /content/jobs /content/logs; command -v rsync >/dev/null || { apt-get -qq update; apt-get -qq install -y rsync; } >/dev/null 2>&1; command -v rsync; nvidia-smi -L; df -h /content | tail -1' || exit 6
   A=results/adapters_v2/7b_1.7b
-  rsync -azR --exclude=__pycache__ -e "ssh $K -p $P" src scripts tests $A/{port,dpo,sft}_s{42,123,456}.{pt,json} $A/cache_rollouts_student_s42_m2048.pt $H:/content/step1/ || exit 6
+  rsync -azR --exclude=__pycache__ -e "ssh $K -p $P" src scripts tests $A/{port,dpo,sft}_s{42,123,456}.{pt,json} $A/cache_rollouts_student_s{42,123}_m2048.pt $(ls $A/p3_*_s42.{pt,json} 2>/dev/null) $H:/content/step1/ || exit 6
   # held-out results we already have, so a second machine continues where the first one stopped
-  G=results/step1_teacher_eval/generations; f=$(ls $G/student_1.7b__dev__* $G/student_1.7b+{port,dpo,sft}_s{42,123,456}__dev__* $G/rast_7b_1.7b{,_float16}__dev__* 2>/dev/null)
+  G=results/step1_teacher_eval/generations; f=$(ls $G/student_1.7b__dev__* $G/student_1.7b+{port,dpo,sft}_s{42,123,456}__dev__* $G/student_1.7b+p3_*__dev__*.gz $G/rast_7b_1.7b{,_float16}__dev__* 2>/dev/null)
   [ -z "$f" ] || rsync -azR -e "ssh $K -p $P" $f $H:/content/step1/ || exit 6
   rsync -az -e "ssh $K -p $P" ${JOBS:-scripts/gpu_queue/jobs_vast}/ $H:/content/jobs/ || exit 6
   on 'cp /content/jobs/_queue/*.sh /content/; pgrep -f "^bash (boot|queue).sh" >/dev/null && echo ALREADY RUNNING || { cd /content; setsid nohup bash boot.sh > logs/boot.log 2>&1 < /dev/null & echo STARTED; }';;
