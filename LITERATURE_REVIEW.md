@@ -146,6 +146,16 @@ the agents, in part or in full; numbers are theirs. OpenReview blocks automated 
 | **Token cues** | `arXiv:2610.06851` | One or two opening tokens lift OLMo-3-7B from 42 to 78 on MATH-500 (its RL: 75); nothing works on Llama-3.1-8B; the best cue differs per model | A control every method here needs |
 | **Universal Textual Teaching** | `arXiv:2610.12114` | One text file made with DeepSeek Flash lifts Qwen3.6-27B from 34.3 to 60.1 | Strong chat models only |
 
+Read on OpenReview by me, 2026-12-23 (abstract and reviews, not the papers):
+
+| Paper | Where | What it does | Outcome and lesson |
+|---|---|---|---|
+| **SpanShift** | ICLR 2027 submission `i26Cjm6qSf` | Trains each student ONLINE on its own answers, rewarded by the RL teacher's shift on raw text; Llama, Gemma and Mistral students | Rejected: +0.6 (maths) and +1.2 (code) over the best baseline, no intervals, 230 GPU-hours. No shared file, no one-step install, no unseen family |
+| **Pilot, Pilot-X** | ICLR 2027 submission `mVHVsRvooy` | A transfer operator meta-trained with labels for ONE source and target pair, reused for other adapters; across architectures it uses the source's answers and one target backward pass | Withdrawn after three weak rejects: seven multiple-choice tasks, plain LoRA on the target is simpler and better, trained again for every pair |
+
+Titles seen but pages not read (the site's human check came back): CrossGMN `poJTvNuPke`, Logit Grafting `tzXBBz5tmq`, From Weights to Words
+`kpcp40UgGj`, Training-Free Latent Memory Transfer `eUUqg3Cjf6`, MetaOPD. Read them before claiming novelty.
+
 ### Explicit Positioning vs. Late-2026 Frontier (Jul–Nov 2026)
 
 | Dimension | Proxy OPD (`2607.11505`) & Rel. Policy Diff (`2610.13205`) | Consolidating RLVR (`2608.27409`) | Learning to Steer (`2609.34344`) | No Free Lunch in RLVR (`2610.39295`) | **Ours (Cross-Gen Fork Compilation)** |
