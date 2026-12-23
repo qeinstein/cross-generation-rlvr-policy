@@ -162,6 +162,7 @@ def test_loops_are_found_and_normal_text_is_kept():
     for period in (1, 7, 60, 300):
         gen = text[:500] + text[500:500 + period] * (1200 // period + 1)
         assert 500 <= cv.loop_start(gen) <= 500 + period + 64  # the first pass stays
+    assert cv.loop_start(([5, 6, 7] * 700)[:2048]) <= 3  # nothing but a loop
     q = lambda gen: {"ids": torch.tensor([1, 2] + gen), "p_len": 2, "g_len": len(gen), "lp_m2": torch.zeros(len(gen), 4), "prompt_idx": 0}
     loop = (text[:100] + [5, 6, 7] * 400)[:1000]
     out, info = cv.clean([q(text[:1000]), q(text[:3]), q(loop), q(loop[:999])], 900 + 100)

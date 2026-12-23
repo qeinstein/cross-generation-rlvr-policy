@@ -251,8 +251,10 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
     import torch
     from src.compiler.offline_compiler import cache_m2_topk_batched, cache_teacher_at_topidx_batched
 
+    union = getattr(args, "support", "top") == "union"
+
     def path(s: int) -> Path:
-        tag = "" if source == "student" else f"{source}_"
+        tag = ("" if source == "student" else f"{source}_") + ("union_" if union else "")
         return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}.pt"
 
     def fresh(s: int) -> bool:  # rebuilt rollouts make the cache stale
@@ -276,13 +278,72 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
             cache_m2_topk_batched(m, flat, top_k=args.top_k, **kw)
         del m
         _free()
+        if union:
+            widen(args, flat, n_vocab, pad)
         if is_cross(args.pair):
             _cross_teachers(args, {s: out[s] for s in todo})
         for key, role in (() if is_cross(args.pair) else (("lp_m1_base", "base"), ("lp_m1_rl", "rl"))):
             cache_teacher_at_topidx_batched(repo_of(args.pair, role), flat, key=key, eos_token_id=pad, **kw)
             _free()
+        if union:
+            drop_repeats(flat)
         for s in todo:
             torch.save(out[s], path(s))
+    return out
+
+
+UNION = (24, 8)  # the student's and the RL teacher's most likely tokens, plus the stop tokens
+
+
+def widen(args: argparse.Namespace, seqs: list[dict], n_vocab: int, pad: int) -> None:
+    """Replace the student's top 32 by the union of its top 24, the RL teacher's top 8 and the stop tokens.
+
+    An entry that repeats a token gets lp_m2 = -1e4 and no shift, so it has no probability anywhere.
+    """
+    import torch
+    from src.compiler.offline_compiler import cache_m2_topk_batched, cache_student_at_topidx_batched
+
+    kw = dict(shared_vocab=n_vocab, pad_token_id=pad, batch_size=args.cache_batch, device=_device())
+    tea = [{k: q[k] for k in ("ids", "p_len", "g_len")} for q in seqs]
+    m = _load(repo_of(args.pair, "rl"))
+    with torch.inference_mode():
+        cache_m2_topk_batched(m, tea, top_k=UNION[1], **kw)
+    del m
+    _free()
+    stops = torch.tensor([t for t in audit.CHATML_STOP_IDS if t < n_vocab], dtype=torch.int32)
+    missed = total = 0.0
+    for q, t in zip(seqs, tea):
+        far = (t["top_idx"][:, :, None] != q["top_idx"][:, None, :]).all(-1)  # teacher tokens the student's 32 leave out
+        missed, total = missed + float((t["lp_m2"].exp() * far).sum()), total + len(far)
+        q["top_idx"] = torch.cat([q["top_idx"][:, :UNION[0]], t["top_idx"], stops.expand(len(far), -1)], dim=-1)
+    print(f"[v2] RL teacher probability on tokens outside the student's top {args.top_k}: {100 * missed / total:.3f}% on average", flush=True)
+    m = _load(repo_of(args.pair, "student"))
+    with torch.inference_mode():
+        cache_student_at_topidx_batched(m, seqs, lp_key="lp_m2", ent_key="ent_m2", **kw)
+    del m
+    _free()
+
+
+def drop_repeats(seqs: list[dict]) -> None:
+    import torch
+
+    for q in seqs:
+        ix = q["top_idx"]
+        again = torch.stack([(ix[:, :k] == ix[:, k:k + 1]).any(-1) for k in range(ix.shape[1])], dim=-1)
+        for k, v in (("lp_m2", -1e4), ("lp_m1_base", 0.0), ("lp_m1_rl", 0.0)):
+            q[k] = q[k].masked_fill(again, v)
+
+
+def union_targets(seqs: list[dict], clip: float) -> list:
+    """Student + shift on the chosen tokens. A last column holds all other tokens, which are not shifted."""
+    import torch
+
+    out = []
+    for q in seqs:
+        lp = q["lp_m2"].float()
+        rest = (1.0 - lp.exp().sum(-1, keepdim=True)).clamp_min(1e-6)
+        shift = (q["lp_m1_rl"].float() - q["lp_m1_base"].float()).clamp(-clip, clip)
+        out.append(torch.softmax(torch.cat([lp + shift, rest.log()], dim=-1), dim=-1))
     return out
 
 
@@ -320,6 +381,8 @@ def loop_start(gen: list[int], block: int = 64, repeated: float = 0.65) -> int:
     start = len(rep)
     while start >= block and sum(rep[start - block:start]) >= repeated * block:
         start -= block
+    if 0 < start < block and sum(rep[:start]) >= repeated * start:  # what is left at the front is less than a block
+        start = 0
     while start < len(rep) and not rep[start]:  # the first block may begin with new text
         start += 1
     return start if len(rep) - start >= 2 * block else len(gen)
@@ -419,24 +482,33 @@ def cmd_fit(args: argparse.Namespace) -> None:
     def path(s: int) -> Path:
         return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
 
-    keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers")
-    before = {"reshuffle": False, "clean": False, "answers": ["student"]}  # adapters built before these options existed
+    keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers",
+            "loss", "weight_power", "support", "length_normalize")
+    before = {"reshuffle": False, "clean": False, "answers": ["student"], "loss": "forward", "weight_power": 0.0,
+              "support": "top", "length_normalize": False}  # adapters built before these options existed
     if args.like:
         pair, _, name = args.like.rpartition("/")
         like = json.loads((OUT_DIR / (pair or args.pair) / f"{name}_s42.json").read_text())["config"]
         if like["arm"] != args.arm:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
-        for k in set(keys) - {"rank", "shift"} - ({"answers"} if args.answers else set()):
+        given = {k for k in ("answers", "epochs", "loss", "weight_power", "support") if getattr(args, k) is not None}
+        for k in set(keys) - {"rank", "shift"} - given:
             setattr(args, k, like.get(k, before.get(k)) if k in before else like[k])
     if args.shift != "rl" and not args.like:
         sys.exit("controls need --like: they train with the settings and learning rate of the real adapter")
-    args.answers = args.answers or ["student"]
-    if args.arm != "port" and (args.reshuffle or args.clean):
-        sys.exit("--reshuffle and --clean are for the port arm: SFT and DPO always reshuffle")
+    for k, v in (before | {"epochs": 6}).items():
+        if getattr(args, k) is None:
+            setattr(args, k, v)
+    if args.arm != "port" and (args.reshuffle or args.clean or args.loss != "forward" or args.weight_power or args.support != "top"):
+        sys.exit("--reshuffle, --clean, --loss, --weight-power and --support are for the port arm (SFT and DPO always reshuffle)")
+    if args.arm != "dpo" and args.length_normalize:
+        sys.exit("--length-normalize is for the dpo arm")
+    if args.support == "union" and (is_cross(args.pair) or args.shift != "rl"):
+        sys.exit("--support union is not written for pairs with different tokenizers or for controls")
+    if (args.loss != "forward" or args.weight_power or args.support != "top") and args.lr is None and args.arm == "port":
+        sys.exit("--loss, --weight-power and --support need an explicit --lr")
     if args.arm == "sft" and args.answers != ["student"]:
         sys.exit("SFT does not use the student's answers")
-    if args.shift != "rl" and args.answers != ["student"]:
-        sys.exit("controls are only built from the student's own answers")
     if len(set(args.answers)) != len(args.answers) or f"after_{args.name or args.arm}" in args.answers:
         sys.exit("--answers repeats a source or names the adapter being built")
     settings = {k: getattr(args, k) for k in keys}
@@ -474,7 +546,10 @@ def cmd_fit(args: argparse.Namespace) -> None:
                 from src.compiler.cross_shift import fill_unmapped
 
                 seqs = fill_unmapped(seqs, args.clip)
-            targets, _ = build_target_probs(seqs, shift_mode="raw_rl", mask_mode="alltok", clip_val=args.clip, seed=s)
+            if args.support == "union":
+                targets = union_targets(seqs, args.clip)
+            else:
+                targets, _ = build_target_probs(seqs, shift_mode="raw_rl", mask_mode="alltok", clip_val=args.clip, seed=s)
             info["shift"] = shift_stats(seqs, args.clip)
             if args.shift != "rl":
                 targets, info["control"] = control_targets(seqs, targets, args.shift, args.clip, s)
@@ -488,7 +563,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
                     batch_size=16, micro_batch_size=mb, lr=lr or 1e-3, eta_min=1e-5, warmup_frac=0.10,
                     grad_checkpointing=args.grad_ckpt, seed=s, save_path=path(s), auto_lr=lr is None, device=_device(),
                     restore_best_epoch=True, stage_name=f"{args.arm} s{s}",
-                    pass_tokens=args.pass_tokens, free_tokens=free, reshuffle=args.reshuffle)
+                    pass_tokens=args.pass_tokens, free_tokens=free, reshuffle=args.reshuffle,
+                    loss=args.loss, weight_power=args.weight_power)
         else:
             rolls = {src: {q["prompt_idx"]: q for q in cut(load_rollouts(args.pair, src, s, args.cap), args.max_new_tokens)}
                      for src in (["teacher"] if args.arm == "sft" else ["teacher", *args.answers])}
@@ -504,7 +580,7 @@ def cmd_fit(args: argparse.Namespace) -> None:
                                                  lr=args.lr or 3e-4, **kw)
                 return fit_rank1_offline_dpo(student, adapters, chosen, [rolls[src][i] for src, i in pairs],
                                              micro_batch_size=mb, lr=args.lr or 1e-4, beta=args.beta,
-                                             free_tokens=free, **kw)
+                                             free_tokens=free, length_normalize=args.length_normalize, **kw)
 
         mb = args.micro_batch
         while True:
@@ -557,13 +633,18 @@ def main() -> None:
     f = sub.add_parser("fit")
     f.add_argument("--arm", choices=("port", "sft", "dpo"), required=True)
     f.add_argument("--name", help="output name, when it is not just the arm")
-    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and a given --answers")
+    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and any of --answers, --epochs, --loss, --weight-power, --support given here")
     f.add_argument("--max-new-tokens", type=int, default=2048)
     f.add_argument("--clip", type=float, default=3.0)
     f.add_argument("--top-k", type=int, default=32)
     f.add_argument("--rank", type=int, default=1)
     f.add_argument("--shift", choices=("rl", "sharpen", "shuffled"), default="rl", help="controls, port arm only")
-    f.add_argument("--epochs", type=int, default=6)
+    f.add_argument("--epochs", type=int, default=None, help="default: 6, or what --like used")
+    f.add_argument("--loss", choices=("forward", "reverse", "mix"), default=None, help="port: direction of the KL")
+    f.add_argument("--weight-power", type=float, default=None, help="port: weight tokens by the size of the change to this power")
+    f.add_argument("--support", choices=("top", "union"), default=None,
+                   help="port: the student's top tokens only, or also the RL teacher's, the stop tokens and one entry for the rest")
+    f.add_argument("--length-normalize", action="store_true", help="dpo: mean instead of summed log-probs")
     f.add_argument("--lr", type=float, default=None, help="default: 1e-3 port, 3e-4 sft, 1e-4 dpo")
     f.add_argument("--beta", type=float, default=0.1)
     f.add_argument("--micro-batch", type=int, default=8)
