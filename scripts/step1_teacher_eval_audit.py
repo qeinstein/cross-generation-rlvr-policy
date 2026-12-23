@@ -180,6 +180,12 @@ def engine_memory(model: str, util: float | None = None) -> dict:
 
 def cpu_cores() -> int:
     """Cores this container may use. Inside one, torch sees the whole host and starts far too many threads."""
+    try:  # knows every kind of container limit, but is not installed on the laptop
+        from vllm.utils.torch_utils import available_cpu_count
+
+        return max(1, int(available_cpu_count()))
+    except ImportError:
+        pass
     n = len(os.sched_getaffinity(0))
     try:
         quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()

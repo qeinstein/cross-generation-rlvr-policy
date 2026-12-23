@@ -16,4 +16,12 @@ assert all(bool((c == torch.arange(i * 2**27, i * 2**27 + len(c), device="cuda")
 assert speed > 80 and free > 60 * 2**30, "too slow or too small"
 P
 # without FlashInfer's kernels vLLM would only log a warning and sample at half speed. queue.sh turns that into an error
-python -c "from vllm.v1.sample.ops.topk_topp_sampler import flashinfer_sampler_supported as ok; assert ok(); import flashinfer; print('fast sampler', flashinfer.__version__)"
+python - <<'P'
+import torch
+from vllm.v1.sample.ops.topk_topp_sampler import flashinfer_sample, flashinfer_sampler_supported
+assert flashinfer_sampler_supported()
+logits = torch.zeros(512, 151936, device="cuda"); logits[:, 7] = 30.0
+got = flashinfer_sample(logits, None, torch.full((512,), 0.95, device="cuda"))  # runs the kernel, so a missing one shows here
+assert bool((got == 7).all()), "the fast sampler gives wrong tokens"
+print("fast sampler works")
+P
