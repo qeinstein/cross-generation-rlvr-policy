@@ -112,6 +112,24 @@ The training target keeps the signal. The adapter does not learn it in general. 
 
 Probability outside the student's top 32 does not grow (1.13% without, 0.99% with the adapter), so that guess is out. Next: more prompts (`--n-prompts`), then the adapter's own answers. The shift is now measured with float16 teachers: 0.02% away from the float32 target and about six times faster (`scripts/gpu_queue/check_teacher_f16.py`).
 
+## More prompts, for every method, 2026-12-23
+
+Seed 42, 300 held-out problems, 4 samples. "Unseen" is the share of the KL closed on answers to 90 problems no build trained on. Cost per adapter with 1024 prompts on one A100: SFT 5.6 min, port 7.7, DPO 10.9 (generation, scoring and training; some model loading left out).
+
+| Build | Prompts | Unseen | Best temperature | Mean of five temperatures |
+|---|---|---|---|---|
+| Port, 12 epochs | 256 | 21% | 73.4 | 72.7 |
+| Port, 6 epochs | 256 | 31% | 76.7 | 74.3 |
+| **Port, 3 epochs** | 1024 | 37% | **78.0** | 75.6 |
+| Port, 2 epochs | 4096 | 41% | 77.3 | 75.4 |
+| Port, second round on its own answers | 1024 | | 77.7 | 76.0 |
+| SFT, float16 teacher | 1024 | | 76.4 | 75.0 |
+| DPO, float16 teacher | 1024 | | 74.3 | 72.4 |
+
+- Port (3 epochs) minus SFT: +1.6 [-1.6, 4.8] at the best temperatures, +0.7 [-0.7, 2.1] over all five. Second round minus SFT: +1.2 [-1.9, 4.2] and +1.0 [-0.3, 2.4]. **Not a clear win over SFT.**
+- Port minus DPO: +3.7 [-0.7, 7.7] at the best temperatures, +3.2 [1.5, 4.9] over all five. DPO had one build at 1024 prompts and its loss was near zero after one epoch, so it may be over-trained.
+- Not helpful on unseen answers (1024 prompts): lora_A started from the data 31%, learning rate 3e-3 34%, both 28%, rank 8 35%, against 37% for the plain rank-1 recipe.
+
 ## Analysis of the saved answers: Opus 5.6 (xhigh), 2026-12-23, before the table above was known
 
 - RAST's successes follow the teacher's (regression weight 0.81), hardly the student's. The teacher alone scores 86.8.
