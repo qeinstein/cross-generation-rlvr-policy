@@ -2,7 +2,7 @@
 best() { python scripts/analyze_v2.py tune --student student_1.7b --names "$@"; }
 O=results/adapters_v2/7b_1.7b
 p=$(best p3_lr1e-3_e12 p3_lr2e-3_e12 p3_lr2e-3_e12_loops p3_lr1e-3_e6)
-d=$(best dpo_lr1e-4 dpo_lr3e-4 dpo_lr1e-3 d3_lr1e-4_e3 d3_lr3e-4_e3 d3_lr3e-4_b0.03 d3_lr3e-4_norm)
+d=$(best dpo_lr1e-4 dpo_lr3e-4 dpo_lr1e-3 d3_lr1e-4_e3 d3_lr3e-4_e3 d3_lr3e-4_b0.03 d3_lr3e-4_norm d3_lr2e-4_e6 d3_lr3e-4_e12 d3_lr1e-3_e3 d3_lr3e-4_b0.3)
 echo "best first rounds: $p $d"
 A=""; : > /content/fits64.txt
 for x in "port $p p3" "dpo $d d3"; do set -- $x
