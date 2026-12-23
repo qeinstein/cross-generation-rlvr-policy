@@ -15,3 +15,5 @@ x = torch.arange(int(free * 0.9) // 8, device="cuda"); time.sleep(5)
 assert all(bool((c == torch.arange(i * 2**27, i * 2**27 + len(c), device="cuda")).all()) for i, c in enumerate(x.split(2**27))), "bad memory"
 assert speed > 80 and free > 60 * 2**30, "too slow or too small"
 P
+# without FlashInfer's kernels vLLM would only log a warning and sample at half speed. queue.sh turns that into an error
+python -c "from vllm.v1.sample.ops.topk_topp_sampler import flashinfer_sampler_supported as ok; assert ok(); import flashinfer; print('fast sampler', flashinfer.__version__)"
