@@ -108,3 +108,10 @@ def test_tune_judges_every_build_at_its_own_best_temperature(tmp_path, monkeypat
         az.main()
     with pytest.raises(SystemExit, match="only T=0"):  # tuning files hold another number of samples than final runs
         az.found("stu+peak_s42", "dev")
+    row = {"id": "0", "gold": "7", "samples": [{"text": "7", "finish": "stop"}]}
+    for s in (42, 123, 456):  # seed 42 comes from tuning, the other two are final runs
+        for t in az.TEMPS:
+            n = az.audit.n_tag(4 if s == 42 else 2, t)
+            az.audit.write_generations(tmp_path / "generations" / f"stu+mix_s{s}__dev__simplerl__T{t}__s42{n}.json.gz", {"max_tokens": 1, "rows": [row]})
+    with pytest.raises(SystemExit, match="only T=0"):
+        az.found("stu+mix_s*", "dev")

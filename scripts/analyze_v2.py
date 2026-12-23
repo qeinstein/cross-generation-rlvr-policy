@@ -216,10 +216,11 @@ def found(spec: str, suite: str) -> dict[tuple[str, float], list[Path]]:
                 runs.setdefault((m.group(1), float(m.group(2))), {})[name] = p
             elif m:
                 other.add(p.name)
+    done = {k: [v[n] for n in names] for k, v in runs.items() if len(v) == len(names)}
     # T=0 files carry no sample count, so on their own they would look like the only temperature that was tried
-    if runs and other and all(t == 0 for _, t in runs):
+    if done and other and all(t == 0 for _, t in done):
         sys.exit(f"{spec}: only T=0 has the expected number of samples; the others were run with another --n: {sorted(other)[:3]}")
-    return {k: [v[n] for n in names] for k, v in runs.items() if len(v) == len(names)}
+    return done
 
 
 def cmd_best(args) -> None:
