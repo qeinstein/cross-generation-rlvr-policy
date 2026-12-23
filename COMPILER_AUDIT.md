@@ -7,7 +7,7 @@ Done by Gemini 4 Neon (xhigh), read-only. "Checked" means Claude recomputed it f
 1. **Fixed batches (checked).** Answers are sorted by length once and the same 16 always train together. One step sees 738 tokens, another 32,768 (seed 42; seeds 123 and 456: ratios 28 and 17), and all steps count the same. SFT and DPO reshuffle every epoch.
 2. **Cut-off answers (checked).** 21 to 28 of the 256 base answers hit the 2,048-token limit and make up 24 to 31% of all training tokens. Our adapter is also cut off more often: 1.8% against 0.4% for DPO at T=0.7.
 3. **Learning rate capped at 1e-3 (checked).** `compute_auto_lr(..., max_lr=lr)` cannot go above it. SFT and DPO had their rates tuned; ours never was.
-4. **The adapter's input side barely moves (checked).** After training, `lora_A` still has cosine 0.93 with that of a DPO adapter started from the same random numbers. KL falls only 60%.
+4. **The adapter's input side barely moves (true, but not a fault).** After training, `lora_A` still has cosine 0.93 with that of a DPO adapter started from the same random numbers. That is normal for LoRA: the second audit found that our adapter changes the weights more (norm 7.4) than DPO (2.5) or SFT (3.3 to 10.5). KL falls only 60%.
 5. **Only the student's top 32 tokens are trained (true in the code; effect not measured).**
 
 No bug was found in token alignment, vocabulary, padding, stop tokens or adapter export.
@@ -39,6 +39,38 @@ Neon's estimate is 2 to 3 A100 hours for changes 1 to 4 on held-out problems. Ru
 
 A perfect adapter would reproduce RAST. So RAST on held-out problems shows how much a better compiler could gain. If RAST is no better than DPO and SFT on this pair, tuning the compiler will not produce a clear win here. Strong-to-weak pairs also suit SFT and DPO; pairs where the student is as strong as the teacher, or from another family, are the better place to look.
 
+## Second audit: Gemini 4 Carbon (high), 2026-12-23
+
+It read the repaired code and the job files, and found that the jobs were not safe to run as written. Fixed since:
+
+- Answers that loop from their first token were kept. They are now dropped.
+- Tuning runs (4 samples) and final runs (2 samples) use different files, and the analysis could silently fall back to T=0. It now stops with a message. The chosen builds also get new names for the final runs.
+- A second round doubled the number of training steps. It now uses half the epochs, or only the new answers.
+- The control adapters can now use second-round answers, and small leftover batches are gone.
+- Our method had more tuning runs than DPO and SFT. Now it is nine each.
+- RAST does not fit a 24 GB L4, and is tight on 40 GB; the jobs now set the memory limit.
+
+Its warning: removing looping ends may also remove the signal that teaches the model not to loop. One build therefore keeps them.
+
+Its guesses, not measurements: 15 to 20% that the repaired compiler clearly beats both DPO and SFT on this 7B to 1.7B pair, and 30 to 40% on a pair from another model family.
+
+**Its main advice: run RAST and the plain base model on the held-out problems before tuning anything.** RAST is what a perfect adapter would score.
+
+| RAST, held-out | Meaning |
+|---|---|
+| 75.5 or less | The compiler is not the problem. Skip tuning, go to a pair from another family. |
+| between | Unclear. Decide with the interval against DPO. |
+| 77.5 or more | There is room. Run the tuning jobs. |
+
 ## Status, 2026-12-23
 
-Changes 1 and 2 are written and tested on tiny models only; no GPU run yet. The old behaviour is still the default and gives identical adapters. On the saved answers, cleaning removes 2 to 5 very short answers and 11 to 13 looping ends per seed, 8 to 10% of the tokens. DPO gets a second round too, and SFT and DPO get new runs with fewer epochs. Changes 3 to 5 are not started.
+Changes 1 to 4 are written and tested on tiny models only; no GPU run yet. All are off by default, and the default still gives the old adapters. On the saved answers, cleaning removes a few very short or purely looping answers and the looping ends of others, 8 to 10% of the tokens. Change 5 is not written.
+
+| Change | Option of `scripts/compile_v2.py` |
+|---|---|
+| 1 | `--reshuffle --clean --lr --epochs` |
+| 2 | `rollouts --source after_NAME`, then `--answers` |
+| 3 | `--loss reverse` or `mix`, `--weight-power` |
+| 4 | `--support union` (student's top 24, up to 8 more from the teachers, and the leftover probability) |
+
+Jobs: `scripts/gpu_queue/jobs_v3/` is the RAST and base check, then stop. `scripts/gpu_queue/jobs_v3_tune/` is the tuning.

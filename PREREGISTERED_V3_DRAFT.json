@@ -1,15 +1,40 @@
 {
   "title": "DRAFT, not locked: does the repaired compiler (v3) beat DPO and SFT?",
-  "status": "Written 2026-12-23, before any v3 adapter exists. Lock as PREREGISTERED_V3.json after jobs 63 and 64 and before any MATH-500 score of a v3 adapter. PREREGISTERED_V2.json stays valid for the first compiler and its results are always reported too.",
-  "what_changed": ["new random batches every epoch", "answers under 8 tokens and looping ends removed", "learning rate and number of epochs tuned", "optional second round on the adapted student's own answers"],
-  "unchanged": ["rank 1", "256 unlabelled prompts", "all tokens, raw shift, clip 3.0, student's top 32 tokens", "evaluation, grader, seeds, temperatures and confidence intervals of PREREGISTERED_V2.json"],
+  "status": "Written 2026-12-23, before any v3 adapter exists. Lock as PREREGISTERED_V3.json after job 65 and before any MATH-500 score of a v3 adapter. PREREGISTERED_V2.json stays valid for the first compiler and its results are always reported too.",
+  "what_changed": [
+    "new random batches every epoch",
+    "answers under 8 tokens and purely looping answers removed; looping ends removed unless the build that keeps them wins",
+    "learning rate and number of epochs tuned",
+    "optional second round on the adapted student's own answers",
+    "optional: mixed KL, token weights, or the teachers' top tokens plus leftover probability, each tried alone"
+  ],
+  "unchanged": [
+    "rank 1",
+    "256 unlabelled prompts",
+    "all tokens, raw shift, clip 3.0",
+    "evaluation, grader, seeds, temperatures and confidence intervals of PREREGISTERED_V2.json"
+  ],
   "tuning": {
     "problems": "the 300 held-out MATH-train problems only",
-    "budget": "port 4 builds, SFT 4, DPO 5; port and DPO may each also use a second round",
+    "budget": "nine builds per method, listed in scripts/gpu_queue/jobs_v3_tune (63, 64, 65); the DPO and SFT builds of the first version count",
     "choice": "seed 42, 4 samples per problem, each build at its own best temperature from {0, 0.3, 0.5, 0.7, 1.0}; a tie goes to the first listed",
-    "then": "seeds 123 and 456 are built with the chosen settings, and each method's temperature is chosen again over all three seeds"
+    "then": "the chosen settings are built for seeds 42, 123 and 456 under the new names port3, dpo3 and sft3, with 2 held-out samples per problem and seed; each method's temperature is chosen again over all three seeds"
   },
   "primary_test": "MATH-500, 8 samples per problem and adapter seed",
-  "v3_wins_only_if_all_hold": ["port - dpo: 95% CI above zero", "port - sft: 95% CI above zero", "port - base: 95% CI above zero"],
-  "if_it_ties": "Report the tie. On this pair the method is not the contribution; test a pair from another model family."
+  "v3_wins_only_if_all_hold": [
+    "port - dpo: 95% CI above zero",
+    "port - sft: 95% CI above zero",
+    "port - base: 95% CI above zero"
+  ],
+  "if_it_ties": "Report the tie. On this pair the method is not the contribution; test a pair from another model family.",
+  "scope": "Qwen2.5-7B SimpleRL-Zoo teacher to Qwen3-1.7B-Base only. A pair from another family needs its own entry before it is run.",
+  "first_step": {
+    "jobs": "scripts/gpu_queue/jobs_v3: base model and RAST on the held-out problems, 4 samples",
+    "rule": "best RAST score 75.5 or less: no tuning on this pair, go to another family. 77.5 or more: tune. Between: tune only if RAST - dpo has a 95% CI above zero"
+  },
+  "baselines": {
+    "base": "same prompt and temperature grid, 4 held-out samples, 8 test samples",
+    "rast": "reported next to the port as its ceiling, not part of the win rule",
+    "share_of_rast": "(port - base) / (RAST - base) is reported with its interval; at least 0.8 is needed to continue, as in the first brief"
+  }
 }

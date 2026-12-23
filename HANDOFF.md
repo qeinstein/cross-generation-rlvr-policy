@@ -6,7 +6,7 @@ Paused 2026-12-22 for lack of compute; expected to resume in January or February
 
 - **Question:** when RL improves a model, how much of the gain is a small piece that can move to another model?
 - **Done:** both teachers check out on MATH-500 (7B 76.4, 14B 80.0). All nine final adapters for Qwen2.5-7B → Qwen3-1.7B are built: our method ("port"), SFT and DPO, three seeds each.
-- **Compiler audit (2026-12-23):** training problems and planned fixes are in [`COMPILER_AUDIT.md`](COMPILER_AUDIT.md). Fixes 1 and 2 are written as options of `scripts/compile_v2.py` (`--reshuffle --clean --lr --epochs --answers`) but have not run on a GPU; jobs in `scripts/gpu_queue/jobs_v3/`, draft rule in `PREREGISTERED_V3_DRAFT.json`.
+- **Compiler audits (2026-12-23):** problems, fixes and advice are in [`COMPILER_AUDIT.md`](COMPILER_AUDIT.md). Fixes 1 to 4 are written as options of `scripts/compile_v2.py`, off by default, and have not run on a GPU. First run `scripts/gpu_queue/jobs_v3/` (RAST and the base model on held-out problems); only if RAST shows room, run `jobs_v3_tune/`. Draft rule: `PREREGISTERED_V3_DRAFT.json`.
 - **Not known yet:** whether our method beats DPO. On 300 held-out problems: port 74.0, SFT 73.3, DPO 72.6. Port minus DPO is +1.4 [-0.4, +3.2], so they are not separable. The base model has no held-out score yet.
 - **Lost, must be run again:** the temperature runs (job 18). The T4/float16 check on Kaggle was also stopped without results; it is optional.
 
@@ -16,6 +16,8 @@ Paused 2026-12-22 for lack of compute; expected to resume in January or February
 - ICML 2027 closes on January 22, 2027 (abstracts January 14), so a February restart means a later venue.
 
 ## Do this first: two tests, about 6 to 11 A100 hours
+
+**Start with jobs 11, 19 and 20 (RAST and the base model on held-out problems; `jobs_v3/` holds the same step).** They cost the least and show whether a better compiler could win on this pair at all; [`COMPILER_AUDIT.md`](COMPILER_AUDIT.md) says how to read the result.
 
 They decide whether the rest is worth paying for. Run only these, then stop and look. Job files are in [`scripts/gpu_queue/jobs_tests_a100/`](scripts/gpu_queue/README.md), in this order. Finished outputs are skipped.
 
