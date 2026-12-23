@@ -953,14 +953,18 @@ def cache_teacher_at_topidx_batched(
     batch_size: int = 16,
     softmax_chunk: int = 2048,
     device: str = "cuda",
+    dtype: torch.dtype = torch.bfloat16,
 ) -> None:
-    """Load ONE teacher in bf16 (auto FlashAttention-2 + direct-to-GPU), gather top-K log-probs, free VRAM."""
+    """Load ONE teacher (auto FlashAttention-2 + direct-to-GPU), gather top-K log-probs, free VRAM.
+
+    float32 keeps RL changes that are smaller than a bf16 step, for teachers stored in float32.
+    """
     mdl = load_text_causal_lm(
         model_id,
         revision=revision,
         device=device,
-        dtype=torch.bfloat16,
-        attn_implementation="auto",
+        dtype=dtype,
+        attn_implementation="auto" if dtype == torch.bfloat16 else "sdpa",
     )
     if adapter_path is not None:
         merge_rank_adapters_into_model(mdl, [AdapterSpec(path=str(adapter_path), scale=1.0)])

@@ -21,7 +21,7 @@ ROLES = ("student", "rl", "base")
 
 
 def build_llm(student: str, teacher_rl: str, teacher_base: str, *, lam: float, shared_vocab: int, host_embed: bool = False,
-              **kw):
+              dtype: str = "bfloat16", **kw):
     """A vLLM engine that samples from the RAST distribution."""
     # The model class is registered in this process only, so the engine has to live here too.
     os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
@@ -30,7 +30,7 @@ def build_llm(student: str, teacher_rl: str, teacher_base: str, *, lam: float, s
     ModelRegistry.register_model("RastForCausalLM", RastForCausalLM)
     rast = {"rl": teacher_rl, "base": teacher_base, "lam": lam, "shared_vocab": shared_vocab,
             "host_embed": host_embed}
-    return LLM(model=student, dtype="bfloat16", enable_prefix_caching=True,
+    return LLM(model=student, dtype=dtype, enable_prefix_caching=True,
                hf_overrides={"architectures": ["RastForCausalLM"], "rast": rast}, **kw)
 
 

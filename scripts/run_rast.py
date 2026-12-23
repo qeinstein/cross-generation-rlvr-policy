@@ -59,11 +59,15 @@ def check_vllm(llm, args, shared: int, prompts: list[str]):
     outs = [(list(o.prompt_token_ids), list(o.outputs[0].token_ids),
              [x[t].logprob for t, x in zip(o.outputs[0].token_ids, o.outputs[0].logprobs)])
             for o in llm.generate(prompts, SamplingParams(temperature=0, max_tokens=48, logprobs=0))][:4]
-    return BackgroundCheck(judge_vllm, outs, (args.student, args.teacher_rl, args.teacher_base), args.lam, shared)
+    return BackgroundCheck(judge_vllm, outs, (args.student, args.teacher_rl, args.teacher_base), args.lam, shared, args.dtype)
 
 
-def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int) -> None:
-    """The engine's answers against three independent forward passes in transformers."""
+def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int, dtype: str = "bfloat16") -> None:
+    """The engine's answers against three independent forward passes in transformers.
+
+    SimpleRL's 7B is stored in float32 and rounding it to bf16 removes part of what RL changed. A bf16 engine is
+    therefore compared with rounded weights; a float16 engine must match the weights as they are stored.
+    """
     import torch
     from transformers import AutoModelForCausalLM
 
@@ -73,6 +77,8 @@ def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int) -> None
     for repo in repos:
         m = audit.reference_model(repo, lambda r, d: AutoModelForCausalLM.from_pretrained(r, dtype=d))
         with torch.inference_mode():
+            for w in m.parameters() if dtype == "bfloat16" else ():
+                w.copy_(w.bfloat16())
             lg.append([m(torch.tensor([p + g])).logits[0, len(p) - 1:-1].float() for p, g, _ in outs])
         del m
     gaps, same, moved, total = [], 0, 0, 0
@@ -88,13 +94,13 @@ def judge_vllm(outs: list[tuple], repos: tuple, lam: float, shared: int) -> None
         sys.exit("the vLLM engine does not match the reference formula")
 
 
-ENGINE_MODE = ("eager", "spec", "adaptive", "host_embed", "max_seqs")
+ENGINE_MODE = ("eager", "spec", "adaptive", "host_embed", "max_seqs", "dtype")
 
 
 def engine_ok(args) -> Path:
     """Records which engine mode passed --check for these models. Runs without --check use that mode only."""
     key = "_".join(m.split("/")[-1] for m in (args.student, args.teacher_rl, args.teacher_base))
-    return audit.OUT_DIR / f"rast_engine_ok__{key}.json"
+    return audit.OUT_DIR / f"rast_engine_ok__{key}{'' if args.dtype == 'bfloat16' else '__' + args.dtype}.json"
 
 
 def run_vllm(args) -> None:
@@ -133,7 +139,7 @@ def run_vllm(args) -> None:
     llm = build_llm(args.student, args.teacher_rl, args.teacher_base, lam=args.lam, shared_vocab=shared,
                     max_model_len=args.max_tokens + 2048, tensor_parallel_size=args.tensor_parallel,
                     seed=audit.engine_seed(args.name, [j[:4] for j in todo], args.then, args.seed),
-                    max_num_seqs=args.max_seqs, max_num_batched_tokens=args.max_batch_tokens, host_embed=args.host_embed,
+                    max_num_seqs=args.max_seqs, max_num_batched_tokens=args.max_batch_tokens, host_embed=args.host_embed, dtype=args.dtype,
                     **speculation(args.spec, args.max_seqs, args.adaptive),
                     **({"enforce_eager": True} if args.eager else {"compilation_config": {
                         "mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY", **graph_limits(args.spec, args.max_seqs)}}),
@@ -208,6 +214,8 @@ def main() -> None:
                     help="afterwards, in the same engine: these suites at the best held-out setting, with their usual samples")
     ap.add_argument("--engine", choices=("vllm", "hf"), default="vllm")
     ap.add_argument("--lam", type=float, default=1.0)
+    ap.add_argument("--dtype", choices=("bfloat16", "float16"), default="bfloat16",
+                    help="float16 steps are 8 times finer: for teachers stored in float32, whose RL changes bf16 rounds away")
     ap.add_argument("--n", type=int, default=4, help="samples per problem")
     ap.add_argument("--max-tokens", type=int, default=4096)
     ap.add_argument("--batch-size", type=int, default=32)
@@ -232,6 +240,8 @@ def main() -> None:
         ap.error("--adaptive needs --spec and CUDA graphs")
     if args.engine == "hf" and args.prompt != ["simplerl"]:
         ap.error("the hf engine only knows the maths prompt")
+    if args.dtype != "bfloat16" and (args.engine != "vllm" or args.dtype not in args.name):
+        ap.error("--dtype float16 needs the vllm engine and a --name that contains float16, to keep its answers apart")
     if args.engine == "vllm":
         return run_vllm(args)
     if len(args.temperature) != 1:

@@ -211,11 +211,11 @@ def _device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"  # cpu is only for the tests
 
 
-def _load(repo: str):
+def _load(repo: str, dtype=None):
     import torch
     from src.compiler.offline_compiler import load_text_causal_lm
 
-    return load_text_causal_lm(repo, device=_device(), dtype=torch.bfloat16, attn_implementation="sdpa")
+    return load_text_causal_lm(repo, device=_device(), dtype=dtype or torch.bfloat16, attn_implementation="sdpa")
 
 
 def _free() -> None:
@@ -252,10 +252,11 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
     from src.compiler.offline_compiler import cache_m2_topk_batched, cache_teacher_at_topidx_batched
 
     union = getattr(args, "support", "top") == "union"
+    exact = getattr(args, "teacher_dtype", "bfloat16") == "float32"
 
     def path(s: int) -> Path:
         tag = ("" if source == "student" else f"{source}_")
-        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}.pt"
+        return OUT_DIR / args.pair / f"cache_shift_{tag}s{s}_m{args.cap}_k{args.top_k}{'_union' if union else ''}{'_tf32' if exact else ''}.pt"
 
     def fresh(s: int) -> bool:  # rebuilt rollouts make the cache stale
         r = rollout_path(args.pair, source, s, args.cap)
@@ -283,7 +284,8 @@ def cached_shift(args: argparse.Namespace, source: str = "student") -> dict[int,
         if is_cross(args.pair):
             _cross_teachers(args, {s: out[s] for s in todo})
         for key, role in (() if is_cross(args.pair) else (("lp_m1_base", "base"), ("lp_m1_rl", "rl"))):
-            cache_teacher_at_topidx_batched(repo_of(args.pair, role), flat, key=key, eos_token_id=pad, **kw)
+            cache_teacher_at_topidx_batched(repo_of(args.pair, role), flat, key=key, eos_token_id=pad,
+                                            dtype=torch.float32 if exact else torch.bfloat16, **kw)
             _free()
         if union:
             drop_repeats(flat)
@@ -305,7 +307,7 @@ def widen(args: argparse.Namespace, seqs: list[dict], n_vocab: int, pad: int) ->
 
     kw = dict(shared_vocab=n_vocab, pad_token_id=pad, batch_size=args.cache_batch, device=_device())
     tea = [{k: q[k] for k in ("ids", "p_len", "g_len")} for q in seqs]
-    m = _load(repo_of(args.pair, "rl"))
+    m = _load(repo_of(args.pair, "rl"), torch.float32 if getattr(args, "teacher_dtype", "bfloat16") == "float32" else torch.bfloat16)
     with torch.inference_mode():
         cache_m2_topk_batched(m, tea, top_k=UNION[1], **kw)
     del m
@@ -484,15 +486,15 @@ def cmd_fit(args: argparse.Namespace) -> None:
         return OUT_DIR / args.pair / f"{args.name or args.arm}_s{s}.pt"
 
     keys = ("arm", "max_new_tokens", "clip", "top_k", "rank", "epochs", "lr", "beta", "cap", "shift", "reshuffle", "clean", "answers",
-            "loss", "weight_power", "support", "length_normalize")
+            "loss", "weight_power", "support", "length_normalize", "teacher_dtype")
     before = {"reshuffle": False, "clean": False, "answers": ["student"], "loss": "forward", "weight_power": 0.0,
-              "support": "top", "length_normalize": False}  # adapters built before these options existed
+              "support": "top", "length_normalize": False, "teacher_dtype": "bfloat16"}  # adapters built before these options existed
     if args.like:
         pair, _, name = args.like.rpartition("/")
         like = json.loads((OUT_DIR / (pair or args.pair) / f"{name}_s42.json").read_text())["config"]
         if like["arm"] != args.arm:
             sys.exit(f"{args.like} is a {like['arm']} adapter, not {args.arm}")
-        given = {k for k in ("answers", "epochs", "loss", "weight_power", "support") if getattr(args, k) is not None}
+        given = {k for k in ("answers", "epochs", "loss", "weight_power", "support", "teacher_dtype") if getattr(args, k) is not None}
         for k in set(keys) - {"rank", "shift"} - given:
             setattr(args, k, like.get(k, before.get(k)) if k in before else like[k])
     if args.shift != "rl" and not args.like:
@@ -502,6 +504,8 @@ def cmd_fit(args: argparse.Namespace) -> None:
             setattr(args, k, v)
     if args.arm != "port" and (args.reshuffle or args.clean or args.loss != "forward" or args.weight_power or args.support != "top"):
         sys.exit("--reshuffle, --clean, --loss, --weight-power and --support are for the port arm (SFT and DPO always reshuffle)")
+    if args.teacher_dtype != "bfloat16" and (args.arm != "port" or is_cross(args.pair)):
+        sys.exit("--teacher-dtype is for the port arm and pairs with one tokenizer")
     if args.arm != "dpo" and args.length_normalize:
         sys.exit("--length-normalize is for the dpo arm")
     if args.support == "union" and (is_cross(args.pair) or args.shift != "rl"):
@@ -634,7 +638,7 @@ def main() -> None:
     f = sub.add_parser("fit")
     f.add_argument("--arm", choices=("port", "sft", "dpo"), required=True)
     f.add_argument("--name", help="output name, when it is not just the arm")
-    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and any of --answers, --epochs, --loss, --weight-power, --support given here")
+    f.add_argument("--like", metavar="NAME", help="take the settings of the adapter NAME_s42 (PAIR/NAME for another pair), except --rank, --shift and any of --answers, --epochs, --loss, --weight-power, --support, --teacher-dtype given here")
     f.add_argument("--max-new-tokens", type=int, default=2048)
     f.add_argument("--clip", type=float, default=3.0)
     f.add_argument("--top-k", type=int, default=32)
@@ -645,6 +649,9 @@ def main() -> None:
     f.add_argument("--weight-power", type=float, default=None, help="port: weight tokens by the size of the change to this power")
     f.add_argument("--support", choices=("top", "union"), default=None,
                    help="port: the student's top tokens only, or also the RL teacher's, the stop tokens and one entry for the rest")
+    f.add_argument("--teacher-dtype", choices=("bfloat16", "float32"), default=None,
+                   help="port: number format of both teachers when the shift is measured. SimpleRL-Zoo stores its models in "
+                        "float32, and most of what RL changed is smaller than a bf16 step")
     f.add_argument("--length-normalize", action="store_true", help="dpo: mean instead of summed log-probs")
     f.add_argument("--lr", type=float, default=None, help="default: 1e-3 port, 3e-4 sft, 1e-4 dpo")
     f.add_argument("--beta", type=float, default=0.1)
