@@ -60,8 +60,11 @@ def load_suite(suite: str) -> list[dict]:
     return items
 
 
-def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) -> None:
-    """Greedy tokens and log-probs from vLLM for every adapter, against the training code's forward pass."""
+def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str], dtype: str = "bfloat16") -> None:
+    """Greedy tokens and log-probs from vLLM for every adapter, against the training code's forward pass.
+
+    A float16 engine is compared with float32, which it follows more closely than bf16's coarser rounding does.
+    """
     import torch
     from vllm import SamplingParams
 
@@ -76,7 +79,8 @@ def check_adapters(llm, reqs: dict, repo: str, pts: dict, prompts: list[str]) ->
     for arm, pt in sorted(pts.items(), key=lambda x: rank_of[x[0]]):
         if rank_of[arm] != loaded:
             m = ads = None  # free the old model first: two 14B copies do not fit in host memory
-            m = load_text_causal_lm(repo, device="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
+            m = load_text_causal_lm(repo, device="cpu", dtype=torch.bfloat16 if dtype == "bfloat16" else torch.float32,
+                                    attn_implementation="sdpa")
             loaded = rank_of[arm]
             ads = attach_rank_adapters(m, rank=loaded)
         load_rank_adapters(ads, pt)
@@ -230,7 +234,7 @@ def main() -> None:
             llm = LLM(**common)
         if args.check and loras:
             check_adapters(llm, loras, audit.MODELS[args.model], {a: p for a, p in arms.items() if p is not None},
-                           [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]])
+                           [audit.build_prompt(it["problem"], grid[0][0]) for it in load_suite(args.suite[0])[:2]], args.dtype)
 
     def sampling(suite: str, arm: str, style: str, temp: float, n: int):
         from vllm import SamplingParams
@@ -328,6 +332,8 @@ def main() -> None:
             if not audit.already_done(out, repo=audit.MODELS[args.model], max_tokens=args.max_tokens, n=n,
                                       dtype=args.dtype, **sha):
                 todo.append((suite, arm, style, temp, out, n))
+            elif llm is None:  # an engine started now must not repeat the random numbers of the one that made this file
+                resumed.append(out.name)
         if not todo:
             return
         if args.parts > 1:
