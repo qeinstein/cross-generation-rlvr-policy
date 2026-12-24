@@ -129,3 +129,5 @@ trained as a constant push would do (the always-on control only takes the readin
 - After a second audit (runner, verdict, machine jobs): Granite's own fit takes 3,000 tokens a pass instead of 6,000, because it would have run out of
   memory; `unseen` cannot pass any more when both files do harm; the `practice` interval draws the same problems for all hosts. The code was tried
   with OLMo 2 and StableLM, small stand-in teachers and 25 training steps; the choice scores of those runs say nothing about the real shift.
+- 16:30, trial finished (2 x RTX 3090, `results/gadget/trial2/`): all five hosts have written their 1,024 answers and keep 951 to 1,023 of them; these
+  answers are the ones step 2 uses. Granite's fit takes 14 GB. The job can be paused and started again; finished runs are kept.

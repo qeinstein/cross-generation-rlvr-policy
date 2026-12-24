@@ -6,7 +6,7 @@
 Arms: `joint` (one recipe, all practice hosts, two cards), `own_unseen` (a recipe trained in the unseen host itself: what there is to reach) and
 `own_K` (a recipe trained in practice host K alone; also installed in the unseen host, to see what several families add). Learning rates are
 compared on the choice problems of the hosts an arm trains on, so the unseen host plays no part in anything about `joint` and `own_K`.
-Cards work in pairs: a pair does one joint run, or two runs of one host side by side.
+Cards work in pairs: a pair does one joint run, or two runs of one host side by side. Started again in the same OUT, it keeps every finished run.
 """
 import argparse
 import json
@@ -26,6 +26,14 @@ GRID, SEEDS, RATE = [1e-4, 3e-4, 1e-3], 3, 3e-4  # RATE: the best one of step 1,
 def split_cards(specs: list[str]) -> list[str]:
     """Practice hosts over two cards, in turn."""
     return [f"{s}@cuda:{i % 2}" for i, s in enumerate(specs)]
+
+
+def finished(f: Path) -> dict | None:
+    """The result of a run or test that an earlier start of this script completed."""
+    try:
+        return json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def run(a: argparse.Namespace) -> None:
@@ -54,8 +62,10 @@ def run(a: argparse.Namespace) -> None:
         s["stage"] = "done"; (out / "choice.json").write_text(json.dumps(arms, indent=1))
 
     def one(card: Card, arm: str, lr: float, seed: int) -> None:
-        name, ok = f"{arm}_lr{lr:g}_s{seed}", False; fresh(card, arms[arm]["hosts"])
-        for attempt in range(2):
+        name = f"{arm}_lr{lr:g}_s{seed}"; r = finished(runs / f"{name}.json"); ok = r is not None and (runs / f"{name}.pt").exists()
+        if not ok:
+            fresh(card, arms[arm]["hosts"])
+        for attempt in range(0 if ok else 2):
             try:
                 ok = card.ask(runs / f"{name}.log", ("fit", "--arm", "words", "--hosts", *arms[arm]["hosts"], "--texts", a.texts, "--lr", str(lr), "--seed", str(seed), "--out", str(runs / name),
                                                      "--pass-tokens", str(a.wide_tokens if arms[arm]["wide"] else a.pass_tokens)))
@@ -121,6 +131,8 @@ def run(a: argparse.Namespace) -> None:
                 if not left:
                     break
                 name, host, fs, n = left.pop(0)
+            if finished(runs / f"test_{name}.json"):
+                continue
             fresh(card, [host])
             ok = any(card.ask(runs / f"test_{name}.log", ("test", *fs, "--hosts", host, "--out", str(runs / f"test_{name}.json"), "--shuffles", str(n), "--steady")) or card.close() for _ in range(2)) if fs else False
             say("scored" if ok else "FAILED test", name)

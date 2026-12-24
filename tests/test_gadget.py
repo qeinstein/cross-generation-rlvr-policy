@@ -327,6 +327,9 @@ def test_several_families_from_grid_to_verdict(tmp_path):
     r = subprocess.run([sys.executable, q, "run", "--practice", "qwen=a", "llama=b", "--unseen", "llama=old", "--texts", str(tmp_path / "t.json"),
                         "--out", str(o), "--cards", "4", "--pass-tokens", "256", "--wide-tokens", "256"], env=env, capture_output=True, text=True)
     assert r.returncode == 0 and "failed runs: []" in r.stdout and "FAILED" not in r.stdout, r.stdout + r.stderr
+    before = json.loads((o / "choice.json").read_text()); times = {f: f.stat().st_mtime_ns for f in (o / "runs").glob("*.json")}; lost = [o / "runs/own_1_lr0.0003_s2.json", o / "runs/test_practice_0.json"]; [f.unlink() for f in lost]
+    again = subprocess.run(r.args, env=env, capture_output=True, text=True); assert again.returncode == 0 and json.loads((o / "choice.json").read_text()) == before, again.stdout + again.stderr  # paused and started again
+    assert {f for f, t in times.items() if f.stat().st_mtime_ns != t} == set(lost)
     got = json.loads((o / "choice.json").read_text()); assert set(got) == {"joint", "own_unseen", "own_0", "own_1"} and [h.split("@")[1] for h in got["joint"]["hosts"]] == ["cuda:0", "cuda:1"]
     run = json.loads((o / "runs" / f"joint_lr{got['joint']['best']:g}_s0.json").read_text()); assert set(run["choice"]) == {"qwen", "llama"}  # the unseen host is nowhere in it
     t = json.loads((o / "runs/test_unseen_shuffled.json").read_text()); assert len(t) == 11

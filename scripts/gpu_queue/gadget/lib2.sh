@@ -18,7 +18,9 @@ setup(){ local v=$1 r p=(); [ "$(df -BG --output=avail /root | tail -1 | tr -dc 
 # pool CARDS FUNCTION ITEM...: every item once, each on a free card
 pool(){ local n=$1 f=$2; shift 2; export -f "$f"; printf '%s\n' "$@" | xargs -d '\n' -P "$n" -I{} bash -c 'for g in $(seq 0 $(('"$n"'-1))); do exec 9>/tmp/card$g; flock -n 9 && { CUDA_VISIBLE_DEVICES=$g '"$f"' "{}" 9>&-; exit $?; }; done; exit 9'; }
 sample(){ local d=${1%%:*}; [ -s $d/answers.json ] || /root/v/bin/python scripts/gadget_data.py sample ${1#*:} $d --problems problems.json > out/log/sample_$d 2>&1; }
-top32(){ local d=${1%%:*}; python scripts/gadget_data.py top ${1#*:} $d > out/log/top_$d 2>&1; }
+# a job that is started again skips what has a mark
+once(){ local m=.done_$1 l=$2; shift 2; [ -e $m ] || { "$@" > out/log/$l 2>&1 && touch $m; }; }; export -f once
+top32(){ local d=${1%%:*}; once top_$d top_$d python scripts/gadget_data.py top ${1#*:} $d; }
 # "rl 0 SPEC SPEC": one teacher reads the answers of these hosts
-teach(){ set -- $1; local r=$1 k=$2; shift 2; python scripts/gadget_data.py teach $r "$@" --problems problems.json ${TEACHER:+--teacher ${TEACHER/ROLE/$r}} > out/log/teach_${r}_$k 2>&1; }
-prep(){ local d=${1%%:*}; python scripts/gadget.py prepare ${1#*:}=$d > out/log/prepare_$d 2>&1; }
+teach(){ set -- $1; local r=$1 k=$2; shift 2; once teach_${r}_$k teach_${r}_$k python scripts/gadget_data.py teach $r "$@" --problems problems.json ${TEACHER:+--teacher ${TEACHER/ROLE/$r}}; }
+prep(){ local d=${1%%:*}; once prep_$d prepare_$d python scripts/gadget.py prepare ${1#*:}=$d; }
