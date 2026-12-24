@@ -46,3 +46,6 @@ All three pass: go to step 2 (several families, then one never used). Rules for 
 - The shuffled control now keeps the length of the add vectors. Before, shuffling made them 5 to 6 times longer, and any file would have passed.
 - Three seeds instead of one for the chosen runs, and an interval on every ratio.
 - Mixes of words that no training host reacts to are left out of the shipped weights.
+- 13:00, trial on one RTX 3090 (`results/gadget/trial/`): 11 to 31 steps per arm to measure speed. Choice scores of these short runs were
+  printed (words 31 to 32%, lora 35 to 36%, free 30%). No test problem was scored and no rule changed after it. A host without a nudge
+  scores -0.09%, the size of the rounding. Blocks are compiled for speed (1.25x), in every arm.

@@ -112,7 +112,8 @@ class Host:
         head = self.lm.get_output_embeddings()
         self.W, self.bias = head.weight.detach().float(), None if head.bias is None else head.bias.detach().float()
         self.logit_scale, self.softcap = 1.0 / getattr(cfg, "logits_scaling", 1.0), getattr(cfg, "final_logit_softcapping", None)
-        if os.environ.get("GADGET_COMPILE"):  # the hooks stay outside
+        if os.environ.get("GADGET_COMPILE"):  # the hooks stay outside; training, scoring and the old adapter each need their own versions
+            torch._dynamo.config.recompile_limit = 64
             for b in self.blocks:
                 b.forward = torch.compile(b.forward, dynamic=True)
         self.nudge = self.seen = None  # nudge: (mean, A, B) per block

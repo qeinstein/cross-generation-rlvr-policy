@@ -1,10 +1,16 @@
-# step 1 on one machine; ARMS is written in front of this file by the launcher
+# step 1 on one machine (ARMS=... in front to share the arms between machines). Upload folder: q.tgz, texts, scripts, src/compiler
 cd /root/p; tar xzf q.tgz; T=$SECONDS; nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader; echo "$(nproc) cores"; N=$(nvidia-smi -L | wc -l)
-export PATH=/venv/main/bin:/opt/conda/bin:$PATH OMP_NUM_THREADS=4 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME=/root/hf HF_XET_HIGH_PERFORMANCE=1 TOKENIZERS_PARALLELISM=false
-pip install -q "transformers==5.27.1" "accelerate" "safetensors" "huggingface_hub[hf_xet]" 2>&1 | tail -2
-python -c "import torch,transformers; print(torch.__version__, transformers.__version__, torch.cuda.device_count(), 'cards')"
-M=Qwen/Qwen3-1.7B-Base
+export PATH=/venv/main/bin:/opt/conda/bin:$PATH OMP_NUM_THREADS=8 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME=/root/hf TOKENIZERS_PARALLELISM=false GADGET_COMPILE=1
+pip install -q "transformers==5.27.1" accelerate safetensors "huggingface_hub[hf_xet]" vastai 2>&1 | grep -v WARNING
+# if the laptop is away for 3 hours the machine stops itself: the cards stop billing and the disk keeps the results
+( sleep 10800; vastai stop instance "$CONTAINER_ID" --api-key "$CONTAINER_API_KEY" ) > /dev/null 2>&1 &
+python -c "import torch,transformers; print(torch.__version__, transformers.__version__, torch.cuda.device_count(), 'cards')"; M=Qwen/Qwen3-1.7B-Base; mkdir -p out
 python -c "from huggingface_hub import snapshot_download as d; print(d('$M', allow_patterns=['*.json','*.safetensors','*.txt']))" && echo "model here after $((SECONDS-T))s"
-mkdir -p out; nvidia-smi --query-gpu=index,utilization.gpu,memory.used --format=csv,noheader -l 20 > out/gpu.txt & G=$!
-python scripts/gadget_step1.py run $M=q --texts texts_16x64.json texts_16x128.json --out out --gpus $N --arms $ARMS
-kill $G; echo "whole job $((SECONDS-T))s"; echo ALLDONE
+nvidia-smi --query-gpu=index,utilization.gpu,memory.used --format=csv,noheader -l 20 > out/gpu.txt & G=$!
+python scripts/gadget_step1.py run $M=q --texts texts_16x64.json texts_16x128.json --out out --gpus $N ${ARMS:+--arms $ARMS}
+kill $G; python - <<'P'
+import json; from pathlib import Path
+a = json.loads(Path("out/choice.json").read_text()); keep = {f"{k}_lr{v['best']:g}_s{s}.pt" for k, v in a.items() if v["best"] is not None for s in range(3)}
+[f.unlink() for f in Path("out/runs").glob("*.pt") if f.name not in keep]  # the other learning rates keep their scores and logs
+P
+echo "whole job $((SECONDS-T))s"; echo ALLDONE
