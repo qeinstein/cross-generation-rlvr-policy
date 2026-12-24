@@ -44,7 +44,8 @@ def test_answers_to_shift(tmp_path, repo):
     D.top(SimpleNamespace(repo=host, folder=str(out), pass_tokens=256))
     for role, m in (("rl", rl), ("base", base)):
         D.teach(SimpleNamespace(role=role, hosts=[f"{out}:{host}"], problems=str(tmp_path / "p.json"), teacher=m, dtype="float32", batch=2))
-    D.join(SimpleNamespace(hosts=[f"{out}:{host}"]))
+    with pytest.raises(SystemExit, match="GATE"):  # two answers are too few to train on
+        D.join(SimpleNamespace(hosts=[f"{out}:{host}"], out=str(tmp_path / "join.json")))
     f = {k: np.load(out / f"{k}.npy") for k in ("top", "shift", "off", "ids", "idoff", "plen", "prompt", "mapped", "teacher_rl", "teacher_base")}
     n = len(rows[0]["g"]); assert f["off"].tolist() == [0, n, 2 * n] and f["prompt"].tolist() == [0, 1] and f["ids"][f["plen"][0]:f["idoff"][1]].tolist() == rows[0]["g"]
     assert f["mapped"].mean() > 0.5
@@ -59,8 +60,31 @@ def test_answers_to_shift(tmp_path, repo):
             want = (lp["rl"][tb.index(b)] - lp["base"][tb.index(b)]).item(); seen += 1
             assert abs(np.clip(want, -3, 3) - f["shift"][0, k] / 256) < 0.01
     assert seen > 3
+    r = json.loads((tmp_path / "join.json").read_text())[host]; base = np.load(out / "host.npy").astype(np.float64); s = f["shift"] / 256.0; rest = 1 - np.exp(base).sum(-1)
+    z = (np.exp(base + s)).sum(-1) + rest; kl = ((np.exp(base + s) / z[:, None]) * (s - np.log(z)[:, None])).sum(-1) + rest / z * -np.log(z)
+    assert abs(r["plain_kl"] - kl.mean()) < 1e-3 and r["answers"] == 2 and r["places"] == 2 * n and not r["good"]
 
 
-def test_finish_puts_the_stop_token():
-    t = tok("HuggingFaceTB/SmolLM2-1.7B"); g = t("It is 4.\nUser: next", add_special_tokens=False)["input_ids"]
-    x = D.finish(g, "It is 4.", "\nUser:", t); assert t.decode(x[:-1]) == "It is 4." and x[-1] == D.own_stop(t) and D.finish(g, "", None, t) == g
+@pytest.mark.parametrize("repo", ["HuggingFaceTB/SmolLM2-1.7B", "allenai/OLMo-2-0425-1B", "stabilityai/stablelm-2-1_6b", "Qwen/Qwen3-1.7B-Base", "ibm-granite/granite-3.3-2b-base"])
+def test_finish_keeps_the_whole_answer(repo):
+    """The end of an answer and the start of the stop string often share a token: the text must survive, then comes the stop token."""
+    t = tok(repo)
+    for text in ("It is 4.", "So \\boxed{142}", "thus $x=2$.", "\\[\\boxed{7}\\]", "Done", ""):
+        for stop in D.STOPS:
+            g = t(text + stop, add_special_tokens=False)["input_ids"]; x = D.finish(g, text, stop, t)
+            assert t.decode(x[:-1]) == text and x[-1] == D.own_stop(t), (text, stop, t.decode(x))
+    assert D.finish(g, "", None, t) == g
+
+
+def test_packed_numbers_that_a_host_never_writes():
+    """StableLM lists "12" as a token but writes 1, 2. Such a candidate somewhere must not touch the shift of ordinary digits."""
+    t, q = tok("stabilityai/stablelm-2-1_6b"), tok("Qwen/Qwen2.5-7B"); g = t("x = 130 + 7", add_special_tokens=False)["input_ids"]; p = t("Q:")["input_ids"]
+    b = D.token_bytes(t); packed = next(i for i, x in enumerate(b) if x and len(x) == 3 and x.isdigit())
+    for extra in (5, packed):
+        top = torch.tensor([[x, extra] for x in g]); s = [{"ids": torch.tensor(p + g), "p_len": len(p), "top_idx": top, "lp_m2": torch.full(top.shape, -1.0)}]
+        D.prepare(s, t, q, ["Q:"]); assert s[0]["tea_chain"] == [] and s[0]["mapped"][:, 0].all()
+
+
+def test_newlines_that_are_added_tokens():
+    """Falcon3 keeps newline and tab as added tokens; they are ordinary text."""
+    t = tok("tiiuae/Falcon3-1B-Base"); b = D.token_bytes(t); assert {b[i] for i in t("a\nb\tc", add_special_tokens=False)["input_ids"]} == {b"a", b"\n", b"b", b"\t", b"c"}

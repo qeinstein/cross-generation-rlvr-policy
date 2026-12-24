@@ -48,11 +48,11 @@ def _byte_decoder() -> dict[str, int]:
 
 
 def token_bytes(tok) -> list[bytes | None]:
-    """The bytes of every token id; None for special and added tokens."""
+    """The bytes of every token id; None for special and added tokens (Falcon3 adds newline and tab, which are ordinary text)."""
     dec, added = _byte_decoder(), set(tok.added_tokens_decoder)
     out: list[bytes | None] = [None] * (max(tok.get_vocab().values()) + 1)
     for s, i in tok.get_vocab().items():
-        if i not in added:
+        if i not in added or s in ("Ċ", "ĉ"):
             if any(c not in dec for c in s):
                 raise ValueError(f"not a byte-level vocabulary: token {i} is {s!r}")
             out[i] = bytes(dec[c] for c in s)
@@ -272,7 +272,8 @@ def prepare(seqs: list[dict], stu_tok, tea_tok, tea_prompts: list[str]) -> dict:
     """Add the teacher's tokens, positions and candidates to answers that already have `top_idx`."""
     stu_b, tea_b, table = token_bytes(stu_tok), token_bytes(tea_tok), candidate_map(stu_tok, tea_tok)
     pack = [any(b and len(b) > 1 and b.isdigit() for b in x) for x in (stu_b, tea_b)] == [False, True]
-    chain = [any(b and len(b) > 1 and b.isdigit() for b in x) for x in (stu_b, tea_b)] == [True, False]
+    # StableLM lists packed numbers but never writes them: one of them as a candidate would charge every digit for "no further digit"
+    chain = [any(b and len(b) > 1 and b.isdigit() for b in x) for x in (stu_b, tea_b)] == [True, False] and len(stu_tok("1234", add_special_tokens=False)["input_ids"]) < 4
     n = lost = 0
     for q, prompt in zip(seqs, tea_prompts):
         p = tea_tok(prompt)["input_ids"]

@@ -9,7 +9,7 @@
 FOLDER is a slim shift cache (scripts/slim_shift.py): the host's own answers, its 32 likeliest tokens and the RL shift there.
 
 A host reads the shipped texts once. At every block its activations h_i at the marked words become directions:
-    look for   A_r = sum_i a[u,r,i] (S + 0.1 tr(S)/d)^-1 (h_i - mean), divided by the SD of its signal over the scan
+    look for   A_r = sum_i a[u,r,i] (S + 0.1 tr(S)/d)^-1 (h_i - mean), divided by the size of its signal on shipped texts without marked words
     add        B_r = sum_i b[u,r,i] (h_i - mean)
     nudge      h <- h + sum_r clamp(A_r.(h - mean), +-10) B_r      u = depth of the block between 0 and 1
 Only a, b and the texts are shipped. Arms: words (that); layer (words, but separate weights for every block: one host only);
@@ -62,7 +62,7 @@ def locate(tok, text: str, ends: list[int]) -> tuple[list[int], list[int], int]:
     e = tok(text, return_offsets_mapping=True)
     stop = np.maximum.accumulate(np.array([o[1] for o in e["offset_mapping"]]))
     at = np.searchsorted(stop, ends)
-    if at.max() >= len(stop):
+    if len(at) and at.max() >= len(stop):
         raise ValueError("a marked word lies after the last token")
     return e["input_ids"], at.tolist(), int(np.searchsorted(stop, word_ends(text)[SKIP_WORDS - 1])) + 1
 
@@ -145,6 +145,7 @@ class Host:
             for b in self.blocks:
                 b.forward = torch.compile(b.forward, dynamic=True)
         self.nudge = self.seen = None  # nudge: (mean, A, B) per block
+        self.gates = self.steady = None  # gates: collects the signals; steady: fixed signals [blocks, rank] in their place
         self.scans, self.bases, self.read = {}, {}, None  # kept in main memory, moved to the card when used
         for i, b in enumerate(self.blocks):
             b.register_forward_hook(self._hook(i))
@@ -157,7 +158,9 @@ class Host:
             if self.nudge is None:
                 return out
             mean, A, B = (t[i] for t in self.nudge)
-            g = ((h.float() - mean) @ A.T).clamp(-GATE, GATE)
+            g = ((h.float() - mean) @ A.T).clamp(-GATE, GATE) if self.steady is None else self.steady[i].expand(*h.shape[:-1], -1)
+            if self.gates is not None:
+                self.gates.append(g.detach())
             h = h + (g @ B).to(h.dtype)
             return (h, *out[1:]) if isinstance(out, tuple) else h
         return f
@@ -256,7 +259,7 @@ class Host:
         return out
 
     # ---- the scan
-    SCAN = ("mean", "rho", "EA", "EB", "Q")  # Q: how the signals of any two words vary together, EA S EA^T
+    SCAN = ("mean", "rho", "EA", "EB", "Q")  # Q: how the signals of any two words vary together, EA S EA^T; S comes from texts that shape no direction
     FREE = ("mean", "rho", "S", "half")  # for any directions
 
     def scan(self, texts: list[dict], free: bool = False) -> None:
@@ -271,24 +274,29 @@ class Host:
 
     @torch.no_grad()
     def _scan(self, texts: list[dict]) -> dict[str, torch.Tensor]:
-        words, every = [[] for _ in self.blocks], [[] for _ in self.blocks]
+        words, every, apart = ([[] for _ in self.blocks] for _ in range(3))
         keep, self.nudge = self.nudge, None
         for t in texts:
             ids, at, first = locate(self.tok, t["text"], t["ends"])
             self.seen = []
             self.hidden(torch.tensor([ids]))
             for l, h in enumerate(self.seen):
-                words[l].append(h[0, at].float()); every[l].append(h[0, first:].float())
+                if t["ends"]:
+                    words[l].append(h[0, at].float().cpu()); every[l].append(h[0, first:].float().cpu())
+                else:
+                    apart[l].append(h[0, first:].float().cpu())
         self.seen, self.nudge = None, keep
         eye = torch.eye(self.d, device=self.dev, dtype=torch.float64)
         out: dict[str, list] = {k: [] for k in ("mean", "S", "rho", "EA", "EB", "half", "Q")}
-        for w, x in zip(words, every):
-            w, x = torch.cat(w).double(), torch.cat(x).double()
+        for w, x, y in zip(words, every, apart):
+            w, x = (torch.cat(v).to(self.dev).double() for v in (w, x))
             m = x.mean(0)
             C = (x - m).T @ (x - m) / len(x)
             e, V = torch.linalg.eigh(C + SHRINK * C.trace() / self.d * eye)
             r = C.trace().sqrt()
             A = (w - m) @ (V / e) @ V.T
+            if y:  # on the texts that made C a signal looks about a third smaller than elsewhere, more so the wider the host
+                y = torch.cat(y).to(self.dev).double() - m; C = y.T @ y / len(y)
             for k, v in dict(mean=m, S=C, rho=r, EA=A, EB=w - m, half=V / e.sqrt() @ V.T, Q=A @ C @ A.T).items():
                 out[k].append(v.float())
         return {k: torch.stack(v) for k, v in out.items()}
@@ -444,7 +452,8 @@ def fit(a: argparse.Namespace) -> None:
                     (part * even[k] / len(hosts)).backward(); loss += part.item()
                 out.append(loss)
             return out
-        got = dict(zip((k for ks in where.values() for k in ks), (x for r in pool.map(passes, where.values()) for x in r)))
+        each = pool.map(passes, where.values()) if step > 1 else map(passes, where.values())  # the first steps compile: one card after the other
+        got = dict(zip((k for ks in where.values() for k in ks), (x for r in each for x in r)))
         if W is not None:
             torch.autograd.backward(made, [t.grad for t in leaf])
             for h in hosts:
@@ -504,8 +513,19 @@ def install(h: Host, state: dict, shuffle: int | None = None, size: float = 1.0)
             mean, A, B = build(h, a[..., p], b[..., p]); h.nudge = (mean, A, B / B.norm(dim=-1, keepdim=True).clamp_min(1e-12) * real * size)
 
 
+@torch.no_grad()
+def always_on(h: Host) -> torch.Tensor:
+    """[blocks, rank]: the average signal of the installed nudges over the host's answers to the choice problems."""
+    s, n = 0, 0
+    for i in h.split("choice"):  # one answer at a time: no padding
+        h.gates = []; h.hidden(h.batch([i])["ids"]); g = torch.stack([x[0, int(h.plen[i]) - 1:-1].sum(0) for x in h.gates]); h.gates = None
+        s, n = s + g, n + int(h.off[i + 1] - h.off[i])
+    return s / n
+
+
 def test(a: argparse.Namespace) -> None:
-    """Scores files on the test problems. --shuffles N also scores N shuffles of every word file at full, half and quarter size."""
+    """Scores files on the test problems. --shuffles N also scores N shuffles of every word file at full, half and quarter size.
+    --steady also scores every word file with its signals held at their average: a constant push that reads nothing."""
     out = {}
     for spec in a.hosts:
         h = open_hosts([spec])[0]; h.nudge = None
@@ -528,6 +548,8 @@ def test(a: argparse.Namespace) -> None:
                 add(name, state); unwrap(h.body)
                 continue
             install(h, state); add(name, state)
+            if a.steady:
+                h.steady = always_on(h); add(f"{name}|steady", state); h.steady = None
             for n in range(a.shuffles if state["arm"] in ("words", "layer") else 0):
                 for size in (1.0, 0.5, 0.25):
                     install(h, state, n, size); add(f"{name}|shuffle{n}x{size:g}", state)
@@ -586,7 +608,8 @@ def prepare(a: argparse.Namespace) -> None:
 
 
 def texts(a: argparse.Namespace) -> None:
-    """RL-teacher answers to fit problems, cut to about 512 of its tokens. The file holds plain text only."""
+    """RL-teacher answers to fit problems, cut to about 512 of its tokens. The file holds plain text only. The last --extra texts have no
+    marked words: a host measures the size of its signals on them."""
     import compile_v2 as cv
 
     pair, seed, n = "7b_1.7b", 42, 1024
@@ -599,16 +622,16 @@ def texts(a: argparse.Namespace) -> None:
             continue
         s = probs[i]["problem"] + "\n" + tok.decode(g[:512], skip_special_tokens=True)
         if len(word_ends(s)) >= a.per_text + SKIP_WORDS + 40 and s.isascii():
-            out.append({"prompt": i, "text": s, "ends": mark(s, a.per_text)})
-        if len(out) == a.n_texts:
+            out.append({"prompt": i, "text": s, "ends": mark(s, a.per_text) if len(out) < a.n_texts else []})
+        if len(out) == a.n_texts + a.extra:
             break
-    assert len(out) == a.n_texts, len(out)
+    assert len(out) == a.n_texts + a.extra, len(out)
     Path(a.out).write_text(json.dumps(out)); print(len(out), "texts", sum(len(t["ends"]) for t in out), "marked words", Path(a.out).stat().st_size, "bytes")
 
 
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(required=True)
-    p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out"); p.add_argument("--per-text", type=int, default=64)
+    p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out"); p.add_argument("--per-text", type=int, default=64); p.add_argument("--extra", type=int, default=0)
     p.add_argument("--n-texts", type=int, default=16); p.add_argument("--source", default="results/adapters_v2/7b_1.7b/cache_rollouts_teacher_f16_s42_m2048_n1024.pt")
     p = sub.add_parser("prepare"); p.set_defaults(run=prepare); p.add_argument("hosts", nargs="+"); p.add_argument("--pass-tokens", type=int, default=6000)
     p = sub.add_parser("fit"); p.set_defaults(run=fit); p.add_argument("--arm", choices=("words", "layer", "free", "lora"), required=True)
@@ -616,7 +639,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--out", required=True); p.add_argument("--rank", type=int, default=8); p.add_argument("--depths", type=int, default=12)
     p.add_argument("--epochs", type=int, default=3); p.add_argument("--steps", type=int, default=0); p.add_argument("--seed", type=int, default=0); p.add_argument("--pass-tokens", type=int, default=6000)
     p = sub.add_parser("test"); p.set_defaults(run=test); p.add_argument("files", nargs="+"); p.add_argument("--hosts", nargs="+", required=True)
-    p.add_argument("--shuffles", type=int, default=0); p.add_argument("--out", required=True); p.add_argument("--pass-tokens", type=int, default=6000)
+    p.add_argument("--shuffles", type=int, default=0); p.add_argument("--steady", action="store_true"); p.add_argument("--out", required=True); p.add_argument("--pass-tokens", type=int, default=6000)
     p = sub.add_parser("serve"); p.set_defaults(run=serve)
     return ap
 

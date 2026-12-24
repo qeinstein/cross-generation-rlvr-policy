@@ -1,0 +1,20 @@
+# shared by step2.sh and trial2.sh. Specs are FOLDER:REPO, as gadget_data.py reads them
+export PATH=/venv/main/bin:/opt/conda/bin:$PATH OMP_NUM_THREADS=8 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME=/root/hf TOKENIZERS_PARALLELISM=false
+T=$SECONDS; mkdir -p out/log
+halt(){ vastai stop instance "$CONTAINER_ID" --api-key "$CONTAINER_API_KEY"; }
+say(){ echo "$((SECONDS-T))s $*"; }
+die(){ say "STOPPED: $*"; tail -n 25 out/log/${2-none}* 2>/dev/null | cut -c1-400; echo ALLDONE; sleep 600; halt; exit 1; }
+# software and models: vLLM lives in its own environment. $1: vLLM version or "", the rest: repos
+setup(){ local v=$1 r p=(); shift; nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader; echo "$(nproc) cores"; free -g | sed -n 2p; df -h /root | tail -1
+  pip install -q "transformers==5.27.1" accelerate safetensors "huggingface_hub[hf_xet]" vastai uv datasets sympy psutil 2>&1 | grep -v WARNING
+  vastai show instance "$CONTAINER_ID" --api-key "$CONTAINER_API_KEY" > /dev/null 2>&1 && say "self-stop works" || say "self-stop does NOT work"
+  ( uv venv -q /root/v --python 3.12 && uv pip install -q --python /root/v/bin/python "vllm$v" --torch-backend=auto datasets sympy psutil && say "vLLM installed" ) > out/log/vllm_install 2>&1 & p+=($!)
+  for r in "$@"; do ( python -c "from huggingface_hub import snapshot_download as d; d('$r', allow_patterns=['*.json','*.safetensors','*.txt','*.model'])" > out/log/get_${r##*/} 2>&1 && say "have $r" ) & p+=($!); done
+  for r in "${p[@]}"; do wait $r || return 1; done; /root/v/bin/python -c "import vllm, torch; print('vllm', vllm.__version__, 'torch', torch.__version__)" 2>/dev/null | tail -1; }
+# pool CARDS FUNCTION ITEM...: every item once, each on a free card
+pool(){ local n=$1 f=$2; shift 2; export -f "$f"; printf '%s\n' "$@" | xargs -d '\n' -P "$n" -I{} bash -c 'for g in $(seq 0 $(('"$n"'-1))); do exec 9>/tmp/card$g; flock -n 9 && { CUDA_VISIBLE_DEVICES=$g '"$f"' "{}" 9>&-; exit $?; }; done; exit 9'; }
+sample(){ local d=${1%%:*}; [ -s $d/answers.json ] || /root/v/bin/python scripts/gadget_data.py sample ${1#*:} $d --problems problems.json > out/log/sample_$d 2>&1; }
+top32(){ local d=${1%%:*}; python scripts/gadget_data.py top ${1#*:} $d > out/log/top_$d 2>&1; }
+# "rl 0 SPEC SPEC": one teacher reads the answers of these hosts
+teach(){ set -- $1; local r=$1 k=$2; shift 2; python scripts/gadget_data.py teach $r "$@" --problems problems.json ${TEACHER:+--teacher ${TEACHER/ROLE/$r}} > out/log/teach_${r}_$k 2>&1; }
+prep(){ local d=${1%%:*}; python scripts/gadget.py prepare ${1#*:}=$d > out/log/prepare_$d 2>&1; }

@@ -165,7 +165,7 @@ def test_fit_then_test(ready, arm, hosts):
     G.fit(args(ready, arm, hosts, "run", lr=0.003 if len(hosts) > 1 else 0.01)); res = json.loads((ready.tmp / "run.json").read_text())
     n = len(res["loss"]) // 3; first, last = (np.mean([x[1] for x in q]) for q in (res["loss"][:n], res["loss"][-n:]))
     assert last < first and all(v > 0 for v in res["choice"].values()), res["choice"]
-    G.test(SimpleNamespace(files=[str(ready.tmp / "run.pt")], hosts=["qwen", "llama"] if arm == "words" else hosts, out=str(ready.tmp / "o.json"), pass_tokens=64, shuffles=2))
+    G.test(SimpleNamespace(files=[str(ready.tmp / "run.pt")], hosts=["qwen", "llama"] if arm == "words" else hosts, out=str(ready.tmp / "o.json"), pass_tokens=64, shuffles=2, steady=True))
     out = json.loads((ready.tmp / "o.json").read_text())
     if arm != "free":  # a file whose words are shuffled closes little at any size, and its add vectors keep their real length
         fake = [v["closed"] for k, v in out.items() if k.startswith("qwen|run|shuffle")]
@@ -179,7 +179,7 @@ def test_fit_then_test(ready, arm, hosts):
 def test_lora_and_nudges_on_one_host(ready):
     G.fit(args(ready, "free", ["qwen"], "f")); G.fit(args(ready, "lora", ["qwen"], "l", lr=0.003))
     assert not any(type(x).__name__ == "RankKLinear" for x in ready.open(["qwen"])[0].lm.modules())  # fit leaves a clean host
-    G.test(SimpleNamespace(files=[str(ready.tmp / "l.pt"), str(ready.tmp / "f.pt")], hosts=["qwen"], out=str(ready.tmp / "o.json"), pass_tokens=64, shuffles=0))
+    G.test(SimpleNamespace(files=[str(ready.tmp / "l.pt"), str(ready.tmp / "f.pt")], hosts=["qwen"], out=str(ready.tmp / "o.json"), pass_tokens=64, shuffles=0, steady=False))
     out = json.loads((ready.tmp / "o.json").read_text()); assert set(out) == {"qwen|f", "qwen|l"} and out["qwen|l"]["closed"] > 0
 
 
@@ -324,34 +324,65 @@ def test_several_families_from_grid_to_verdict(tmp_path):
     (tmp_path / "w.py").write_text(WRAP2.format(tests=str(ROOT / "tests"), tmp=str(tmp_path))); (tmp_path / "t.json").write_text(json.dumps(texts())); w = [sys.executable, str(tmp_path / "w.py")]
     env = os.environ | {"GADGET_CMD": " ".join(w), "OMP_NUM_THREADS": "1"}; q = str(ROOT / "scripts/gadget_step2.py"); o = tmp_path / "o"
     assert subprocess.run([*w, "prepare", "qwen=a", "llama=b", "llama=old", "--pass-tokens", "256"], env=env, capture_output=True).returncode == 0
-    r = subprocess.run([*w, "fit", "--arm", "words", "--hosts", "qwen=a", "--texts", str(tmp_path / "t.json"), "--lr", "0.003", "--out", str(tmp_path / "words_lr0.003_s0")], env=env, capture_output=True, text=True); assert r.returncode == 0, r.stderr
-    r = subprocess.run([sys.executable, q, "run", "--practice", "qwen=a", "llama=b", "--unseen", "llama=old", "--texts", str(tmp_path / "t.json"), "--known", "0", "--old", str(tmp_path / "words_lr0.003_s0.pt"),
+    r = subprocess.run([sys.executable, q, "run", "--practice", "qwen=a", "llama=b", "--unseen", "llama=old", "--texts", str(tmp_path / "t.json"),
                         "--out", str(o), "--cards", "4", "--pass-tokens", "256", "--wide-tokens", "256"], env=env, capture_output=True, text=True)
     assert r.returncode == 0 and "failed runs: []" in r.stdout and "FAILED" not in r.stdout, r.stdout + r.stderr
-    got = json.loads((o / "choice.json").read_text()); assert set(got) == {"joint", "own_unseen", "own_1"} and [h.split("@")[1] for h in got["joint"]["hosts"]] == ["cuda:0", "cuda:1"]
+    got = json.loads((o / "choice.json").read_text()); assert set(got) == {"joint", "own_unseen", "own_0", "own_1"} and [h.split("@")[1] for h in got["joint"]["hosts"]] == ["cuda:0", "cuda:1"]
     run = json.loads((o / "runs" / f"joint_lr{got['joint']['best']:g}_s0.json").read_text()); assert set(run["choice"]) == {"qwen", "llama"}  # the unseen host is nowhere in it
-    t = json.loads((o / "runs/test_unseen_shuffled.json").read_text()); assert len(t) == 10
-    assert len(json.loads((o / "runs/test_unseen.json").read_text())) == 4 and len(json.loads((o / "runs/test_practice_1.json").read_text())) == 5
+    t = json.loads((o / "runs/test_unseen_shuffled.json").read_text()); assert len(t) == 11
+    assert {k: len(json.loads((o / f"runs/test_{k}.json").read_text())) for k in ("unseen", "unseen_one_family", "practice_0", "practice_1")} == {"unseen": 10, "unseen_one_family": 12, "practice_0": 12, "practice_1": 12}
+    r = subprocess.run([sys.executable, q, "verdict", str(o), "--out", str(tmp_path / "v.json")], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    c = json.loads((tmp_path / "v.json").read_text()); assert set(c["checks"]) == {"unseen", "better_than_one_family", "better_than_always_on", "practice", "shuffled"} and {"only_qwen", "only_llama"} <= set(c["closed"]["llama"])
 
 
 def test_step2_verdict(tmp_path):
     """Known numbers in, the right ratios and passes out."""
     import subprocess
 
-    runs = tmp_path / "o/runs"; runs.mkdir(parents=True); one = tmp_path / "step1"; one.mkdir(); H = {"new/x": 30, "a/a": 24, "b/b": 28}
+    runs = tmp_path / "o/runs"; runs.mkdir(parents=True)
     def file(name, host, share):
         return {f"{host}|{name}": {"host": host, "file": name, "arm": "words", "closed": share, "kl_plain": 0.1, "rows": [(p, (1 - share / 100) * (1 + p % 3), 1.0 * (1 + p % 3), 10) for p in range(40)]}}
-    def write(path, *f):
-        path.write_text(json.dumps({k: v for x in f for k, v in x.items()}))
-    joint = lambda h, v: [file(f"joint_lr0.0003_s{s}", h, v) for s in range(3)]  # noqa: E731
-    write(runs / "test_unseen.json", *[file(f"own_unseen_lr0.0003_s{s}", "new/x", 30) for s in range(3)], file("words_lr0.0003_s0", "new/x", 3)); write(runs / "test_unseen_joint.json", *joint("new/x", 18)[1:])
-    write(runs / "test_unseen_shuffled.json", joint("new/x", 18)[0], file("joint_lr0.0003_s0|shuffle0x1", "new/x", -2.0))
-    write(runs / "test_practice_0.json", *joint("a/a", 12), file("words_lr0.0003_s0", "a/a", 24)); write(runs / "test_practice_1.json", *joint("b/b", 21), file("own_1_lr0.0003_s0", "b/b", 28), file("words_lr0.0003_s0", "b/b", 2))
-    write(one / "test_words_lr0.0003_s0.json", file("words_lr0.0003_s0", "a/a", 24))
-    (tmp_path / "o/choice.json").write_text(json.dumps({"joint": {"hosts": ["a/a=q@cuda:0", "b/b=r@cuda:1"]}, "own_unseen": {"hosts": ["new/x=s"]}}))
-    r = subprocess.run([sys.executable, str(ROOT / "scripts/gadget_step2.py"), "verdict", str(tmp_path / "o"), "--step1", str(one), "--out", str(tmp_path / "v.json")], capture_output=True, text=True); assert r.returncode == 0, r.stderr
-    c = json.loads((tmp_path / "v.json").read_text())["checks"]
-    assert c["unseen"]["percent"] == 60 and c["unseen"]["pass"] and c["better_than_one_family"]["points"] == 15 and c["practice"]["each"] == {"a/a": 50.0, "b/b": 75.0} and c["practice"]["percent"] == 62.5 and not c["practice"]["pass"] and c["shuffled"]["pass"]
+    def write(name, *f):
+        (runs / f"test_{name}.json").write_text(json.dumps({k: v for x in f for k, v in x.items()}))
+    def three(name, h, v, still):
+        return [file(f"{name}_lr0.0003_s{s}{e}", h, x) for s in range(3) for e, x in (("", v), ("|steady", still))]
+    j = three("joint", "new/x", 18, 6); write("unseen", *three("own_unseen", "new/x", 30, 9), *j[2:]); write("unseen_shuffled", *j[:2], file("joint_lr0.0003_s0|shuffle0x1", "new/x", -2.0))
+    write("unseen_one_family", *three("own_0", "new/x", 3, 40), *three("own_1", "new/x", 5, 1))
+    write("practice_0", *three("joint", "a/a", 12, 1), *three("own_0", "a/a", 24, 1)); write("practice_1", *three("joint", "b/b", 21, 1), *three("own_1", "b/b", 28, 1))
+    (tmp_path / "o/choice.json").write_text(json.dumps({"joint": {"hosts": ["a/a=q@cuda:0", "b/b=r@cuda:1"]}, "own_unseen": {"hosts": ["new/x=s"]}})); (tmp_path / "o/join.json").write_text('{"new/x": {"no_shift_percent": 8.5}}')
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/gadget_step2.py"), "verdict", str(tmp_path / "o"), "--out", str(tmp_path / "v.json")], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    v = json.loads((tmp_path / "v.json").read_text()); c = v["checks"]; assert v["data"]["new/x"]["no_shift_percent"] == 8.5
+    assert c["unseen"]["percent"] == 60 and c["unseen"]["pass"] and c["practice"]["each"] == {"a/a": 50.0, "b/b": 75.0} and c["practice"]["percent"] == 62.5 and not c["practice"]["pass"] and c["shuffled"]["pass"]
+    assert (c["better_than_one_family"]["against"], c["better_than_one_family"]["points"]) == ("only_b/b", 13) and c["better_than_always_on"]["points"] == 12 and c["better_than_always_on"]["pass"]
+
+
+def test_signal_size_comes_from_the_unmarked_texts(ready):
+    """With extra texts the signal has size 1 there, and the directions themselves stay as they were."""
+    t = texts(); r = np.random.default_rng(9); more = [{"text": " ".join(r.choice(["the", "sum", "x=2", "is", "prime,", "so"], 60)), "ends": []} for _ in range(3)]
+    h = ready.open(["qwen"])[0]; h.scan(t); a, b = torch.randn(2, 2, 80), torch.randn(2, 2, 80); m0, A0, B0 = G.build(h, a, b)
+    h.scan(t + more); m, A, B = G.build(h, a, b); assert torch.equal(m, m0) and torch.equal(B, B0) and torch.allclose(torch.cosine_similarity(A, A0, -1), torch.ones(3, 2), atol=1e-4)
+    H = []
+    for x in more:
+        ids, at, first = G.locate(h.tok, x["text"], x["ends"]); assert at == []; h.seen = []; h.hidden(torch.tensor([ids])); H.append(h.seen[2][0, first:]); h.seen = None
+    s = ((torch.cat(H) - m[2]) @ A[2].T).pow(2).mean(0).sqrt(); assert torch.allclose(s, torch.ones(2), atol=1e-3)
+
+
+def test_always_on_is_the_average_signal(ready):
+    """By hand: the mean clamped signal over the answer places of the choice problems, and then a push that no longer depends on the text."""
+    h = ready.open(["qwen"])[0]; h.scan(texts()); nudge = G.build(h, torch.randn(2, 2, 80), torch.randn(2, 2, 80) * 0.05); mean, A, B = (t[0] for t in nudge)
+
+    def after_block_0(ids, steady=None):
+        """Plain and nudged state after block 0."""
+        out = []; hook = h.blocks[1].register_forward_pre_hook(lambda m, a, k: out.append(a[0] if a else k["hidden_states"]), with_kwargs=True); h.steady = steady
+        for n in (None, nudge):
+            h.nudge = n; h.hidden(ids)
+        hook.remove(); h.steady = None; return out
+    h.nudge = nudge; got = G.always_on(h); assert got.shape == (3, 2) and h.gates is None
+    with torch.no_grad():
+        s = [((after_block_0(h.batch([i])["ids"])[0][0, int(h.plen[i]) - 1:-1] - mean) @ A.T).clamp(-G.GATE, G.GATE) for i in h.split("choice")]
+        assert torch.allclose(got[0], torch.cat(s).mean(0), atol=1e-4) and sum(map(len, s)) == sum(int(h.off[i + 1] - h.off[i]) for i in h.split("choice"))
+        plain, pushed = after_block_0(h.batch([20])["ids"], got)
+    assert torch.allclose(pushed - plain, (got[0] @ B).expand_as(plain), atol=1e-4)
 
 
 def test_splits_and_batches(ready):

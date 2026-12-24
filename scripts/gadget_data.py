@@ -28,6 +28,7 @@ TEACHER = {"rl": "hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo", "base": "Qwen/Qwen2.5-7B"
 TEACHER_PROMPT = ("<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n{input}\nPlease reason step by step, and put your final answer "
                   "within \\boxed{{}}.<|im_end|>\n<|im_start|>assistant\n")
 CAP, TOP, CLIP = 2048, 32, 3.0
+GATE = {"answers": 700, "no_shift_percent": 25.0, "plain_kl": 0.02}
 
 
 def problems(a: argparse.Namespace) -> None:
@@ -38,12 +39,14 @@ def problems(a: argparse.Namespace) -> None:
 
 
 def finish(gen: list[int], text: str, reason, tok) -> list[int]:
-    """The answer in tokens. A stop string is replaced by the host's own stop token: it chose to finish there."""
+    """The answer in tokens. A stop string is replaced by the host's own stop token: it chose to finish there.
+
+    The token that starts the stop string often holds the end of the answer too ("}\\n\\n"): that end is written again."""
     if isinstance(reason, str):
-        n = len(gen)
-        while n and len(tok.decode(gen[:n], skip_special_tokens=True)) > len(text):
+        n = len(gen); dec = lambda n: tok.decode(gen[:n], skip_special_tokens=True)  # noqa: E731
+        while n and not text.startswith(dec(n)):
             n -= 1
-        return gen[:n] + [own_stop(tok)]
+        return gen[:n] + tok(text[len(dec(n)):], add_special_tokens=False)["input_ids"] + [own_stop(tok)]
     return gen
 
 
@@ -124,12 +127,22 @@ def teach(a: argparse.Namespace) -> None:
 
 
 def join(a: argparse.Namespace) -> None:
+    """Writes the shift. Stops the job when a host's data is too thin to train on or to compare with (GATE, fixed in PREREGISTERED_GADGET.md)."""
+    res = {}
     for spec in a.hosts:
         f = Path(spec.split(":", 1)[0]); off = np.load(f / "off.npy"); x = {k: np.load(f / f"{n}.npy") for k, n in (("lp_m1_rl", "teacher_rl"), ("lp_m1_base", "teacher_base"), ("lp_m2", "host"), ("mapped", "mapped"))}
         q = fill_unmapped([{k: torch.from_numpy(v[off[i]:off[i + 1]]) for k, v in x.items()} for i in range(len(off) - 1)], CLIP)
         s = torch.cat([r["lp_m1_rl"] - r["lp_m1_base"] for r in q]).clamp(-CLIP, CLIP).numpy()
         np.save(f / "shift.npy", np.round(s * 256).astype(np.int16)); p = np.exp(x["lp_m2"].astype(np.float32))
-        print(f"JOINED {spec}: places without any shift {100 * np.mean([r['no_target'].float().mean() for r in q]):.1f}%, size of the shift {np.sqrt((p * s ** 2).sum(-1).mean()):.3f}", flush=True)
+        rest = np.clip(1 - p.sum(-1, keepdims=True), 1e-6, None); lp = np.log(np.concatenate([p.clip(1e-12), rest], -1)); g = lp.copy(); g[:, :-1] += s; g -= np.logaddexp.reduce(g, -1, keepdims=True)
+        r = {"answers": len(off) - 1, "places": int(off[-1]), "no_shift_percent": round(100 * float(torch.cat([r["no_target"] for r in q]).float().mean()), 2),
+             "shift_size": round(float(np.sqrt((p * s ** 2).sum(-1).mean())), 4), "plain_kl": round(float((np.exp(g) * (g - lp)).sum(-1).mean()), 5)}
+        r["good"] = r["answers"] >= GATE["answers"] and r["no_shift_percent"] <= GATE["no_shift_percent"] and r["plain_kl"] >= GATE["plain_kl"]
+        res[spec.split(":", 1)[1]] = r; print("JOINED", spec, json.dumps(r), flush=True)
+    if a.out:
+        Path(a.out).write_text(json.dumps(res, indent=1))
+    if not all(r["good"] for r in res.values()):
+        sys.exit("GATE: " + ", ".join(k for k, r in res.items() if not r["good"]))
 
 
 def main() -> None:
@@ -139,7 +152,7 @@ def main() -> None:
     p = sub.add_parser("top"); p.set_defaults(run=top); p.add_argument("repo"); p.add_argument("folder"); p.add_argument("--pass-tokens", type=int, default=16000)
     p = sub.add_parser("teach"); p.set_defaults(run=teach); p.add_argument("role", choices=("rl", "base")); p.add_argument("hosts", nargs="+"); p.add_argument("--problems", required=True)
     p.add_argument("--teacher"); p.add_argument("--dtype", default="float16"); p.add_argument("--batch", type=int, default=8)
-    p = sub.add_parser("join"); p.set_defaults(run=join); p.add_argument("hosts", nargs="+")
+    p = sub.add_parser("join"); p.set_defaults(run=join); p.add_argument("hosts", nargs="+"); p.add_argument("--out")
     a = ap.parse_args(); a.run(a)
 
 
