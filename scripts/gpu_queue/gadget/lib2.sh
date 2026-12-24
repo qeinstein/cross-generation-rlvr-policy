@@ -9,7 +9,7 @@ save(){ mkdir -p out/data; for f in d_*/answers.json; do [ -s "$f" ] && gzip -c 
 say(){ echo "$((SECONDS-T))s $*"; }
 die(){ say "STOPPED: $*"; tail -n 25 out/log/${2-none}* 2>/dev/null | cut -c1-400; save; echo ALLDONE; away; exit 1; }
 # software and models: vLLM lives in its own environment. $1: vLLM version, "" for the newest, "no" for none; $2: GB of disk needed; the rest: repos
-setup(){ local v=$1 r p=(); [ "$(df -BG --output=avail /root | tail -1 | tr -dc 0-9)" -ge $2 ] || { echo "too little disk"; return 1; }; shift 2; nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader; echo "$(nproc) cores"; free -g | sed -n 2p; df -h /root | tail -1
+setup(){ local v=$1 r p=(); [ $(( $(df -BG --output=avail /root | tail -1 | tr -dc 0-9) + $(du -sBG $HF_HOME /root/v 2>/dev/null | cut -dG -f1 | paste -sd+ | sed 's/^$/0/') )) -ge $2 ] || { echo "too little disk"; return 1; }; shift 2; nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader; echo "$(nproc) cores"; free -g | sed -n 2p; df -h /root | tail -1
   pip install -q "transformers==5.27.1" accelerate safetensors "huggingface_hub[hf_xet]" vastai uv datasets sympy psutil 2>&1 | grep -v WARNING
   vastai show instance "$CONTAINER_ID" --api-key "$CONTAINER_API_KEY" > /dev/null 2>&1 && say "self-stop works" || say "self-stop does NOT work"
   [ "$v" = no ] || ( uv venv -q /root/v --python 3.12 && uv pip install -q --python /root/v/bin/python "vllm$v" --torch-backend=auto datasets sympy psutil && say "vLLM installed" ) > out/log/vllm_install 2>&1 & p+=($!)

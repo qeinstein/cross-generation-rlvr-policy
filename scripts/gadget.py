@@ -452,7 +452,9 @@ def fit(a: argparse.Namespace) -> None:
                     (part * even[k] / len(hosts)).backward(); loss += part.item()
                 out.append(loss)
             return out
-        each = pool.map(passes, where.values()) if step > 1 else map(passes, where.values())  # the first steps compile: one card after the other
+        # The first steps compile, one card after the other. After them nothing may compile: it breaks the other card's thread. A batch of a new kind then runs uncompiled.
+        with torch.compiler.set_stance("eager_on_recompile" if step > 1 else "default"):
+            each = list((pool.map if step > 1 else map)(passes, where.values()))
         got = dict(zip((k for ks in where.values() for k in ks), (x for r in each for x in r)))
         if W is not None:
             torch.autograd.backward(made, [t.grad for t in leaf])
