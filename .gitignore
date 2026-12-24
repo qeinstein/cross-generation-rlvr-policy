@@ -238,3 +238,6 @@ results/adapters_v2/**/cache_shift*.pt
 results/adapters_v2/**/*.pt
 # the calibration answers are small and exist nowhere else
 !results/adapters_v2/**/cache_rollouts_*.pt
+
+# trained gadget files: on the private Hugging Face repo
+results/gadget/**/*.pt

@@ -49,3 +49,25 @@ All three pass: go to step 2 (several families, then one never used). Rules for 
 - 13:00, trial on one RTX 3090 (`results/gadget/trial/`): 11 to 31 steps per arm to measure speed. Choice scores of these short runs were
   printed (words 31 to 32%, lora 35 to 36%, free 30%). No test problem was scored and no rule changed after it. A host without a nudge
   scores -0.09%, the size of the rounding. Blocks are compiled for speed (1.25x), in every arm.
+
+### Result (2026-12-24, 4 x RTX 3090, 57 minutes; `results/gadget/step1/`): all three checks pass
+
+| Arm | Learning rate | Closed on the test problems, three seeds together | Each seed | Closed on answers it trained on (seed 0) |
+|---|---|---|---|---|
+| lora (the old adapter's kind) | 5e-4 | 37.8% [35.6, 39.9] | 37.8, 37.6, 37.8 | 47.7% |
+| free | 3e-4 | 36.6% [34.4, 38.8] | 36.7, 36.6, 36.6 | 49.8% |
+| layer | 3e-4 | 36.1% [33.9, 38.3] | 36.2, 36.0, 36.1 | 45.1% |
+| words | 3e-4 | 35.2% [33.0, 37.4] | 35.0, 35.1, 35.4 | 42.1% |
+| words, 2,048 | 3e-4 | 35.4% [33.2, 37.7] | 35.2, 35.7, 35.4 | 45.3% |
+
+| Check | Result | Bar | |
+|---|---|---|---|
+| place: free / lora | 96.9% [96.0, 97.9] | 90% | pass |
+| words 2,048 / free | 96.8% [96.2, 97.5] | 80% | pass |
+| words 2,048 / lora | 93.9% [92.8, 95.0] | none | |
+| shuffled, best of 18 | 0.0% | at most 5% | pass |
+
+For scale, on the same test problems a temperature closed 1%, a fixed push per word 7% and the output-only module 13% (`results/universal_probe/`).
+The files hold 0.8 MB (words), 1.6 MB (2,048 words) and 4.5 MB (lora). No best rate was left at the end of its grid and no run failed.
+
+What this does not show: that a file works in a model it was not trained in, or any gain in right answers. It is one host and one RL teacher.
