@@ -25,8 +25,10 @@ import os
 import random
 import re
 import sys
+import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -66,6 +68,29 @@ def locate(tok, text: str, ends: list[int]) -> tuple[list[int], list[int], int]:
 
 
 # ---------------------------------------------------------------- a host and its data
+class fast_products:
+    """TF32 on inside, back to its old state after the last thread has left (several cards run at once; the switch is global)."""
+    lock, inside, old = threading.Lock(), 0, False
+
+    def __init__(self, on: bool):
+        self.on = on
+
+    def __enter__(self):
+        if self.on:
+            with fast_products.lock:
+                if fast_products.inside == 0:
+                    fast_products.old = torch.backends.cuda.matmul.allow_tf32
+                    torch.backends.cuda.matmul.allow_tf32 = True
+                fast_products.inside += 1
+
+    def __exit__(self, *_):
+        if self.on:
+            with fast_products.lock:
+                fast_products.inside -= 1
+                if fast_products.inside == 0:
+                    torch.backends.cuda.matmul.allow_tf32 = fast_products.old
+
+
 class TopLogZ(torch.autograd.Function):
     """Logits of the chosen tokens and the log-sum over the vocabulary: two matrix products and no kept logits.
 
@@ -75,17 +100,13 @@ class TopLogZ(torch.autograd.Function):
     def forward(ctx, h, top, W, bias, scale, chunk):
         x, need = h.float(), ctx.needs_input_grad[0]
         lt, lz, mw = x.new_empty(top.shape), x.new_empty(len(x)), torch.empty_like(x) if need else None
-        keep = torch.backends.cuda.matmul.allow_tf32
-        torch.backends.cuda.matmul.allow_tf32 = h.dtype == torch.bfloat16
-        try:
+        with fast_products(h.dtype == torch.bfloat16):
             for i in range(0, len(x), chunk):
                 s = slice(i, i + chunk)
                 lg = F.linear(x[s], W, bias) * scale
                 z = lg.logsumexp(-1); lt[s] = lg.gather(-1, top[s]); lz[s] = z
                 if need:
                     mw[s] = lg.sub_(z[:, None]).exp_() @ W  # the mean head row under the host's own probabilities
-        finally:
-            torch.backends.cuda.matmul.allow_tf32 = keep
         ctx.save_for_backward(top, W, mw); ctx.a = (scale, chunk, h.dtype)
         return lt, lz
 
@@ -104,13 +125,20 @@ class Host:
 
         self.repo, self.folder, self.dev = repo, Path(folder), device
         self.tok = tok or AutoTokenizer.from_pretrained(repo)
-        self.lm = model if model is not None else AutoModelForCausalLM.from_pretrained(repo, dtype=dtype or torch.bfloat16, attn_implementation="sdpa")
-        self.lm = self.lm.to(device).eval().requires_grad_(False)
-        self.body, cfg = self.lm.base_model, self.lm.config
+        if model is None:
+            kw = dict(dtype=dtype or torch.bfloat16, attn_implementation="sdpa")
+            try:
+                model = AutoModelForCausalLM.from_pretrained(repo, **kw)
+            except ValueError:  # a text model inside a picture model
+                from transformers import AutoModelForImageTextToText
+                model = AutoModelForImageTextToText.from_pretrained(repo, **kw)
+        self.lm = model.to(device).eval().requires_grad_(False)
+        self.body, cfg = self.lm.base_model, self.lm.config.get_text_config()
+        self.body = getattr(self.body, "language_model", self.body)
         self.L, self.d = cfg.num_hidden_layers, cfg.hidden_size
         self.blocks = next(m for m in self.body.modules() if isinstance(m, torch.nn.ModuleList) and len(m) == self.L)
         head = self.lm.get_output_embeddings()
-        self.W, self.bias = head.weight.detach().float(), None if head.bias is None else head.bias.detach().float()
+        self.head, self.bias = head.weight.detach(), None if head.bias is None else head.bias.detach().float()
         self.logit_scale, self.softcap = 1.0 / getattr(cfg, "logits_scaling", 1.0), getattr(cfg, "final_logit_softcapping", None)
         if os.environ.get("GADGET_COMPILE"):  # the hooks stay outside; training, scoring and the old adapter each need their own versions
             torch._dynamo.config.recompile_limit = 64
@@ -133,6 +161,11 @@ class Host:
             h = h + (g @ B).to(h.dtype)
             return (h, *out[1:]) if isinstance(out, tuple) else h
         return f
+
+    @property
+    def W(self) -> torch.Tensor:
+        """The head in float32, made when needed: several hosts share a card."""
+        return self.head.float()
 
     def hidden(self, ids: torch.Tensor) -> torch.Tensor:
         """Last hidden states. Right padding needs no mask: attention is causal and padded places are never read."""
@@ -199,6 +232,15 @@ class Host:
         lp = self.top_lp(self.hidden(b["ids"])[b["row"], b["col"]], b["top"])
         return (goal.exp() * (goal - lp)).sum(-1)
 
+    def plain(self, split: str) -> float:
+        """KL per token of the plain host from its target."""
+        s, n = 0.0, 0
+        for i in self.split(split):
+            c = slice(int(self.off[i]), int(self.off[i + 1])); base = torch.from_numpy(np.array(self.base[c])); d = torch.from_numpy(np.array(self.shift[c], dtype=np.float32) / 256).clamp(-CLIP, CLIP)
+            goal = torch.cat([base[:, :-1] + d, base[:, -1:]], -1).log_softmax(-1)
+            s += (goal.exp() * (goal - base)).sum().item(); n += c.stop - c.start
+        return s / n
+
     @torch.no_grad()
     def score(self, split: str, tokens: int) -> list[tuple[int, float, float, int]]:
         """Per answer: problem, summed KL with the nudge, summed KL of the plain host, tokens."""
@@ -214,18 +256,21 @@ class Host:
         return out
 
     # ---- the scan
-    SCAN = ("mean", "S", "rho", "EA", "EB", "half")
+    SCAN = ("mean", "rho", "EA", "EB", "Q")  # Q: how the signals of any two words vary together, EA S EA^T
+    FREE = ("mean", "rho", "S", "half")  # for any directions
 
-    def scan(self, texts: list[dict]) -> None:
+    def scan(self, texts: list[dict], free: bool = False) -> None:
         """What the word weights are multiplied with at every block; a text file is read once per host."""
         self.read = json.dumps(texts)
         if self.read not in self.scans:
-            self.scans[self.read] = [v.cpu() for v in self._scan(texts)]
-        for k, v in zip(self.SCAN, self.scans[self.read]):
-            setattr(self, k, None); setattr(self, k, v.to(self.dev))
+            self.scans[self.read] = {k: v.cpu() for k, v in self._scan(texts).items()}
+        for k in {*self.SCAN, *self.FREE}:
+            setattr(self, k, None)
+        for k in self.FREE if free else self.SCAN:
+            setattr(self, k, self.scans[self.read][k].to(self.dev))
 
     @torch.no_grad()
-    def _scan(self, texts: list[dict]) -> list[torch.Tensor]:
+    def _scan(self, texts: list[dict]) -> dict[str, torch.Tensor]:
         words, every = [[] for _ in self.blocks], [[] for _ in self.blocks]
         keep, self.nudge = self.nudge, None
         for t in texts:
@@ -236,17 +281,17 @@ class Host:
                 words[l].append(h[0, at].float()); every[l].append(h[0, first:].float())
         self.seen, self.nudge = None, keep
         eye = torch.eye(self.d, device=self.dev, dtype=torch.float64)
-        mean, S, rho, EA, EB, half = [], [], [], [], [], []
+        out: dict[str, list] = {k: [] for k in ("mean", "S", "rho", "EA", "EB", "half", "Q")}
         for w, x in zip(words, every):
             w, x = torch.cat(w).double(), torch.cat(x).double()
             m = x.mean(0)
             C = (x - m).T @ (x - m) / len(x)
             e, V = torch.linalg.eigh(C + SHRINK * C.trace() / self.d * eye)
             r = C.trace().sqrt()
-            mean.append(m); S.append(C); rho.append(r)
-            half.append(V / e.sqrt() @ V.T)
-            EA.append((w - m) @ (V / e) @ V.T); EB.append(w - m)
-        return [torch.stack(v).float() for v in (mean, S, rho, EA, EB, half)]
+            A = (w - m) @ (V / e) @ V.T
+            for k, v in dict(mean=m, S=C, rho=r, EA=A, EB=w - m, half=V / e.sqrt() @ V.T, Q=A @ C @ A.T).items():
+                out[k].append(v.float())
+        return {k: torch.stack(v) for k, v in out.items()}
 
 
 # ---------------------------------------------------------------- word weights
@@ -289,12 +334,12 @@ def build(h: Host, a: torch.Tensor, b: torch.Tensor, free: bool = False) -> tupl
     a, b = a.to(h.dev), b.to(h.dev)
     if free:
         A, B = a @ h.half, b * h.rho[:, None, None]
+        var = ((A @ h.S) * A).sum(-1, keepdim=True)
     else:
         D = depth_mix(h.L, len(a)).to(h.dev)
-        A = torch.einsum("lu,urn->lrn", D, a) @ h.EA
-        B = torch.einsum("lu,urn->lrn", D, b) @ h.EB
-    sd = ((A @ h.S) * A).sum(-1, keepdim=True).clamp_min(1e-12).sqrt()
-    return h.mean, A / sd, B
+        x = torch.einsum("lu,urn->lrn", D, a)
+        A, B, var = x @ h.EA, torch.einsum("lu,urn->lrn", D, b) @ h.EB, ((x @ h.Q) * x).sum(-1, keepdim=True)
+    return h.mean, A / var.clamp_min(1e-12).sqrt(), B
 
 
 class Weights(torch.nn.Module):
@@ -337,16 +382,17 @@ def interval(rows: list[tuple[int, float, float, int]], n: int = 2000) -> list[f
     return np.percentile(100 * (1 - s[:, 0] / s[:, 1]), [2.5, 97.5]).round(2).tolist()
 
 
-def batches(hosts: list[Host], epochs: int, size: int, seed: int) -> list[tuple[int, list[int]]]:
-    """Every host's fit answers once per epoch, in batches of one host, hosts mixed."""
-    rng, out = random.Random(seed), []
-    for _ in range(epochs):
-        now = []
-        for k, h in enumerate(hosts):
+def batches(hosts: list[Host], epochs: int, size: int, seed: int) -> list[list[tuple[int, list[int]]]]:
+    """Steps with one batch of every host. Each host gets the order it would get alone; a host with fewer answers starts again."""
+    todo = []
+    for h in hosts:
+        rng, mine = random.Random(seed), []
+        for _ in range(epochs):
             x = h.split("fit"); rng.shuffle(x)
-            now += [(k, x[i:i + size]) for i in range(0, len(x), size)]
-        rng.shuffle(now); out += now
-    return out
+            now = [x[i:i + size] for i in range(0, len(x), size)]
+            rng.shuffle(now); mine += now
+        todo.append(mine)
+    return [[(k, m[i % len(m)]) for k, m in enumerate(todo)] for i in range(max(map(len, todo)))]
 
 
 def fit(a: argparse.Namespace) -> None:
@@ -363,37 +409,53 @@ def fit(a: argparse.Namespace) -> None:
         params, W = [p for m in ad.values() for p in (m.lora_A, m.lora_B)], None
     else:
         for h in hosts:
-            h.scan(texts)
+            h.scan(texts, a.arm == "free")
         W = Weights(a.arm, hosts, a.rank, a.depths, a.seed)
         params = [W.a, W.b]
     plan = batches(hosts, a.epochs, 16, a.seed)
     if a.steps:
         plan = plan[:a.steps]  # a trial run, not a result
     opt, warm = torch.optim.Adam(params, lr=a.lr), max(1, len(plan) // 10)
-    print(f"{a.arm} {sum(p.numel() for p in params)} numbers, {len(plan)} steps, ready after {time.time() - t0:.0f}s", flush=True)
+    plain = [h.plain("fit") for h in hosts] if len(hosts) > 1 else [1.0]
+    even = [sum(plain) / len(plain) / x for x in plain]  # every family counts by the share it has closed, however large its own shift is
+    print(f"{a.arm} {sum(p.numel() for p in params)} numbers, {len(plan)} steps, ready after {time.time() - t0:.0f}s, host weights {[round(x, 2) for x in even]}", flush=True)
+    where: dict[str, list[int]] = {}
+    for k, h in enumerate(hosts):
+        where.setdefault(str(h.dev), []).append(k)
+    pool = ThreadPoolExecutor(len(where))
     log, t1 = [], time.time()
-    for step, (k, answers) in enumerate(plan):
-        h = hosts[k]
+    for step, now in enumerate(plan):
         for g in opt.param_groups:
             g["lr"] = a.lr * (min(1, (step + 1) / warm) if step < warm else 0.5 + 0.5 * math.cos(math.pi * (step - warm) / (len(plan) - warm)))
         opt.zero_grad(set_to_none=True)
         if W is not None:  # built once per step; the passes collect gradients on the built directions
-            made = build(h, *W.shipped(), free=a.arm == "free")
-            leaf = [t.detach().requires_grad_() for t in made[1:]]
-            h.nudge = (made[0], *leaf)
-        total = sum(int(h.off[i + 1] - h.off[i]) for i in answers)
-        loss = 0.0
-        for p in h.passes(answers, a.pass_tokens):
-            part = h.kl(h.batch(p)).sum() / total
-            part.backward(); loss += part.item()
+            file = W.shipped(); made, leaf = [], []
+            for h in hosts:
+                m = build(h, *file, free=a.arm == "free"); made += m[1:]
+                leaf += (mine := [t.detach().requires_grad_() for t in m[1:]]); h.nudge = (m[0], *mine)
+
+        def passes(ks: list[int]) -> list[float]:
+            """The batches of the hosts on one card."""
+            out = []
+            for k in ks:
+                h, answers = hosts[k], now[k][1]; loss, total = 0.0, sum(int(h.off[i + 1] - h.off[i]) for i in answers)
+                for p in h.passes(answers, a.pass_tokens):
+                    part = h.kl(h.batch(p)).sum() / total
+                    (part * even[k] / len(hosts)).backward(); loss += part.item()
+                out.append(loss)
+            return out
+        got = dict(zip((k for ks in where.values() for k in ks), (x for r in pool.map(passes, where.values()) for x in r)))
         if W is not None:
-            torch.autograd.backward(made[1:], [t.grad for t in leaf]); h.nudge = None
+            torch.autograd.backward(made, [t.grad for t in leaf])
+            for h in hosts:
+                h.nudge = None
         gn = torch.nn.utils.clip_grad_norm_(params, 1.0).item()
         if not math.isfinite(gn):
             raise SystemExit(f"step {step}: the gradient is not finite")
-        opt.step(); log.append((k, loss))
+        opt.step(); log += [(k, got[k]) for k in range(len(hosts))]
         if step % 10 == 0:
-            print(f"step {step} host {k} KL {loss:.4f} grad {gn:.3f} {time.time() - t1:.0f}s", flush=True)
+            print(f"step {step} KL {' '.join(f'{got[k]:.4f}' for k in range(len(hosts)))} grad {gn:.3f} {time.time() - t1:.0f}s", flush=True)
+    pool.shutdown()
     out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
     state = {"arm": a.arm, "texts": texts, "config": {k: v for k, v in vars(a).items() if k != "run"}}
     if W is None:
@@ -433,7 +495,7 @@ def install(h: Host, state: dict, shuffle: int | None = None, size: float = 1.0)
     Without that length the shuffled add vectors come out several times too long and any file would look useless when shuffled."""
     if state["arm"] == "lora":
         raise SystemExit("lora files are not built from a scan")
-    h.scan(state["texts"])
+    h.scan(state["texts"], state["arm"] == "free")
     a, b = state["a"], state["b"]
     with torch.no_grad():
         h.nudge = build(h, a, b, free=state["arm"] == "free")

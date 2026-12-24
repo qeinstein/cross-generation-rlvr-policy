@@ -228,6 +228,13 @@ def test_words_that_move_no_host_get_no_weight(ready):
             assert (x - x @ Q @ Q.T).norm() < 0.02 * x.norm()
 
 
+def test_two_families_count_alike(ready):
+    """Every step holds one batch of each host, in the order the host gets alone; the plain KL is the one the scores use."""
+    q, l = ready.open(["qwen", "llama"]); two, one = G.batches([q, l], 2, 16, 0), G.batches([q], 2, 16, 0)
+    assert [s[0] for s in two] == [s[0] for s in one] and all(len(s) == 2 for s in two)
+    rows = q.score("choice", 64); assert abs(q.plain("choice") - sum(r[2] for r in rows) / sum(r[3] for r in rows)) < 1e-5
+
+
 def test_shuffled_lengths(ready):
     h = ready.open(["qwen"])[0]; s = {"arm": "words", "texts": texts(), "a": torch.randn(2, 2, 80), "b": torch.randn(2, 2, 80)}
     G.install(h, s); real = h.nudge[2]; G.install(h, s, 1, 0.5); assert torch.allclose(h.nudge[2].norm(dim=-1), real.norm(dim=-1) / 2, rtol=1e-4) and not torch.allclose(h.nudge[2] * 2, real, rtol=0.1)
@@ -288,7 +295,7 @@ def test_queue_from_grid_to_verdict(tmp_path):
 def test_splits_and_batches(ready):
     h = ready.open(["qwen"])[0]; s = {k: {int(h.prob[i]) for i in h.split(k)} for k in G.SPLITS}
     assert s["test"] == set(range(6)) and s["choice"] == set(range(128, 134)) and min(s["fit"]) == 192
-    plan = G.batches([h], 2, 16, 0); seen = sorted(i for _, b in plan for i in b); assert seen == sorted(2 * h.split("fit"))
+    plan = G.batches([h], 2, 16, 0); seen = sorted(i for now in plan for _, b in now for i in b); assert seen == sorted(2 * h.split("fit"))
     for p in h.passes(h.split("fit"), 64):
         n = [int(h.idoff[i + 1] - h.idoff[i]) for i in p]; assert max(n) * len(n) <= 64
 

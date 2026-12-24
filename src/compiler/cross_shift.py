@@ -30,7 +30,7 @@ DIGIT = -10  # DIGIT - d: any teacher token made of digits that starts with d
 
 def stop_ids(tok) -> list[int]:
     vocab = tok.get_vocab()
-    return [vocab[s] for s in STOP_TOKENS if s in vocab]
+    return [vocab[s] for s in STOP_TOKENS if s in vocab] or [tok.eos_token_id]  # Mistral ends with </s>, which is ordinary text elsewhere
 
 
 def own_stop(tok) -> int:
