@@ -1,6 +1,7 @@
 # shared by step2.sh and trial2.sh. Specs are FOLDER:REPO, as gadget_data.py reads them
 export PATH=/venv/main/bin:/opt/conda/bin:$PATH OMP_NUM_THREADS=8 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME=/root/hf TOKENIZERS_PARALLELISM=false
 T=$SECONDS; mkdir -p out/log
+for v in CONTAINER_ID CONTAINER_API_KEY; do export $v="$(tr '\0' '\n' < /proc/1/environ | sed -n "s/^$v=//p")"; done  # an ssh shell does not get them
 halt(){ vastai stop instance "$CONTAINER_ID" --api-key "$CONTAINER_API_KEY"; }
 say(){ echo "$((SECONDS-T))s $*"; }
 die(){ say "STOPPED: $*"; tail -n 25 out/log/${2-none}* 2>/dev/null | cut -c1-400; echo ALLDONE; sleep 600; halt; exit 1; }
