@@ -42,7 +42,29 @@ Agreement of directions is necessary, not sufficient: nothing here shows an RL g
 | Joint weights, unseen family | at least 50% of that family's own one-host fit | too few families |
 | Shuffled word weights | at most 5% of the KL | leak |
 
-## Backward scan (being worked out by another agent)
+## Backward scan (Opus agent; not the main build)
 
-The file ships texts, marked places and small pushes on next-byte-string probabilities; the host turns them into weight changes with one
-backward pass, and the pushes are trained through that step on several families. The 0.29 against 0.54 above is a warning for this build.
+The file ships texts, marked places and small pushes on next-word probabilities; the host turns them into weight changes with one backward pass:
+
+    dW = -size (E + lambda)^-1 G (A + lambda)^-1      G = gradient of the shipped pushes, A = input covariance, E = covariance of the
+                                                      backward errors for words the host samples itself; one size for the whole model
+
+Scripts in `results/gadget_design/backward/`. The laptop rebooted during the work: the agent rebuilt the scripts and reran the agreement test
+(`cmp5.log`, table recomputed by me from its saved numbers). The logs of the two rows marked * are lost; those numbers are the agent's word.
+
+| Question | Result |
+|---|---|
+| Does the same file change GPT-2, OPT-125m and Pythia-70m alike on new texts? (7 scrambled pushes, shared pull removed) | whitened on both sides 0.41 (right partner 95%, chance 14%), input side only 0.31, not whitened 0.19 |
+| The same with the real RL shift (one push, three pairs) | 0.51 (0.68, 0.38, 0.47); 0.17; 0.10 |
+| Place by place instead of averaged | 0.21 scrambled, 0.27 real shift |
+| KL closed on Pythia-70m, 6 shipped texts, one step * | 33% on the shipped texts, 6% on 2 new ones |
+| The same with 24 shipped texts * | 32% on the shipped texts, -2% to +3% on 12 new ones |
+
+Decision (2026-12-24): the forward scan is the main build. It agrees better (0.54 against 0.41 on scrambled pushes, not the same texts), installs
+with one forward pass and needs no training through an install step. The backward scan's open problem is new texts. If the forward build fails
+step 1, the test that decides about this one is: files of 24, 240 and 2,400 texts in one 1.7B host, KL closed on new texts next to direct
+training on the same texts; keep it if the gain grows with the file and reaches half of direct training.
+
+**Open risk of the forward scan, found here:** the 0.54 is for an "add" that is always on. With random look-for weights switching it on and off,
+agreement between families was only 0.02 place by place. Look-for weights chosen on several families agree at 0.82 to 0.89, so training on
+several families should help, but the complete nudge has not been shown to agree anywhere yet. Step 2 measures it directly.
