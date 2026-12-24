@@ -42,6 +42,14 @@ Agreement of directions is necessary, not sufficient: nothing here shows an RL g
 | Joint weights, unseen family | at least 50% of that family's own one-host fit | too few families |
 | Shuffled word weights | at most 5% of the KL | leak |
 
+### From the code audits (2026-12-24), for the later steps
+
+- Host loading: Gemma 2 needs `attn_implementation="eager"` in transformers 5.27.1. Ministral 3 needs `AutoModelForImageTextToText`, sizes from
+  `cfg.get_text_config()`, block search inside `body.language_model` only, and the fast tokenizer. Llama, SmolLM3, OLMo 2 and Granite load as they are.
+- The signal's SD on new text is 1.2 to 1.5, not 1 (toy). One host absorbs that in `b`; for transfer, measure the SD on texts left out of the covariance.
+- The basis ridge of 1e-2 damps many add coordinates in early blocks. Try 1e-3 if words or layer falls short.
+- Mixes of words that no training host reacts to are cut from the shipped weights: training cannot see them, a new host could.
+
 ## Backward scan (Opus agent; not the main build)
 
 The file ships texts, marked places and small pushes on next-word probabilities; the host turns them into weight changes with one backward pass:

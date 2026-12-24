@@ -2,8 +2,9 @@
 
   python scripts/gadget.py texts OUT.json --per-text 64            # laptop: the shipped texts and their marked words
   python scripts/gadget.py prepare REPO=FOLDER                     # the plain host's log-probs, once per host
-  python scripts/gadget.py fit --arm words --hosts REPO=FOLDER ... --texts T.json --lr 0.01 --out RUN
+  python scripts/gadget.py fit --arm words --hosts REPO=FOLDER ... --texts T.json --lr 0.003 --out RUN
   python scripts/gadget.py test RUN.pt ... --hosts REPO=FOLDER ... --out RESULTS.json
+  python scripts/gadget.py serve                                   # one command per line as a JSON list; hosts, scans and bases stay in memory
 
 FOLDER is a slim shift cache (scripts/slim_shift.py): the host's own answers, its 32 likeliest tokens and the RL shift there.
 
@@ -13,15 +14,19 @@ A host reads the shipped texts once. At every block its activations h_i at the m
     nudge      h <- h + sum_r clamp(A_r.(h - mean), +-10) B_r      u = depth of the block between 0 and 1
 Only a, b and the texts are shipped. Arms: words (that); layer (words, but separate weights for every block: one host only);
 free (any directions at the same places: the ceiling of the place); lora (the old rank-1 adapter on seven matrices per block).
-Training, choice and test problems are split by problem: 0-127 test, 128-191 choice, the rest fit. `fit` never scores the test problems.
+Training, choice and test problems are split by problem: 0-127 test, 128-191 choice, the rest fit. `fit` never scores the test problems; it also
+scores 126 of the answers it trained on (`seen`), to tell an arm that memorises from one that is too weak.
 """
 import argparse
+import gc
 import json
 import math
+import os
 import random
 import re
 import sys
 import time
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -31,7 +36,9 @@ from torch.utils.checkpoint import checkpoint
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
-CLIP, SHRINK, GATE, SKIP_WORDS = 3.0, 0.1, 10.0, 2  # the first words carry a few huge activations in every model
+from src.compiler.fit_passes import micro_batches  # noqa: E402
+
+CLIP, SHRINK, GATE, SKIP_WORDS, SEEN = 3.0, 0.1, 10.0, 2, 126  # the first words carry a few huge activations in every model
 SPLITS = {"test": lambda p: p < 128, "choice": lambda p: (p >= 128) & (p < 192), "fit": lambda p: p >= 192}
 
 
@@ -59,6 +66,38 @@ def locate(tok, text: str, ends: list[int]) -> tuple[list[int], list[int], int]:
 
 
 # ---------------------------------------------------------------- a host and its data
+class TopLogZ(torch.autograd.Function):
+    """Logits of the chosen tokens and the log-sum over the vocabulary: two matrix products and no kept logits.
+
+    Hidden states and head come from bf16, so TF32 products hold them exactly; it is switched on in here only."""
+
+    @staticmethod
+    def forward(ctx, h, top, W, bias, scale, chunk):
+        x, need = h.float(), ctx.needs_input_grad[0]
+        lt, lz, mw = x.new_empty(top.shape), x.new_empty(len(x)), torch.empty_like(x) if need else None
+        keep = torch.backends.cuda.matmul.allow_tf32
+        torch.backends.cuda.matmul.allow_tf32 = h.dtype == torch.bfloat16
+        try:
+            for i in range(0, len(x), chunk):
+                s = slice(i, i + chunk)
+                lg = F.linear(x[s], W, bias) * scale
+                z = lg.logsumexp(-1); lt[s] = lg.gather(-1, top[s]); lz[s] = z
+                if need:
+                    mw[s] = lg.sub_(z[:, None]).exp_() @ W  # the mean head row under the host's own probabilities
+        finally:
+            torch.backends.cuda.matmul.allow_tf32 = keep
+        ctx.save_for_backward(top, W, mw); ctx.a = (scale, chunk, h.dtype)
+        return lt, lz
+
+    @staticmethod
+    def backward(ctx, gt, gz):
+        (top, W, mw), (scale, chunk, dtype) = ctx.saved_tensors, ctx.a
+        g = mw * gz[:, None]
+        for i in range(0, len(g), chunk):
+            s = slice(i, i + chunk); g[s] += torch.bmm(gt[s, None], W[top[s]])[:, 0]
+        return (g * scale).to(dtype), None, None, None, None, None
+
+
 class Host:
     def __init__(self, repo: str, folder: str, device: str, dtype=None, model=None, tok=None):
         from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -73,7 +112,11 @@ class Host:
         head = self.lm.get_output_embeddings()
         self.W, self.bias = head.weight.detach().float(), None if head.bias is None else head.bias.detach().float()
         self.logit_scale, self.softcap = 1.0 / getattr(cfg, "logits_scaling", 1.0), getattr(cfg, "final_logit_softcapping", None)
+        if os.environ.get("GADGET_COMPILE"):  # the hooks stay outside
+            for b in self.blocks:
+                b.forward = torch.compile(b.forward, dynamic=True)
         self.nudge = self.seen = None  # nudge: (mean, A, B) per block
+        self.scans, self.bases, self.read = {}, {}, None  # kept in main memory, moved to the card when used
         for i, b in enumerate(self.blocks):
             b.register_forward_hook(self._hook(i))
 
@@ -100,6 +143,11 @@ class Host:
 
     def top_lp(self, h: torch.Tensor, top: torch.Tensor, chunk: int = 1024) -> torch.Tensor:
         """Log-probs of 32 tokens and, in the last column, of all others together. The full logits are not kept."""
+        if self.softcap is None:
+            lt, lz = TopLogZ.apply(h, top, self.W, self.bias, self.logit_scale, chunk)
+            lp = lt - lz[:, None]; inside = lp.logsumexp(-1, keepdim=True).clamp(max=-1e-6)
+            return torch.cat([lp, torch.log(-torch.expm1(inside))], -1)
+
         def part(h, top):
             lg = self.logits(h)
             lp = lg.gather(-1, top) - lg.logsumexp(-1, keepdim=True)
@@ -118,18 +166,14 @@ class Host:
         self.base = np.load(base, mmap_mode="r") if base.exists() else None
 
     def split(self, name: str) -> list[int]:
+        if name == "seen":
+            return self.split("fit")[:SEEN]
         return np.flatnonzero(SPLITS[name](np.asarray(self.prob))).tolist()
 
     def passes(self, answers: list[int], tokens: int) -> list[list[int]]:
-        """Groups of similar length whose padded size stays under the limit."""
-        n = np.diff(self.idoff)
-        out: list[list[int]] = []
-        for i in sorted(answers, key=lambda i: -n[i]):
-            if out and n[out[-1][0]] * (len(out[-1]) + 1) <= tokens:
-                out[-1].append(i)
-            else:
-                out.append([i])
-        return out
+        """Groups of similar length with the least padding, longest first; the padded size stays under the limit."""
+        n = [int(self.idoff[i + 1] - self.idoff[i]) for i in answers]
+        return [[answers[i] for i in g] for g in micro_batches(n, tokens)]
 
     def batch(self, answers: list[int]) -> dict:
         n = [int(self.idoff[i + 1] - self.idoff[i]) for i in answers]
@@ -169,9 +213,18 @@ class Host:
         return out
 
     # ---- the scan
-    @torch.no_grad()
+    SCAN = ("mean", "S", "rho", "EA", "EB", "half")
+
     def scan(self, texts: list[dict]) -> None:
-        """Reads the shipped texts and keeps, for every block, what the word weights are multiplied with."""
+        """What the word weights are multiplied with at every block; a text file is read once per host."""
+        self.read = json.dumps(texts)
+        if self.read not in self.scans:
+            self.scans[self.read] = [v.cpu() for v in self._scan(texts)]
+        for k, v in zip(self.SCAN, self.scans[self.read]):
+            setattr(self, k, None); setattr(self, k, v.to(self.dev))
+
+    @torch.no_grad()
+    def _scan(self, texts: list[dict]) -> list[torch.Tensor]:
         words, every = [[] for _ in self.blocks], [[] for _ in self.blocks]
         keep, self.nudge = self.nudge, None
         for t in texts:
@@ -192,7 +245,7 @@ class Host:
             mean.append(m); S.append(C); rho.append(r)
             half.append(V / e.sqrt() @ V.T)
             EA.append((w - m) @ (V / e) @ V.T); EB.append(w - m)
-        self.mean, self.S, self.rho, self.EA, self.EB, self.half = (torch.stack(v).float() for v in (mean, S, rho, EA, EB, half))
+        return [torch.stack(v).float() for v in (mean, S, rho, EA, EB, half)]
 
 
 # ---------------------------------------------------------------- word weights
@@ -211,7 +264,11 @@ def depth_mix(L: int, U: int) -> torch.Tensor:
 def shared_basis(hosts: list[Host], U: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Per depth, coordinates in which the training hosts' directions are about orthonormal, so that Adam treats them alike.
 
-    It is folded into the shipped weights, so installing needs only a and b."""
+    It is folded into the shipped weights, so installing needs only a and b. Mixes of words that move no training host are left out:
+    training cannot see them, so Adam would fill them with noise that another host may react to."""
+    key = (tuple((h.repo, h.read) for h in hosts), U)
+    if key in hosts[0].bases:
+        return hosts[0].bases[key]
     CA, CB = [], []
     for u in range(U):
         ga = gb = 0
@@ -221,8 +278,9 @@ def shared_basis(hosts: list[Host], U: int) -> tuple[torch.Tensor, torch.Tensor]
             gb = gb + (h.EB[l] @ h.EB[l].T / h.rho[l] ** 2).cpu().double() / len(hosts)
         for g, out in ((ga, CA), (gb, CB)):
             e, V = torch.linalg.eigh((g + g.T) / 2)
-            out.append(V / (e.clamp_min(0) + 1e-2 * e.clamp_min(0).mean()).sqrt())
-    return torch.stack(CA).float(), torch.stack(CB).float()
+            out.append(V * (e > 1e-5 * e.mean()) / (e.clamp_min(0) + 1e-2 * e.clamp_min(0).mean()).sqrt())
+    hosts[0].bases[key] = torch.stack(CA).float(), torch.stack(CB).float()
+    return hosts[0].bases[key]
 
 
 def build(h: Host, a: torch.Tensor, b: torch.Tensor, free: bool = False) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -256,9 +314,11 @@ class Weights(torch.nn.Module):
             self.register_buffer("CA", CA.to(h.dev)); self.register_buffer("CB", CB.to(h.dev))
 
     def shipped(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """b is divided by the root of its width: one Adam step then moves an add vector by about lr times the size of the host's activations."""
+        b = self.b / math.sqrt(self.b.shape[-1])
         if self.arm == "free":
-            return self.a, self.b
-        return self.a @ self.CA.mT, self.b @ self.CB.mT
+            return self.a, b
+        return self.a @ self.CA.mT, b @ self.CB.mT
 
 
 # ---------------------------------------------------------------- fitting
@@ -291,6 +351,8 @@ def batches(hosts: list[Host], epochs: int, size: int, seed: int) -> list[tuple[
 def fit(a: argparse.Namespace) -> None:
     t0 = time.time()
     hosts = open_hosts(a.hosts)
+    for h in hosts:
+        h.nudge = None
     texts = json.loads(Path(a.texts).read_text())
     if a.arm == "lora":
         from src.compiler.rank_adapter import attach_rank_adapters
@@ -304,6 +366,8 @@ def fit(a: argparse.Namespace) -> None:
         W = Weights(a.arm, hosts, a.rank, a.depths, a.seed)
         params = [W.a, W.b]
     plan = batches(hosts, a.epochs, 16, a.seed)
+    if a.steps:
+        plan = plan[:a.steps]  # a trial run, not a result
     opt, warm = torch.optim.Adam(params, lr=a.lr), max(1, len(plan) // 10)
     print(f"{a.arm} {sum(p.numel() for p in params)} numbers, {len(plan)} steps, ready after {time.time() - t0:.0f}s", flush=True)
     log, t1 = [], time.time()
@@ -335,71 +399,111 @@ def fit(a: argparse.Namespace) -> None:
         state["lora"] = {k: (m.lora_A.detach().cpu(), m.lora_B.detach().cpu()) for k, m in ad.items()}
     else:
         state["a"], state["b"] = (t.detach().cpu() for t in W.shipped())
-    torch.save(state, out.with_suffix(".pt"))
+    torch.save(state, f"{out}.pt")  # not with_suffix: names hold learning rates with dots
     res = {"arm": a.arm, "lr": a.lr, "seed": a.seed, "rank": a.rank, "depths": a.depths, "epochs": a.epochs, "train_seconds": round(time.time() - t1),
-           "loss": log, "choice": {}}
+           "loss": log, "choice": {}, "seen": {}}
     for h in hosts:
         if W is not None:
             with torch.no_grad():
                 h.nudge = build(h, *W.shipped(), free=a.arm == "free")
-        res["choice"][h.repo] = round(closed(h.score("choice", 2 * a.pass_tokens)), 2)
-    out.with_suffix(".json").write_text(json.dumps(res))
+        for k in ("choice", "seen"):
+            res[k][h.repo] = round(closed(h.score(k, 2 * a.pass_tokens)), 2)
+        h.nudge = None
+    if W is None:
+        unwrap(hosts[0].body)
+    Path(f"{out}.json").write_text(json.dumps(res))
     print("CHOICE", json.dumps({k: v for k, v in res.items() if k != "loss"}), f"{time.time() - t0:.0f}s in all", flush=True)
 
 
+def unwrap(body: torch.nn.Module) -> None:
+    """Take the old adapter off again."""
+    from src.compiler.rank_adapter import RankKLinear
+
+    for m in list(body.modules()):
+        for k, c in list(m.named_children()):
+            if isinstance(c, RankKLinear):
+                setattr(m, k, c.base)
+
+
 # ---------------------------------------------------------------- testing
-def install(h: Host, state: dict, shuffle: int | None = None) -> None:
-    """Plug a file into a host. shuffle: give every word another word's weights (what is left then is not the recipe)."""
+def install(h: Host, state: dict, shuffle: int | None = None, size: float = 1.0) -> None:
+    """Plug a file into a host. shuffle: every word gets another word's weights, and every add vector keeps its real length times `size`.
+
+    Without that length the shuffled add vectors come out several times too long and any file would look useless when shuffled."""
     if state["arm"] == "lora":
-        raise SystemExit("lora files are tested in a host of their own")
+        raise SystemExit("lora files are not built from a scan")
     h.scan(state["texts"])
     a, b = state["a"], state["b"]
-    if shuffle is not None:
-        p = torch.randperm(a.shape[-1], generator=torch.Generator().manual_seed(shuffle)); a, b = a[..., p], b[..., p]
     with torch.no_grad():
         h.nudge = build(h, a, b, free=state["arm"] == "free")
+        if shuffle is not None:
+            p = torch.randperm(a.shape[-1], generator=torch.Generator().manual_seed(shuffle)); real = h.nudge[2].norm(dim=-1, keepdim=True)
+            mean, A, B = build(h, a[..., p], b[..., p]); h.nudge = (mean, A, B / B.norm(dim=-1, keepdim=True).clamp_min(1e-12) * real * size)
 
 
 def test(a: argparse.Namespace) -> None:
+    """Scores files on the test problems. --shuffles N also scores N shuffles of every word file at full, half and quarter size."""
     out = {}
     for spec in a.hosts:
-        h = open_hosts([spec])[0]
-        for f in sorted(a.files, key=lambda f: torch.load(f, weights_only=False, map_location="cpu", mmap=True)["arm"] == "lora"):  # lora last: it changes the host
-            state = torch.load(f, weights_only=False, map_location="cpu")
+        h = open_hosts([spec])[0]; h.nudge = None
+
+        def add(tag: str, state: dict) -> None:
+            rows = h.score("test", 2 * a.pass_tokens)
+            r = {"host": h.repo, "file": tag, "arm": state["arm"], "closed": round(closed(rows), 2), "ci95": interval(rows),
+                 "kl_plain": round(sum(x[2] for x in rows) / sum(x[3] for x in rows), 5), "answers": len(rows)}
+            out[f"{h.repo}|{tag}"] = r | {"rows": rows}
+            print("TEST", json.dumps(r), flush=True)
+        for f in a.files:
+            state, name = torch.load(f, weights_only=False, map_location="cpu"), Path(f).name.removesuffix(".pt")
             if state["arm"] == "lora":
-                from src.compiler.rank_adapter import RankKLinear, attach_rank_adapters
-                h.nudge = None
-                if not any(isinstance(m, RankKLinear) for m in h.body.modules()):
-                    ad = attach_rank_adapters(h.body, rank=1)
+                from src.compiler.rank_adapter import attach_rank_adapters
+                ad = attach_rank_adapters(h.body, rank=1)
                 assert set(ad) == set(state["lora"]), "the adapter belongs to another host"
                 with torch.no_grad():
                     for k, (x, y) in state["lora"].items():
                         ad[k].lora_A.copy_(x); ad[k].lora_B.copy_(y)
-                runs = {"": None}
-            else:
-                runs = {"": None} if state["arm"] == "free" else {"": None, "_shuffled": 0}
-            for tag, sh in runs.items():
-                if state["arm"] != "lora":
-                    install(h, state, sh)
-                rows = h.score("test", 2 * a.pass_tokens)
-                r = {"host": h.repo, "file": Path(f).stem + tag, "arm": state["arm"] + tag, "closed": round(closed(rows), 2), "ci95": interval(rows),
-                     "kl_plain": round(sum(x[2] for x in rows) / sum(x[3] for x in rows), 5), "answers": len(rows)}
-                out[f"{h.repo}|{r['file']}"] = r | {"rows": rows}
-                print("TEST", json.dumps(r), flush=True)
+                add(name, state); unwrap(h.body)
+                continue
+            install(h, state); add(name, state)
+            for n in range(a.shuffles if state["arm"] in ("words", "layer") else 0):
+                for size in (1.0, 0.5, 0.25):
+                    install(h, state, n, size); add(f"{name}|shuffle{n}x{size:g}", state)
+            h.nudge = None
         del h; torch.cuda.empty_cache()
     Path(a.out).write_text(json.dumps(out))
 
 
 # ---------------------------------------------------------------- preparation
+OPEN: dict[str, Host] | None = None  # `serve` keeps its hosts here
+
+
 def open_hosts(specs: list[str]) -> list[Host]:
     """REPO=FOLDER or REPO=FOLDER@cuda:1"""
     out = []
     for s in specs:
-        repo, rest = s.split("=", 1)
-        folder, _, dev = rest.partition("@")
-        h = Host(repo, folder, dev or ("cuda" if torch.cuda.is_available() else "cpu")); h.data()
-        out.append(h)
+        if OPEN is None or s not in OPEN:
+            repo, rest = s.split("=", 1)
+            folder, _, dev = rest.partition("@")
+            h = Host(repo, folder, dev or ("cuda" if torch.cuda.is_available() else "cpu"))
+            if OPEN is not None:
+                OPEN[s] = h
+        else:
+            h = OPEN[s]
+        h.data(); out.append(h)
     return out
+
+
+def serve(_a: argparse.Namespace) -> None:
+    """Runs fits one after another in one process. A failed one leaves clean hosts behind for the next."""
+    global OPEN
+    OPEN = {}
+    for line in sys.stdin:
+        try:
+            a = parser().parse_args(json.loads(line)); a.run(a); bad = 0
+        except (Exception, SystemExit):
+            traceback.print_exc(file=sys.stdout); OPEN.clear(); bad = 1
+        gc.collect(); torch.cuda.empty_cache()
+        print("SERVED", bad, flush=True)
 
 
 @torch.no_grad()
@@ -415,6 +519,7 @@ def prepare(a: argparse.Namespace) -> None:
         np.save(h.folder / "base_lp.npy", out)
         gap = np.abs(np.exp(out[:, 0]) - np.exp(np.load(h.folder / "host.npy", mmap_mode="r")[:, 0].astype(np.float32))) if (h.folder / "host.npy").exists() else np.zeros(1)
         print(f"PREPARED {h.repo}: {len(out)} places, likeliest token's probability off by {gap.mean():.4f} on average from the cache, worst {gap.max():.3f}", flush=True)
+        h.data(); print(f"NOISE {h.repo}: a host without any nudge scores {closed(h.score('choice', a.pass_tokens)):.2f}% (0 but for rounding)", flush=True)
 
 
 def texts(a: argparse.Namespace) -> None:
@@ -438,7 +543,7 @@ def texts(a: argparse.Namespace) -> None:
     Path(a.out).write_text(json.dumps(out)); print(len(out), "texts", sum(len(t["ends"]) for t in out), "marked words", Path(a.out).stat().st_size, "bytes")
 
 
-def main() -> None:
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(required=True)
     p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out"); p.add_argument("--per-text", type=int, default=64)
     p.add_argument("--n-texts", type=int, default=16); p.add_argument("--source", default="results/adapters_v2/7b_1.7b/cache_rollouts_teacher_f16_s42_m2048_n1024.pt")
@@ -446,10 +551,15 @@ def main() -> None:
     p = sub.add_parser("fit"); p.set_defaults(run=fit); p.add_argument("--arm", choices=("words", "layer", "free", "lora"), required=True)
     p.add_argument("--hosts", nargs="+", required=True); p.add_argument("--texts", required=True); p.add_argument("--lr", type=float, required=True)
     p.add_argument("--out", required=True); p.add_argument("--rank", type=int, default=8); p.add_argument("--depths", type=int, default=12)
-    p.add_argument("--epochs", type=int, default=3); p.add_argument("--seed", type=int, default=0); p.add_argument("--pass-tokens", type=int, default=6000)
+    p.add_argument("--epochs", type=int, default=3); p.add_argument("--steps", type=int, default=0); p.add_argument("--seed", type=int, default=0); p.add_argument("--pass-tokens", type=int, default=6000)
     p = sub.add_parser("test"); p.set_defaults(run=test); p.add_argument("files", nargs="+"); p.add_argument("--hosts", nargs="+", required=True)
-    p.add_argument("--out", required=True); p.add_argument("--pass-tokens", type=int, default=6000)
-    a = ap.parse_args(); a.run(a)
+    p.add_argument("--shuffles", type=int, default=0); p.add_argument("--out", required=True); p.add_argument("--pass-tokens", type=int, default=6000)
+    p = sub.add_parser("serve"); p.set_defaults(run=serve)
+    return ap
+
+
+def main() -> None:
+    a = parser().parse_args(); a.run(a)
 
 
 if __name__ == "__main__":

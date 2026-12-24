@@ -86,7 +86,7 @@ def ready(tmp_path, monkeypatch):
 
 
 def args(r, arm, hosts, out, **kw):
-    return SimpleNamespace(**dict(arm=arm, hosts=hosts, texts=r.texts, lr=0.01, out=str(r.tmp / out), rank=2, depths=2, epochs=3, seed=0, pass_tokens=256) | kw)
+    return SimpleNamespace(**dict(arm=arm, hosts=hosts, texts=r.texts, lr=0.01, out=str(r.tmp / out), rank=2, depths=2, epochs=3, seed=0, steps=0, pass_tokens=256) | kw)
 
 
 def test_kl_by_hand_and_batching(ready):
@@ -165,23 +165,124 @@ def test_fit_then_test(ready, arm, hosts):
     G.fit(args(ready, arm, hosts, "run", lr=0.003 if len(hosts) > 1 else 0.01)); res = json.loads((ready.tmp / "run.json").read_text())
     n = len(res["loss"]) // 3; first, last = (np.mean([x[1] for x in q]) for q in (res["loss"][:n], res["loss"][-n:]))
     assert last < first and all(v > 0 for v in res["choice"].values()), res["choice"]
-    G.test(SimpleNamespace(files=[str(ready.tmp / "run.pt")], hosts=["qwen", "llama"] if arm == "words" else hosts, out=str(ready.tmp / "o.json"), pass_tokens=64))
+    G.test(SimpleNamespace(files=[str(ready.tmp / "run.pt")], hosts=["qwen", "llama"] if arm == "words" else hosts, out=str(ready.tmp / "o.json"), pass_tokens=64, shuffles=2))
     out = json.loads((ready.tmp / "o.json").read_text())
+    if arm != "free":  # a file whose words are shuffled closes little at any size, and its add vectors keep their real length
+        fake = [v["closed"] for k, v in out.items() if k.startswith("qwen|run|shuffle")]
+        assert len(fake) == 6 and max(fake) < 0.5 * out["qwen|run"]["closed"], (fake, out["qwen|run"]["closed"])
     assert {r[0] for v in out.values() for r in v["rows"]} == set(range(6))  # the test problems and no others
     h = ready.open(["qwen"])[0]; state = torch.load(ready.tmp / "run.pt", weights_only=False); G.install(h, state)
     assert abs(G.closed(h.score("choice", 128)) - res["choice"]["qwen"]) < 0.02  # the file alone rebuilds the trained nudges
     assert out["qwen|run"]["ci95"][0] <= out["qwen|run"]["closed"] <= out["qwen|run"]["ci95"][1]
 
 
-def test_lora_last(ready):
+def test_lora_and_nudges_on_one_host(ready):
     G.fit(args(ready, "free", ["qwen"], "f")); G.fit(args(ready, "lora", ["qwen"], "l", lr=0.003))
-    m = ready.open(["qwen"])[0].lm
-    for x in m.modules():  # start the test from a clean host, as a new process does
-        for k, c in list(x.named_children()):
-            if type(c).__name__ == "RankKLinear":
-                setattr(x, k, c.base)
-    G.test(SimpleNamespace(files=[str(ready.tmp / "l.pt"), str(ready.tmp / "f.pt")], hosts=["qwen"], out=str(ready.tmp / "o.json"), pass_tokens=64))
-    out = json.loads((ready.tmp / "o.json").read_text()); assert list(out) == ["qwen|f", "qwen|l"] and out["qwen|l"]["closed"] > 0
+    assert not any(type(x).__name__ == "RankKLinear" for x in ready.open(["qwen"])[0].lm.modules())  # fit leaves a clean host
+    G.test(SimpleNamespace(files=[str(ready.tmp / "l.pt"), str(ready.tmp / "f.pt")], hosts=["qwen"], out=str(ready.tmp / "o.json"), pass_tokens=64, shuffles=0))
+    out = json.loads((ready.tmp / "o.json").read_text()); assert set(out) == {"qwen|f", "qwen|l"} and out["qwen|l"]["closed"] > 0
+
+
+def test_head_against_autograd():
+    """TopLogZ gives the log-probs and gradients of the plain formula, with a bias and a logit scale."""
+    g = torch.Generator().manual_seed(0); h, W, bias = torch.randn(50, 32, generator=g).double(), torch.randn(V, 32, generator=g).double(), torch.randn(V, generator=g).double()
+    top, w = torch.randint(0, V, (50, 32), generator=g), torch.randn(50, 32, generator=g); out = []
+    for fast in (True, False):
+        x = h.float().requires_grad_()
+        if fast:
+            lt, lz = G.TopLogZ.apply(x, top, W.float(), bias.float(), 0.5, 7)
+        else:
+            lg = (x @ W.float().T + bias.float()) * 0.5; lt, lz = lg.gather(-1, top), lg.logsumexp(-1)
+        ((lt * w).sum() + (lz * w[:, 0]).sum()).backward(); out.append((lt.detach(), lz.detach(), x.grad))
+    for a, b in zip(*out):
+        assert torch.allclose(a, b, rtol=1e-4, atol=1e-4)
+
+
+def test_serve_is_the_same_as_separate_runs(ready, monkeypatch, capsys):
+    """Fits in one process, scans and bases shared and a broken one in between, write the same files as fits on their own."""
+    import io
+
+    def words(arm, out, lr, hosts=("qwen",)):
+        return ["fit", "--arm", arm, "--hosts", *hosts, "--texts", ready.texts, "--lr", str(lr), "--out", str(ready.tmp / out), "--rank", "2", "--depths", "2", "--pass-tokens", "256", "--epochs", "1"]
+    jobs = [("words", 0.01), ("layer", 0.01), ("lora", 0.003), ("words", 0.003), ("free", 0.01)]
+    for i, (arm, lr) in enumerate(jobs):
+        h = ready.open(["qwen"])[0]; h.scans, h.bases = {}, {}; a = G.parser().parse_args(words(arm, f"one{i}", lr)); a.run(a)
+    h.scans, h.bases = {}, {}; lines = [words(arm, f"many{i}", lr) for i, (arm, lr) in enumerate(jobs)]; lines.insert(1, ["fit", "--arm", "nonsense"])
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(map(json.dumps, lines)) + "\n")); capsys.readouterr(); G.serve(None); G.OPEN = None
+    assert [x for x in capsys.readouterr().out.splitlines() if x.startswith("SERVED")] == ["SERVED 0", "SERVED 1"] + ["SERVED 0"] * 4
+    for i, (arm, _) in enumerate(jobs):
+        x, y = (torch.load(ready.tmp / f"{k}{i}.pt", weights_only=False) for k in ("one", "many"))
+        if arm == "lora":
+            assert all(torch.equal(p, q) for k in x["lora"] for p, q in zip(x["lora"][k], y["lora"][k]))
+        else:
+            assert torch.equal(x["a"], y["a"]) and torch.equal(x["b"], y["b"])
+
+
+def test_words_that_move_no_host_get_no_weight(ready):
+    """80 marked words in a host of width 32: at least 48 mixes of words are invisible there and must not be shipped."""
+    G.fit(args(ready, "layer", ["qwen"], "w", epochs=1)); h = ready.open(["qwen"])[0]; h.scan(json.loads(Path(ready.texts).read_text()))
+    f = torch.load(ready.tmp / "w.pt", weights_only=False)
+    for l in range(3):
+        seen = torch.linalg.svd(h.EB[l].double(), full_matrices=False); Q = seen.U[:, seen.S > 1e-4 * seen.S[0]]
+        for x in (f["a"][l].double(), f["b"][l].double()):
+            assert (x - x @ Q @ Q.T).norm() < 0.02 * x.norm()
+
+
+def test_shuffled_lengths(ready):
+    h = ready.open(["qwen"])[0]; s = {"arm": "words", "texts": texts(), "a": torch.randn(2, 2, 80), "b": torch.randn(2, 2, 80)}
+    G.install(h, s); real = h.nudge[2]; G.install(h, s, 1, 0.5); assert torch.allclose(h.nudge[2].norm(dim=-1), real.norm(dim=-1) / 2, rtol=1e-4) and not torch.allclose(h.nudge[2] * 2, real, rtol=0.1)
+
+
+def test_bf16_agrees(ready):
+    """The GPU runs in bf16: the plain host must score about 0 there, and the gradient must point the same way as in fp32."""
+    h = ready.open(["qwen"])[0]; h.scan(texts()); W = G.Weights("words", [h], 2, 2, 0); b = h.batch([14, 15, 16]); g = []
+    with torch.no_grad():
+        W.b.normal_(0, 1)
+    for t in (torch.float32, torch.bfloat16):
+        h.lm.to(t); W.zero_grad(); h.nudge = G.build(h, *W.shipped()); h.kl(b).sum().backward(); g.append(torch.cat([W.a.grad.flatten(), W.b.grad.flatten()]))
+    h.nudge = None; noise = G.closed(h.score("choice", 64)); h.lm.float()
+    assert torch.cosine_similarity(*g, 0) > 0.99 and abs(noise) < 3, noise
+
+
+WRAP = """
+import sys; sys.path[:0] = [{tests!r}]
+from pathlib import Path
+import test_gadget as T, gadget as G
+real = G.Host
+def small(specs):
+    out = []
+    for s in specs:
+        if G.OPEN is not None and s in G.OPEN: h = G.OPEN[s]
+        else:
+            f = Path({tmp!r}) / "qwen0"
+            if not f.exists(): T.write_data(f, T.model("qwen"), n=60)
+            h = T.host("qwen", Path({tmp!r}))
+            if G.OPEN is not None: G.OPEN[s] = h
+        h.data(); out.append(h)
+    return out
+G.open_hosts = small; real_fit = G.fit
+def fit(a):
+    a.rank, a.depths, a.pass_tokens = 2, 2, 256
+    flag = Path({tmp!r}) / "broke"
+    if a.arm == "words" and a.lr == 0.001 and not flag.exists(): flag.write_text(""); import os; os._exit(9)
+    real_fit(a)
+G.fit = fit; G.main()
+"""
+
+
+def test_queue_from_grid_to_verdict(tmp_path):
+    """The real fits on a tiny host through the real queue, with one process that dies on the way."""
+    import os
+    import subprocess
+
+    (tmp_path / "w.py").write_text(WRAP.format(tests=str(ROOT / "tests"), tmp=str(tmp_path))); (tmp_path / "t.json").write_text(json.dumps(texts())); t = str(tmp_path / "t.json")
+    env = os.environ | {"GADGET_CMD": f"{sys.executable} {tmp_path / 'w.py'}", "OMP_NUM_THREADS": "1"}; q = str(ROOT / "scripts/gadget_step1.py"); o = str(tmp_path / "o")
+    r = subprocess.run([sys.executable, q, "run", "x=y", "--texts", t, t, "--out", o, "--gpus", "2", "--arms", "lora", "words"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and "broke: words_lr0.001_s0 attempt 1" in r.stdout and "failed runs: []" in r.stdout and "NOISE" in r.stdout, r.stdout + r.stderr
+    r = subprocess.run([sys.executable, q, "verdict", o, "--out", str(tmp_path / "v.json")], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    v = json.loads((tmp_path / "v.json").read_text()); assert all(len(x["per_seed"]) == 3 for x in v["arms"].values()) and len(v["checks"]["shuffled"]["all"]) == 9
+    c = v["checks"]["words_against_the_old_adapter"]; assert c["ci95"][0] <= c["percent"] <= c["ci95"][1] and abs(c["percent"] - 100 * v["arms"]["words"]["closed"] / v["arms"]["lora"]["closed"]) < 0.5
+    tried = json.loads((tmp_path / "o/choice.json").read_text())["lora"]["tried"]; assert len(tried) >= 4 and {f"lora_lr{float(k):g}_s0.pt" for k in tried} <= {f.name for f in (tmp_path / "o/runs").iterdir()}
 
 
 def test_splits_and_batches(ready):
