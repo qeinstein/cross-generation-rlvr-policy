@@ -346,14 +346,19 @@ def test_step2_verdict(tmp_path):
         (runs / f"test_{name}.json").write_text(json.dumps({k: v for x in f for k, v in x.items()}))
     def three(name, h, v, still):
         return [file(f"{name}_lr0.0003_s{s}{e}", h, x) for s in range(3) for e, x in (("", v), ("|steady", still))]
-    j = three("joint", "new/x", 18, 6); write("unseen", *three("own_unseen", "new/x", 30, 9), *j[2:]); write("unseen_shuffled", *j[:2], file("joint_lr0.0003_s0|shuffle0x1", "new/x", -2.0))
+    j = three("joint", "new/x", 18, 6); write("unseen", *three("own_unseen", "new/x", 30, 9), *j[2:]); write("unseen_shuffled", *j[:2], *[file(f"joint_lr0.0003_s0|shuffle{n}x{z:g}", "new/x", -2.0) for n in range(3) for z in (1, 0.5, 0.25)])
     write("unseen_one_family", *three("own_0", "new/x", 3, 40), *three("own_1", "new/x", 5, 1))
     write("practice_0", *three("joint", "a/a", 12, 1), *three("own_0", "a/a", 24, 1)); write("practice_1", *three("joint", "b/b", 21, 1), *three("own_1", "b/b", 28, 1))
     (tmp_path / "o/choice.json").write_text(json.dumps({"joint": {"hosts": ["a/a=q@cuda:0", "b/b=r@cuda:1"]}, "own_unseen": {"hosts": ["new/x=s"]}})); (tmp_path / "o/join.json").write_text('{"new/x": {"no_shift_percent": 8.5}}')
-    r = subprocess.run([sys.executable, str(ROOT / "scripts/gadget_step2.py"), "verdict", str(tmp_path / "o"), "--out", str(tmp_path / "v.json")], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    ask = [sys.executable, str(ROOT / "scripts/gadget_step2.py"), "verdict", str(tmp_path / "o"), "--out", str(tmp_path / "v.json")]
+    r = subprocess.run(ask, capture_output=True, text=True); assert r.returncode == 0, r.stderr
     v = json.loads((tmp_path / "v.json").read_text()); c = v["checks"]; assert v["data"]["new/x"]["no_shift_percent"] == 8.5
     assert c["unseen"]["percent"] == 60 and c["unseen"]["pass"] and c["practice"]["each"] == {"a/a": 50.0, "b/b": 75.0} and c["practice"]["percent"] == 62.5 and not c["practice"]["pass"] and c["shuffled"]["pass"]
-    assert (c["better_than_one_family"]["against"], c["better_than_one_family"]["points"]) == ("only_b/b", 13) and c["better_than_always_on"]["points"] == 12 and c["better_than_always_on"]["pass"]
+    assert (c["better_than_one_family"]["against"], c["better_than_one_family"]["points"]) == ("only_b/b", 13) and c["better_than_always_on"]["points"] == 12 and c["better_than_always_on"]["pass"] and c["better_than_always_on"]["it_reaches_percent_of_joint"] == 33.3
+    write("unseen", *three("own_unseen", "new/x", -9, -9), *three("joint", "new/x", -6, -7)[2:]); write("unseen_shuffled", *three("joint", "new/x", -6, -7)[:2], *[file(f"joint_lr0.0003_s0|shuffle{n}x{z:g}", "new/x", -8.0) for n in range(3) for z in (1, 0.5, 0.25)])
+    assert subprocess.run(ask, capture_output=True).returncode == 0 and not json.loads((tmp_path / "v.json").read_text())["checks"]["unseen"]["pass"]  # both files harm the host: 67% of nothing
+    write("unseen_shuffled", *three("joint", "new/x", 18, 6)[:2]); r = subprocess.run(ask, capture_output=True, text=True); assert r.returncode != 0 and "shuffles" in r.stderr
+    (runs / "test_practice_1.json").unlink(); r = subprocess.run(ask, capture_output=True, text=True); assert r.returncode != 0 and "b/b|joint" in r.stderr
 
 
 def test_signal_size_comes_from_the_unmarked_texts(ready):

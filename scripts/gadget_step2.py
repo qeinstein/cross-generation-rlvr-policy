@@ -140,19 +140,26 @@ def verdict(a: argparse.Namespace) -> None:
         return [r for k, r in sorted(T[host].items()) if k.startswith(start) and k.partition("|")[2] == end]
     ci = lambda x: [round(float(v), 2) for v in np.percentile(x, [2.5, 97.5])]  # noqa: E731
     ratios, boots = [], []
+    need = [(unseen, k, e) for k in ("joint", "own_unseen", *(f"own_{i}" for i in range(len(practice)))) for e in ("", "steady")] + [(h, k, e) for i, h in enumerate(practice) for k in ("joint", f"own_{i}") for e in ("", "steady")]
+    short = {f"{h}|{k}|{e}": n for h, k, e in need if (n := len(pick(h, k + "_", e)) if h in T else 0) != SEEDS}
+    if (n := sum("|shuffle" in k for k in T.get(unseen, {}))) != 3 * SHUFFLES:
+        short["shuffles"] = n
+    if short:
+        sys.exit(f"no verdict: files or scores are missing (found, of {SEEDS} seeds or {3 * SHUFFLES} shuffles): {short}")
+    res["runs"] = {k: {x: v.get(x) for x in ("best", "tried", "failed", "still_at_the_end")} for k, v in arms.items()}
+    P = sorted({r[0] for rows in T.values() for f in rows.values() for r in f["rows"]}); idx = draws.integers(0, len(P), (4000, len(P)))  # the same problems are drawn for every host and arm
     for host in [unseen, *practice]:
         home = "own_unseen" if host == unseen else f"own_{practice.index(host)}"
         sets = {"joint": pick(host, "joint_"), "own": pick(host, home + "_"), "joint_always_on": pick(host, "joint_", "steady"), "own_always_on": pick(host, home + "_", "steady")}
         sets |= {f"only_{h}": pick(host, f"own_{i}_") for i, h in enumerate(practice)} if host == unseen else {}
-        P = sorted({r[0] for r in sets["joint"][0]["rows"]}); idx = draws.integers(0, len(P), (4000, len(P)))
         x = {k: table(v, P) for k, v in sets.items() if v}; point = {k: float(share(v.sum(0))) for k, v in x.items()}; boot = {k: share(v[idx].sum(1)) for k, v in x.items()}
         res["closed"][host] = {k: {"closed": round(point[k], 2), "ci95": ci(boot[k]), "per_file": [r["closed"] for r in sets[k]]} for k in x} | {"plain_kl": sets["joint"][0]["kl_plain"]}
         r, b = 100 * point["joint"] / point["own"], 100 * boot["joint"] / boot["own"]; res["closed"][host]["joint_of_own"] = {"percent": round(r, 1), "ci95": ci(b)}
         if host == unseen:
-            res["checks"]["unseen"] = {"percent": round(r, 1), "ci95": ci(b), "bar": 50, "pass": r >= 50, "bar_inside_interval": bool(ci(b)[0] < 50 < ci(b)[1])}
+            res["checks"]["unseen"] = {"percent": round(r, 1), "ci95": ci(b), "bar": 50, "pass": bool(r >= 50 and ci(boot["own"])[0] > 0), "bar_inside_interval": bool(ci(b)[0] < 50 < ci(b)[1])}
             top = max((k for k in x if k.startswith("only_")), key=point.get)  # the best one-family file is picked on these very problems: in its favour
             for name, other in (("better_than_one_family", top), ("better_than_always_on", "joint_always_on")):
-                d = boot["joint"] - boot[other]; res["checks"][name] = {"against": other, "points": round(point["joint"] - point[other], 2), "ci95": ci(d), "pass": bool(ci(d)[0] > 0)}
+                d = boot["joint"] - boot[other]; res["checks"][name] = {"against": other, "it_reaches_percent_of_joint": round(100 * point[other] / point["joint"], 1), "points": round(point["joint"] - point[other], 2), "ci95": ci(d), "pass": bool(ci(d)[0] > 0)}
         else:
             ratios.append(r); boots.append(b)
     m = float(np.mean(ratios)); res["checks"]["practice"] = {"percent": round(m, 1), "ci95": ci(np.mean(boots, 0)), "bar": 70, "pass": m >= 70, "each": dict(zip(practice, np.round(ratios, 1).tolist()))}
@@ -165,7 +172,7 @@ def verdict(a: argparse.Namespace) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(required=True)
     p = sub.add_parser("run"); p.set_defaults(go=run); p.add_argument("--practice", nargs="+", required=True); p.add_argument("--unseen", required=True); p.add_argument("--texts", required=True)
-    p.add_argument("--out", required=True); p.add_argument("--cards", type=int, default=4); p.add_argument("--pass-tokens", type=int, default=6000); p.add_argument("--wide-tokens", type=int, default=4000)
+    p.add_argument("--out", required=True); p.add_argument("--cards", type=int, default=4); p.add_argument("--pass-tokens", type=int, default=3000); p.add_argument("--wide-tokens", type=int, default=4000)
     p = sub.add_parser("verdict"); p.set_defaults(go=verdict); p.add_argument("outs"); p.add_argument("--out", required=True)
     a = ap.parse_args(); a.go(a)
 

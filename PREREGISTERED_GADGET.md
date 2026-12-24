@@ -100,13 +100,17 @@ compared only with itself.
 
 | Check, on the test problems | Pass | If it fails |
 |---|---|---|
-| unseen: joint against Granite's own file, in Granite | at least 50% | practice passes: the recipe does not generalise from four families: more families, or the backward scan. Practice fails too: next row |
+| unseen: joint against Granite's own file, in Granite | at least 50%, and the interval of Granite's own file above zero | practice passes: the recipe does not generalise from four families: more families, or the backward scan. Practice fails too: next row |
 | practice: joint against own, mean over the four practice hosts | at least 70% | one set of word weights cannot serve several families: more words or rank, or weights per kind of host |
 | joint against the best of the four one-family files, in Granite | 95% interval above zero | several families add nothing; say so |
 | joint against itself with every signal held at its average (always on), in Granite | 95% interval above zero | the file does not read the new host: what moved is a constant push |
 | word weights shuffled, best of 3 shuffles at 3 sizes, in Granite | at most 5% | a leak or a bug: stop and find it |
 
-The best one-family file is picked on the test problems themselves, which can only help it. A check passes on the ratio or the difference itself with
+The always-on version holds every signal at its average over Granite's own answers to the choice problems. The share of joint that it reaches is
+reported next to the check: a pass only says that reading adds something, not that it does most of the work. The best one-family file is picked on the
+test problems themselves, which can only help it; its learning rate is fixed, while joint had three to five to choose from. In joint, a host with
+fewer answers starts again and so sees them more often than alone. If Granite's own best rate is left at the end of its grid, the 50% bar is called
+too easy. The verdict is refused if any seed, always-on score or shuffle is missing. A check passes on the ratio or the difference itself with
 the interval reported (problems drawn again, the same for both arms); a bar inside the interval of `unseen` is also called undecided.
 
 All five pass: go on to 3B hosts and right answers. `unseen` fails: no accuracy test, and the claim "any model" is not made.
@@ -122,3 +126,6 @@ trained as a constant push would do (the always-on control only takes the readin
 - StableLM lists packed numbers that it never writes; they no longer change the shift of ordinary digits.
 - All hosts read one prompt. Before, only Qwen3 had a chat prompt, and the shared file could have won because of the prompt.
 - Three seeds instead of one for the practice hosts' own files, and all of these files are also scored in Granite.
+- After a second audit (runner, verdict, machine jobs): Granite's own fit takes 3,000 tokens a pass instead of 6,000, because it would have run out of
+  memory; `unseen` cannot pass any more when both files do harm; the `practice` interval draws the same problems for all hosts. The code was tried
+  with OLMo 2 and StableLM, small stand-in teachers and 25 training steps; the choice scores of those runs say nothing about the real shift.

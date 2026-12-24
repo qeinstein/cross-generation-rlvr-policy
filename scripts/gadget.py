@@ -430,7 +430,7 @@ def fit(a: argparse.Namespace) -> None:
     where: dict[str, list[int]] = {}
     for k, h in enumerate(hosts):
         where.setdefault(str(h.dev), []).append(k)
-    pool = ThreadPoolExecutor(len(where))
+    pool = ThreadPoolExecutor(len(where), initializer=lambda: setattr(torch._dynamo.config, "recompile_limit", 64))  # the setting belongs to a thread
     log, t1 = [], time.time()
     for step, now in enumerate(plan):
         for g in opt.param_groups:
