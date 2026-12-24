@@ -71,3 +71,54 @@ For scale, on the same test problems a temperature closed 1%, a fixed push per w
 The files hold 0.8 MB (words), 1.6 MB (2,048 words) and 4.5 MB (lora). No best rate was left at the end of its grid and no run failed.
 
 What this does not show: that a file works in a model it was not trained in, or any gain in right answers. It is one host and one RL teacher.
+
+## Step 2: does one file work in a model family it has never met? (written 2026-12-24, before any run with the real teachers)
+
+Code: `scripts/gadget_data.py`, `scripts/gadget.py`, `scripts/gadget_step2.py`, job `scripts/gpu_queue/gadget/step2.sh`.
+
+Practice hosts: Qwen3-1.7B, SmolLM2-1.7B, OLMo-2-1B, StableLM-2-1.6B (all base models). Unseen host: Granite-3.3-2B base. It was named before any
+answer was drawn and plays no part in training, learning rates or stopping of the shared file. RL shift: Qwen2.5-7B SimpleRL minus Qwen2.5-7B.
+
+Data: every host answers the same 1,024 problems once (temperature 1, top-p 0.95, at most 2,048 tokens) from the same plain prompt; Qwen3's answers
+of step 1 came from a chat prompt and are not used. Problems 0-127 test, 128-191 choice, the rest fit, as in step 1. A host is good enough if at
+least 700 answers are left after cleaning, at most 25% of its places have no shift, and its plain KL is at least 0.02. If one is not, the job stops
+before any training, and the replacement is written here first.
+
+The file: 16 texts with 1,024 marked words (step 1: twice as many words gave +0.2 points), rank 8, 12 depths. New since step 1: 8 more texts without
+marked words, on which a host measures the size of its signals. Three epochs; every step holds one batch of 16 answers from each training host, and
+hosts count by the share they have closed.
+
+| Arm | Trained in | Learning rates | Seeds |
+|---|---|---|---|
+| joint | all four practice hosts | 1e-4, 3e-4, 1e-3 | 3 |
+| own, unseen host | Granite alone: what there is to reach | 1e-4, 3e-4, 1e-3 | 3 |
+| own, each practice host | that host alone | 3e-4, step 1's best (its neighbours lost 2 points) | 3 |
+
+Learning rates are compared with seed 0 on the choice problems of the hosts an arm trains on; the grid grows as in step 1. Every chosen file is
+scored once on the test problems, and the three seeds count together. Score as in step 1. Hosts differ in how many places have a shift, so a host is
+compared only with itself.
+
+| Check, on the test problems | Pass | If it fails |
+|---|---|---|
+| unseen: joint against Granite's own file, in Granite | at least 50% | practice passes: the recipe does not generalise from four families: more families, or the backward scan. Practice fails too: next row |
+| practice: joint against own, mean over the four practice hosts | at least 70% | one set of word weights cannot serve several families: more words or rank, or weights per kind of host |
+| joint against the best of the four one-family files, in Granite | 95% interval above zero | several families add nothing; say so |
+| joint against itself with every signal held at its average (always on), in Granite | 95% interval above zero | the file does not read the new host: what moved is a constant push |
+| word weights shuffled, best of 3 shuffles at 3 sizes, in Granite | at most 5% | a leak or a bug: stop and find it |
+
+The best one-family file is picked on the test problems themselves, which can only help it. A check passes on the ratio or the difference itself with
+the interval reported (problems drawn again, the same for both arms); a bar inside the interval of `unseen` is also called undecided.
+
+All five pass: go on to 3B hosts and right answers. `unseen` fails: no accuracy test, and the claim "any model" is not made.
+
+What a pass does not show, and is not claimed from it: more right answers; other unseen families than this one (one family is one sample, and the
+interval covers problems only); other widths than 2,048, which all five hosts share; that another teacher's shift would travel as well; how a file
+trained as a constant push would do (the always-on control only takes the reading out of a finished file).
+
+### Changes on 2026-12-24, before any run, no score read (audit of the data code)
+
+- A stop string shares its first token with the end of the answer in some tokenizers ("}\n\n"); the end is now kept. OLMo 2 and StableLM would have
+  learnt to stop inside an open box.
+- StableLM lists packed numbers that it never writes; they no longer change the shift of ordinary digits.
+- All hosts read one prompt. Before, only Qwen3 had a chat prompt, and the shared file could have won because of the prompt.
+- Three seeds instead of one for the practice hosts' own files, and all of these files are also scored in Granite.
