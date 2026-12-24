@@ -292,6 +292,68 @@ def test_queue_from_grid_to_verdict(tmp_path):
     tried = json.loads((tmp_path / "o/choice.json").read_text())["lora"]["tried"]; assert len(tried) >= 4 and {f"lora_lr{float(k):g}_s0.pt" for k in tried} <= {f.name for f in (tmp_path / "o/runs").iterdir()}
 
 
+WRAP2 = """
+import sys; sys.path[:0] = [{tests!r}]
+from pathlib import Path
+import test_gadget as T, gadget as G
+def small(specs):
+    out = []
+    for s in specs:
+        if G.OPEN is not None and s in G.OPEN: h = G.OPEN[s]
+        else:
+            kind = s.split("=")[0]; seed = 1 if "old" in s else 0
+            kw = dict(seed=seed) if kind == "qwen" else dict(d=48, L=5, seed=seed)
+            f = Path({tmp!r}) / (kind + str(seed))
+            if not f.exists(): T.write_data(f, T.model(kind, **kw), n=60)
+            h = T.host(kind, Path({tmp!r}), tok=2 if kind == "qwen" else 3, **kw)
+            if G.OPEN is not None: G.OPEN[s] = h
+        h.data(); out.append(h)
+    return out
+G.open_hosts = small; real_fit = G.fit
+def fit(a):
+    a.rank, a.depths = 2, 2; real_fit(a)
+G.fit = fit; G.main()
+"""
+
+
+def test_several_families_from_grid_to_verdict(tmp_path):
+    """Step 2 on tiny hosts: joint runs on a pair of cards, one-host runs side by side, every file scored where the rules say."""
+    import os
+    import subprocess
+
+    (tmp_path / "w.py").write_text(WRAP2.format(tests=str(ROOT / "tests"), tmp=str(tmp_path))); (tmp_path / "t.json").write_text(json.dumps(texts())); w = [sys.executable, str(tmp_path / "w.py")]
+    env = os.environ | {"GADGET_CMD": " ".join(w), "OMP_NUM_THREADS": "1"}; q = str(ROOT / "scripts/gadget_step2.py"); o = tmp_path / "o"
+    assert subprocess.run([*w, "prepare", "qwen=a", "llama=b", "llama=old", "--pass-tokens", "256"], env=env, capture_output=True).returncode == 0
+    r = subprocess.run([*w, "fit", "--arm", "words", "--hosts", "qwen=a", "--texts", str(tmp_path / "t.json"), "--lr", "0.003", "--out", str(tmp_path / "words_lr0.003_s0")], env=env, capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    r = subprocess.run([sys.executable, q, "run", "--practice", "qwen=a", "llama=b", "--unseen", "llama=old", "--texts", str(tmp_path / "t.json"), "--known", "0", "--old", str(tmp_path / "words_lr0.003_s0.pt"),
+                        "--out", str(o), "--cards", "4", "--pass-tokens", "256", "--wide-tokens", "256"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and "failed runs: []" in r.stdout and "FAILED" not in r.stdout, r.stdout + r.stderr
+    got = json.loads((o / "choice.json").read_text()); assert set(got) == {"joint", "own_unseen", "own_1"} and [h.split("@")[1] for h in got["joint"]["hosts"]] == ["cuda:0", "cuda:1"]
+    run = json.loads((o / "runs" / f"joint_lr{got['joint']['best']:g}_s0.json").read_text()); assert set(run["choice"]) == {"qwen", "llama"}  # the unseen host is nowhere in it
+    t = json.loads((o / "runs/test_unseen_shuffled.json").read_text()); assert len(t) == 10
+    assert len(json.loads((o / "runs/test_unseen.json").read_text())) == 4 and len(json.loads((o / "runs/test_practice_1.json").read_text())) == 5
+
+
+def test_step2_verdict(tmp_path):
+    """Known numbers in, the right ratios and passes out."""
+    import subprocess
+
+    runs = tmp_path / "o/runs"; runs.mkdir(parents=True); one = tmp_path / "step1"; one.mkdir(); H = {"new/x": 30, "a/a": 24, "b/b": 28}
+    def file(name, host, share):
+        return {f"{host}|{name}": {"host": host, "file": name, "arm": "words", "closed": share, "kl_plain": 0.1, "rows": [(p, (1 - share / 100) * (1 + p % 3), 1.0 * (1 + p % 3), 10) for p in range(40)]}}
+    def write(path, *f):
+        path.write_text(json.dumps({k: v for x in f for k, v in x.items()}))
+    joint = lambda h, v: [file(f"joint_lr0.0003_s{s}", h, v) for s in range(3)]  # noqa: E731
+    write(runs / "test_unseen.json", *[file(f"own_unseen_lr0.0003_s{s}", "new/x", 30) for s in range(3)], file("words_lr0.0003_s0", "new/x", 3)); write(runs / "test_unseen_joint.json", *joint("new/x", 18)[1:])
+    write(runs / "test_unseen_shuffled.json", joint("new/x", 18)[0], file("joint_lr0.0003_s0|shuffle0x1", "new/x", -2.0))
+    write(runs / "test_practice_0.json", *joint("a/a", 12), file("words_lr0.0003_s0", "a/a", 24)); write(runs / "test_practice_1.json", *joint("b/b", 21), file("own_1_lr0.0003_s0", "b/b", 28), file("words_lr0.0003_s0", "b/b", 2))
+    write(one / "test_words_lr0.0003_s0.json", file("words_lr0.0003_s0", "a/a", 24))
+    (tmp_path / "o/choice.json").write_text(json.dumps({"joint": {"hosts": ["a/a=q@cuda:0", "b/b=r@cuda:1"]}, "own_unseen": {"hosts": ["new/x=s"]}}))
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/gadget_step2.py"), "verdict", str(tmp_path / "o"), "--step1", str(one), "--out", str(tmp_path / "v.json")], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    c = json.loads((tmp_path / "v.json").read_text())["checks"]
+    assert c["unseen"]["percent"] == 60 and c["unseen"]["pass"] and c["better_than_one_family"]["points"] == 15 and c["practice"]["each"] == {"a/a": 50.0, "b/b": 75.0} and c["practice"]["percent"] == 62.5 and not c["practice"]["pass"] and c["shuffled"]["pass"]
+
+
 def test_splits_and_batches(ready):
     h = ready.open(["qwen"])[0]; s = {k: {int(h.prob[i]) for i in h.split(k)} for k in G.SPLITS}
     assert s["test"] == set(range(6)) and s["choice"] == set(range(128, 134)) and min(s["fit"]) == 192
