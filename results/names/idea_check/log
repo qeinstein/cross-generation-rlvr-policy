@@ -1,0 +1,161 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 4759.73it/s]
+PREPARED Qwen/Qwen3-1.7B-Base: 567894 places, likeliest token's probability off by 0.0037 on average from the cache, worst 0.095
+NOISE Qwen/Qwen3-1.7B-Base: a host without any nudge scores -0.01% (0 but for rounding)
+MADE true 472 answers, 409 problems in B, {}
+table {'choice': 10.113175565048726, 'lam': 3, 'rounds': 1, 't': 0.15}
+MADE table 472 answers, 409 problems in B, {"raw_choice": 9.93, "raw_B": 9.89, "best_choice": 10.117528342544702, "size": 0.85, "temperature": 0.0}
+self {"choice": 14.0, "step": 450, "of": 1710, "seed": 0, "k": 512, "r": 128, "lr": 0.0003, "drop": 0.5, "deep": false}
+MADE self 472 answers, 409 problems in B, {"raw_choice": 13.72, "raw_B": 13.41, "best_choice": 13.901803072159325, "size": 0.85, "temperature": 0.0, "echo_choice": 14.07}
+big {"choice": 16.59, "step": 500, "of": 1710, "seed": 0, "k": 512, "r": 128, "lr": 0.0003, "drop": 0.2, "deep": false}
+MADE big 472 answers, 409 problems in B, {"raw_choice": 16.32, "raw_B": 15.45, "best_choice": 16.812092705898163, "size": 0.85, "temperature": 0.0}
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 5485.18it/s]
+lora 1089536 numbers, 78 steps, ready after 7s, host weights [1.0]
+step 0 KL 0.0164 grad 0.022 6s
+step 10 KL 0.0115 grad 0.035 69s
+step 20 KL 0.0085 grad 0.011 130s
+step 30 KL 0.0073 grad 0.008 192s
+step 40 KL 0.0048 grad 0.011 254s
+[W1225 22:33:06.016047240 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 16777216, total: 23659151360).
+[W1225 22:33:17.607528386 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 2097152 bytes (free: 2097152, total: 23659151360).
+step 50 KL 0.0045 grad 0.010 318s
+step 60 KL 0.0046 grad 0.009 373s
+step 70 KL 0.0050 grad 0.010 441s
+CHOICE {"arm": "lora", "lr": 0.0005, "seed": 0, "rank": 8, "depths": 12, "epochs": 3, "train_seconds": 488, "choice": {"Qwen/Qwen3-1.7B-Base": 16.09}, "seen": {"Qwen/Qwen3-1.7B-Base": 72.92}} 531s in all
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 5411.51it/s]
+lora 1089536 numbers, 78 steps, ready after 7s, host weights [1.0]
+step 0 KL 0.0118 grad 0.021 6s
+step 10 KL 0.0082 grad 0.029 69s
+step 20 KL 0.0051 grad 0.008 130s
+step 30 KL 0.0044 grad 0.009 191s
+step 40 KL 0.0025 grad 0.006 253s
+[W1225 22:42:00.168645236 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 14680064, total: 23659151360).
+[W1225 22:42:11.756075782 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 2097152 bytes (free: 2097152, total: 23659151360).
+step 50 KL 0.0024 grad 0.006 317s
+step 60 KL 0.0023 grad 0.007 373s
+step 70 KL 0.0026 grad 0.007 441s
+CHOICE {"arm": "lora", "lr": 0.0005, "seed": 0, "rank": 8, "depths": 12, "epochs": 3, "train_seconds": 487, "choice": {"Qwen/Qwen3-1.7B-Base": 11.25}, "seen": {"Qwen/Qwen3-1.7B-Base": 80.94}} 531s in all
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 5033.09it/s]
+lora 1089536 numbers, 78 steps, ready after 7s, host weights [1.0]
+step 0 KL 0.0887 grad 0.044 6s
+step 10 KL 0.0753 grad 0.040 70s
+step 20 KL 0.0727 grad 0.038 131s
+step 30 KL 0.0642 grad 0.036 192s
+step 40 KL 0.0645 grad 0.032 253s
+[W1225 22:50:53.659027625 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 14680064, total: 23659151360).
+[W1225 22:51:05.151434934 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 2097152 bytes (free: 2097152, total: 23659151360).
+step 50 KL 0.0529 grad 0.038 317s
+step 60 KL 0.0581 grad 0.036 372s
+step 70 KL 0.0621 grad 0.043 440s
+CHOICE {"arm": "lora", "lr": 0.0005, "seed": 0, "rank": 8, "depths": 12, "epochs": 3, "train_seconds": 487, "choice": {"Qwen/Qwen3-1.7B-Base": 37.32}, "seen": {"Qwen/Qwen3-1.7B-Base": 44.37}} 530s in all
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 5208.81it/s]
+lora 1089536 numbers, 78 steps, ready after 7s, host weights [1.0]
+step 0 KL 0.0214 grad 0.024 6s
+step 10 KL 0.0165 grad 0.041 69s
+step 20 KL 0.0127 grad 0.016 131s
+step 30 KL 0.0113 grad 0.012 192s
+step 40 KL 0.0077 grad 0.012 254s
+[W1225 22:59:48.914448038 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 12582912, total: 23659151360).
+[W1225 22:59:59.385075444 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 2097152 bytes (free: 2097152, total: 23659151360).
+step 50 KL 0.0075 grad 0.011 317s
+step 60 KL 0.0076 grad 0.011 373s
+step 70 KL 0.0086 grad 0.012 440s
+CHOICE {"arm": "lora", "lr": 0.0005, "seed": 0, "rank": 8, "depths": 12, "epochs": 3, "train_seconds": 486, "choice": {"Qwen/Qwen3-1.7B-Base": 17.98}, "seen": {"Qwen/Qwen3-1.7B-Base": 66.36}} 530s in all
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 3941.12it/s]
+lora 1089536 numbers, 78 steps, ready after 7s, host weights [1.0]
+step 0 KL 0.0188 grad 0.019 5s
+[W1225 23:04:47.754749757 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 18874368, total: 23659151360).
+step 10 KL 0.0147 grad 0.073 66s
+[W1225 23:05:33.639210360 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 2097152 bytes (free: 2097152, total: 23659151360).
+step 20 KL 0.0089 grad 0.012 130s
+[W1225 23:07:04.539478875 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 8388608, total: 23659151360).
+[W1225 23:07:05.057601249 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 18874368, total: 23659151360).
+Traceback (most recent call last):
+  File "/content/n1/scripts/gadget.py", line 654, in <module>
+    main()
+    ~~~~^^
+  File "/content/n1/scripts/gadget.py", line 650, in main
+    a = parser().parse_args(); a.run(a)
+                               ~~~~~^^^
+  File "/content/n1/scripts/gadget.py", line 457, in fit
+    each = list((pool.map if step > 1 else map)(passes, where.values()))
+  File "/usr/lib/python3.13/concurrent/futures/_base.py", line 625, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.13/concurrent/futures/_base.py", line 318, in _result_or_cancel
+    return fut.result(timeout)
+           ~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/concurrent/futures/_base.py", line 460, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.13/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "/content/n1/scripts/gadget.py", line 451, in passes
+    part = h.kl(h.batch(p)).sum() / total
+           ~~~~^^^^^^^^^^^^
+  File "/content/n1/scripts/gadget.py", line 235, in kl
+    lp = self.top_lp(self.hidden(b["ids"])[b["row"], b["col"]], b["top"])
+  File "/content/n1/scripts/gadget.py", line 184, in top_lp
+    lt, lz = TopLogZ.apply(h, top, self.W, self.bias, self.logit_scale, chunk)
+             ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/content/n1/scripts/gadget.py", line 106, in forward
+    lg = F.linear(x[s], W, bias) * scale
+         ~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 594.00 MiB. GPU 0 has a total capacity of 22.03 GiB of which 358.00 MiB is free. Process 14584 has 3.94 GiB memory in use. Including non-PyTorch memory, this process has 17.73 GiB memory in use. Of the allocated memory 17.37 GiB is allocated by PyTorch, and 124.04 MiB is reserved by PyTorch but unallocated.
+FIT FAILED self:1
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 4531.33it/s]
+lora 1089536 numbers, 78 steps, ready after 7s, host weights [1.0]
+step 0 KL 0.0135 grad 0.016 5s
+[W1225 23:07:56.930945703 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 18874368, total: 23659151360).
+step 10 KL 0.0097 grad 0.038 66s
+[W1225 23:08:42.818884992 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 2097152 bytes (free: 2097152, total: 23659151360).
+step 20 KL 0.0054 grad 0.009 130s
+[W1225 23:10:12.609487419 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 8388608, total: 23659151360).
+[W1225 23:10:13.130198718 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed with OOM on device 0 while trying to map 20971520 bytes (free: 18874368, total: 23659151360).
+Traceback (most recent call last):
+  File "/content/n1/scripts/gadget.py", line 654, in <module>
+    main()
+    ~~~~^^
+  File "/content/n1/scripts/gadget.py", line 650, in main
+    a = parser().parse_args(); a.run(a)
+                               ~~~~~^^^
+  File "/content/n1/scripts/gadget.py", line 457, in fit
+    each = list((pool.map if step > 1 else map)(passes, where.values()))
+  File "/usr/lib/python3.13/concurrent/futures/_base.py", line 625, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.13/concurrent/futures/_base.py", line 318, in _result_or_cancel
+    return fut.result(timeout)
+           ~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/concurrent/futures/_base.py", line 460, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.13/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "/content/n1/scripts/gadget.py", line 451, in passes
+    part = h.kl(h.batch(p)).sum() / total
+           ~~~~^^^^^^^^^^^^
+  File "/content/n1/scripts/gadget.py", line 235, in kl
+    lp = self.top_lp(self.hidden(b["ids"])[b["row"], b["col"]], b["top"])
+  File "/content/n1/scripts/gadget.py", line 184, in top_lp
+    lt, lz = TopLogZ.apply(h, top, self.W, self.bias, self.logit_scale, chunk)
+             ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/content/n1/scripts/gadget.py", line 106, in forward
+    lg = F.linear(x[s], W, bias) * scale
+         ~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 594.00 MiB. GPU 0 has a total capacity of 22.03 GiB of which 358.00 MiB is free. Process 14584 has 3.94 GiB memory in use. Including non-PyTorch memory, this process has 17.73 GiB memory in use. Of the allocated memory 17.37 GiB is allocated by PyTorch, and 124.04 MiB is reserved by PyTorch but unallocated.
+FIT FAILED table:1
+lora_big_s0 closes 17.98 | follows its own targets 66.36
+lora_self_s0 closes 16.09 | follows its own targets 72.92
+lora_table_s0 closes 11.25 | follows its own targets 80.94
+lora_true_s0 closes 37.32 | follows its own targets 44.37
+MINUS {"adapter": "table", "against": "rule table", "closes": 11.25, "the other": 10.12, "points": 1.13, "ci": [0.64, 1.69], "seeds": 1}
+MINUS {"adapter": "self", "against": "rule self", "closes": 16.09, "the other": 13.9, "points": 2.19, "ci": [1.51, 2.84], "seeds": 1}
+MINUS {"adapter": "big", "against": "rule big", "closes": 17.98, "the other": 16.81, "points": 1.17, "ci": [0.2, 2.13], "seeds": 1}
+MINUS {"adapter": "self", "against": "table", "closes": 16.09, "the other": 11.25, "points": 4.84, "ci": [4.14, 5.58], "seeds": 1}
+ECHO 14.07
+COMPILEEND

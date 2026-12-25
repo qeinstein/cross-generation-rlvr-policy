@@ -113,3 +113,22 @@ Problems 1024-1151 choose for every arm the temperature (0, 0.3, 0.5, 0.7, 1.0; 
 - Between, or an interval that reaches zero: 512 more problems (1664-2175) once, both halves counted together; then 3 points and an interval above zero, or stop.
 - **After the code audit, before any answer is written (23:45).** If base or the carrier chooses temperature 0 (one answer per problem), all 1,024 problems are judged before deciding. The engine is stopped if its push differs from the training code's
   by more than 12% of its size, or if an adapter does not switch on and off. Simulated power of 512 problems: a true gain of 3 points goes on at once 51% of the time and gets 512 more problems 44% of the time; no gain at all goes on 1% of the time. Problem 1906 has no printed answer and is left out (511 more instead of 512).
+
+## Learning curve (2026-12-26, 00:11; `results/names/curve/`): the gate for the second try is met
+| Choice problems, share closed | 1/8 | 1/4 | 1/2 | all 817 |
+|---|---|---|---|---|
+| rule, 7B reader (rank 64, mean over draws and seeds) | 11.2% | 13.6% | 16.9% | 21.2% |
+| two-word table | 8.3% | 9.2% | 10.2% | 11.4% |
+
+By the definition fixed before (draw 0, seeds 1 and 2): the rule gains 4.7 points from half to all (16.2 to 20.9), the table 1.2. Carried on to 8 times the answers with the 0.8 law: rule 30.1%, table 13.8%. Asked for: 22% and 5 points apart.
+**Met.** The forecast itself is probably too high: gains cannot keep growing, and test scores of the rule run about 2 points below choice scores. The second try still waits for the home check.
+
+## Idea check, first seeds (2026-12-26, 00:11; `results/names/idea_check/`): not decided yet
+| Choice problems, share closed | the rule itself (best size) | adapter trained on its pushes, seed 0 |
+|---|---|---|
+| rule read by the host itself | 13.9% (echo control 14.1%) | **16.1%** |
+| rule read by the 7B | 16.8% | 18.0% |
+| two-word table | 10.1% | 11.3% |
+| real shift on the same half (ceiling) | | 37.3% |
+
+Adapter minus its own rule +2.2 (asked: 3), adapter from the rule minus adapter from the table +4.8 (asked: 4). Seed 1 of both ran out of memory beside the curve and is repeated unchanged.

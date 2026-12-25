@@ -1,0 +1,31 @@
+94s {"arm": "table", "share": 1, "draw": 0, "places": 462574, "choice": 11.353131559457896, "t": 0.15, "lam": 3}
+146s {"arm": "table", "share": 0.5, "draw": 0, "places": 229405, "choice": 10.113175565048726, "t": 0.15, "lam": 3}
+194s {"arm": "table", "share": 0.5, "draw": 1, "places": 236415, "choice": 10.28563423013975, "t": 0.15, "lam": 3}
+214s {"arm": "table", "share": 0.25, "draw": 0, "places": 113619, "choice": 9.11938590386564, "t": 0.15, "lam": 30}
+234s {"arm": "table", "share": 0.25, "draw": 1, "places": 115367, "choice": 9.17628958946215, "t": 0.15, "lam": 3}
+243s {"arm": "table", "share": 0.125, "draw": 0, "places": 57828, "choice": 8.428666897491311, "t": 0.15, "lam": 30}
+259s {"arm": "table", "share": 0.125, "draw": 1, "places": 57297, "choice": 8.173948163100132, "t": 0.15, "lam": 10}
+775s {"arm": "rule", "share": 1, "draw": 0, "places": 462574, "choice": 21.68, "step": 650, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.001, "drop": 0.5, "deep": false}
+807s {"arm": "rule", "share": 1, "draw": 0, "places": 462574, "choice": 20.83, "step": 1400, "of": 1695, "seed": 1, "k": 512, "r": 64, "lr": 0.001, "drop": 0.5, "deep": false}
+838s {"arm": "rule", "share": 1, "draw": 0, "places": 462574, "choice": 20.95, "step": 550, "of": 1695, "seed": 2, "k": 512, "r": 64, "lr": 0.001, "drop": 0.5, "deep": false}
+1365s {"arm": "rule", "share": 0.5, "draw": 0, "places": 229405, "choice": 16.58, "step": 1350, "of": 1710, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+1396s {"arm": "rule", "share": 0.5, "draw": 0, "places": 229405, "choice": 16.12, "step": 1250, "of": 1710, "seed": 1, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+1413s {"arm": "rule", "share": 0.5, "draw": 0, "places": 229405, "choice": 16.23, "step": 1400, "of": 1710, "seed": 2, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+1443s {"arm": "rule", "share": 0.5, "draw": 1, "places": 236415, "choice": 17.64, "step": 1050, "of": 1682, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+1475s {"arm": "rule", "share": 0.5, "draw": 1, "places": 236415, "choice": 17.3, "step": 1200, "of": 1682, "seed": 1, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+1506s {"arm": "rule", "share": 0.5, "draw": 1, "places": 236415, "choice": 17.48, "step": 900, "of": 1682, "seed": 2, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+2027s {"arm": "rule", "share": 0.25, "draw": 0, "places": 113619, "choice": 13.7, "step": 300, "of": 1708, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.2, "deep": false}
+2058s {"arm": "rule", "share": 0.25, "draw": 0, "places": 113619, "choice": 13.18, "step": 250, "of": 1708, "seed": 1, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.2, "deep": false}
+2089s {"arm": "rule", "share": 0.25, "draw": 0, "places": 113619, "choice": 13.24, "step": 300, "of": 1708, "seed": 2, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.2, "deep": false}
+2121s {"arm": "rule", "share": 0.25, "draw": 1, "places": 115367, "choice": 14.17, "step": 350, "of": 1740, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.2, "deep": false}
+2152s {"arm": "rule", "share": 0.25, "draw": 1, "places": 115367, "choice": 13.53, "step": 300, "of": 1740, "seed": 1, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.2, "deep": false}
+2183s {"arm": "rule", "share": 0.25, "draw": 1, "places": 115367, "choice": 13.79, "step": 300, "of": 1740, "seed": 2, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.2, "deep": false}
+2694s {"arm": "rule", "share": 0.125, "draw": 0, "places": 57828, "choice": 11.49, "step": 250, "of": 1800, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+2725s {"arm": "rule", "share": 0.125, "draw": 0, "places": 57828, "choice": 10.97, "step": 250, "of": 1800, "seed": 1, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+2757s {"arm": "rule", "share": 0.125, "draw": 0, "places": 57828, "choice": 11.12, "step": 250, "of": 1800, "seed": 2, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+2789s {"arm": "rule", "share": 0.125, "draw": 1, "places": 57297, "choice": 11.34, "step": 250, "of": 1694, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+2822s {"arm": "rule", "share": 0.125, "draw": 1, "places": 57297, "choice": 10.91, "step": 250, "of": 1694, "seed": 1, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+2850s {"arm": "rule", "share": 0.125, "draw": 1, "places": 57297, "choice": 11.21, "step": 250, "of": 1694, "seed": 2, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+CURVE table {1: 11.35, 0.5: 10.2, 0.25: 9.15, 0.125: 8.3}
+CURVE rule {1: 21.15, 0.5: 16.89, 0.25: 13.6, 0.125: 11.17}
+CURVEEND
