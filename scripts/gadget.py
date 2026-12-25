@@ -481,12 +481,12 @@ def fit(a: argparse.Namespace) -> None:
             with torch.no_grad():
                 h.nudge = build(h, *W.shipped(), free=a.arm == "free")
         for k in ("choice", "seen"):
-            res[k][h.repo] = round(closed(h.score(k, 2 * a.pass_tokens)), 2)
+            rows = h.score(k, 2 * a.pass_tokens); res[k][h.repo] = round(closed(rows), 2); res.setdefault("rows", {}).setdefault(k, {})[h.repo] = rows  # per answer, for paired intervals
         h.nudge = None
     if W is None:
         unwrap(hosts[0].body)
     Path(f"{out}.json").write_text(json.dumps(res))
-    print("CHOICE", json.dumps({k: v for k, v in res.items() if k != "loss"}), f"{time.time() - t0:.0f}s in all", flush=True)
+    print("CHOICE", json.dumps({k: v for k, v in res.items() if k not in ("loss", "rows")}), f"{time.time() - t0:.0f}s in all", flush=True)
 
 
 def unwrap(body: torch.nn.Module) -> None:

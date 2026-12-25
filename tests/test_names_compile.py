@@ -12,7 +12,7 @@ import names_step1 as n1  # noqa: E402
 from test_names_step1 import case  # noqa: E402, F401
 
 
-def test_folders_hold_half_b_with_the_rules_pushes_and_the_choice_problems_with_the_truth(case, monkeypatch, tmp_path):  # noqa: F811
+def test_folders_hold_half_b_with_the_rules_pushes_and_the_choice_problems_with_the_truth(case, monkeypatch, tmp_path, capsys):  # noqa: F811
     p, _ = case; d = p / "data"; L = {k: np.load(d / f"{k}.npy") for k in ("ids", "idoff", "off", "plen", "prompt", "top", "host", "shift")}
     lp = torch.from_numpy(L["host"].astype(np.float32)).log_softmax(-1) + np.log(0.98); np.save(d / "base_lp.npy", torch.cat([lp, torch.full((len(lp), 1), float(np.log(0.02)))], -1).numpy()); np.save(d / "ent.npy", np.zeros(len(lp), np.float32))
     monkeypatch.setattr(n1, "BATCH", 256); monkeypatch.setattr(n1, "EPOCHS", 15); monkeypatch.setattr(n1, "LAMS", (1,)); monkeypatch.setattr(n1, "TEMPS", (0,)); monkeypatch.setattr(n1, "ROUNDS", (5, 3, 2))
@@ -21,6 +21,11 @@ def test_folders_hold_half_b_with_the_rules_pushes_and_the_choice_problems_with_
     scored, kl = [], n1.Data.kl; monkeypatch.setattr(n1.Data, "kl", lambda self, push, i: (scored.append(self.prompt[self.ans[i].numpy()].min()), kl(self, push, i))[1])
     nm.make(str(d), str(p / "r"), str(p / "r"), str(tmp_path), str(tmp_path / "root")); assert min(scored) >= 128  # no test problem was ever scored
     raw = json.loads((tmp_path / "root/raw.json").read_text()); assert raw["big"]["raw_choice"] > 50 and raw["big"]["raw_B"] > 50 and raw["table"]["raw_choice"] < 30
+    assert raw["self"]["echo_choice"] > 45 and raw["self"]["best_choice"] >= raw["self"]["raw_choice"] - 0.01 and len(raw["self"]["left"]) == 15 and abs(100 * (1 - sum(raw["self"]["left"]) / sum(raw["self"]["before"])) - raw["self"]["raw_choice"]) < 0.01
+    for q in (0, 1):  # an adapter that leaves half of what the rule leaves
+        rows = [[a, 0.5 * x, y, 1] for a, x, y in zip(raw["self"]["problems"], raw["self"]["left_best"], raw["self"]["before"])]; (tmp_path / f"root/lora_self_s{q}.json").write_text(json.dumps({"choice": {"m": 1}, "seen": {"m": 1}, "rows": {"choice": {"m": rows}}}))
+    nm.show(str(tmp_path / "root")); said = [json.loads(x[6:]) for x in capsys.readouterr().out.splitlines() if x.startswith("MINUS")]; want = (100 - raw["self"]["best_choice"]) / 2
+    assert len(said) == 1 and said[0]["seeds"] == 2 and abs(said[0]["points"] - want) < 0.02 and said[0]["ci"][0] < want < said[0]["ci"][1]
     for arm in ("true", "table", "self", "big"):
         g = {k: np.load(tmp_path / "root" / arm / f"{k}.npy") for k in ("ids", "idoff", "off", "plen", "prompt", "top", "host", "shift", "base_lp")}
         assert g["prompt"].min() >= 128 and (g["prompt"] >= 192).sum() == 80 and g["off"][-1] == len(g["top"]) == len(g["shift"]) and g["idoff"][-1] == len(g["ids"])

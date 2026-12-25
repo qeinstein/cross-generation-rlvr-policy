@@ -82,3 +82,6 @@ the rule**, and it is a real adapter that runs alone. `scripts/names_compile.py`
 is trained in Qwen3-1.7B on those pushes only and scored against the real shift on the choice problems.
 Arms: real shift on B (ceiling), rule read by the host itself, rule read by the 7B, two-word table.
 **Worth building on if** the adapter from the host's own rule closes at least 3 points more than that rule itself and at least 4 points more than the adapter from the table. If not, this idea is dropped.
+- **After the code audit, before any score of the idea check exists (23:26).** The bars count the mean of adapter seeds 0 and 1 against the rule at its best size and extra temperature on the choice problems, paired 95% intervals over
+  problems above zero. Added control "echo": the same kind of rule fitted again on its own pushes on half B, without an inner adapter; adapter minus echo is what working inside the host adds. Reported too: table adapter minus table (if it
+  gains as much, it is a general effect of adapters). Whether the adapter filters noise or simply reads more cannot be told apart here, so it is not claimed.
