@@ -15,7 +15,7 @@ cat > $D/prep.py <<'P'
 import subprocess as s
 print(s.run("mkdir -p /content/n1/shared /content/n1/log && tar xzf /content/code1.tgz -C /content/n1 && tar xzf /content/data1.tgz -C /content/n1/shared && ls /content/n1 /content/n1/shared; nvidia-smi -L; nproc; df -h /content | tail -1; free -g | head -2; python -c 'import torch, transformers; print(torch.__version__, transformers.__version__)'",shell=True,capture_output=True,text=True).stdout)
 g="""from huggingface_hub import snapshot_download as d
-for r in ("Qwen/Qwen2.5-7B","Qwen/Qwen3-1.7B-Base"): d(r, allow_patterns=["*.json","*.safetensors","*.txt"]); print("have", r, flush=True)"""
+for r in ("Qwen/Qwen3-1.7B-Base","Qwen/Qwen2.5-7B"): d(r, allow_patterns=["*.json","*.safetensors","*.txt"]); print("have", r, flush=True)"""
 open("/content/n1/get.py","w").write(g)
 if not s.run("pgrep -f '[g]et.py'",shell=True,capture_output=True).stdout: s.Popen("cd /content/n1 && pip install -q accelerate 'huggingface_hub[hf_xet]' > log/pip 2>&1; python get.py > log/get 2>&1",shell=True,start_new_session=True); print("DOWNLOAD STARTED")
 P
