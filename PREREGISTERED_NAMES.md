@@ -51,3 +51,17 @@ Details of steps 2 and 3 that are still open (sizes, seeds, the opening) are add
 - **The pass rule stays as written**, so "twice the table" now asks for about 21% instead of about 11% (the final code closes 10.4-10.6% on the test problems, seen by the auditor). That is harder, and it is what the rule meant.
 - Whitening is measured on every third answer of the fit problems.
 - The same mistake was in my laptop test (`research/gadget_dec25/1_CHECK.md`). Corrected there: the rule did not beat a fair table. My chance for step 1 goes from 40% to about 20%.
+
+## Added while step 1 runs, before any number of the rule with the 1.7B or 7B reader exists (2026-12-25, 22:52)
+Seen so far: the tables of the real run (table2 10.28% on the test problems) and the network's first epochs on the choice problems.
+
+**Reason.** `results/universal_probe/` already says that answers, not size, are the limit: the text-only network closes 10.9% (11.2, 10.6, 10.8) with half of the fit problems, 13.4% (13.5, 13.7, 13.0) with all of them,
+and 12.1% with eleven times the parameters. Step 1 fits on 814 answers. The sentence "if step 1 fails, the universal adapter stops" was written without using this.
+
+**Step 1 is judged as written above.** Whatever comes out is reported as pass or fail on those three conditions.
+
+**What more answers would give (choice problems only, never the test problems):** the rule with the 7B's states is fitted on 1/8, 1/4, 1/2 and all of the fit problems with the same number of updates, settings chosen
+for each size, two draws of problems below full size. The two-word table gets the same curve.
+
+**If step 1 fails, exactly one second try is allowed,** and only if the rule gains at least 1.5 points from half of the problems to all of them. It gets its own rules file before its data exist: many more answers,
+rivals refitted on the same new answers, new test problems that nothing here has seen. If the gain is under 1.5 points, or if the second try fails, the universal adapter stops. There is no third try.
