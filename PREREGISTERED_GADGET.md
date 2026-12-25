@@ -163,6 +163,19 @@ numbers for all four), but in a family it was not trained on it does harm. Chose
 - Two files trained in Granite itself with different seeds do equally well, but their nudges are only 4% alike (cosine of B'A per block). Many
   different nudges do the same job, so four families do not pin down one that a fifth would share.
 
+- The joint file is four fits in one, not a common rule (`why.py`, on the saved scans of the four practice hosts; depths 1, 3, ..., 11). Installed in two
+  families, one file should give alike signals at the shipped words and add alike vectors. Correlation, mean of the six pairs:
+
+  | File | look for | add |
+  |---|---|---|
+  | joint (two seeds) | 0.70 | 0.29, 0.30 |
+  | trained in one family | 0.64 to 0.68 | 0.27 to 0.32 |
+  | random word weights | 0.80 | 0.60 |
+
+  Practice on four families made a file no more alike across them than practice on one, and less than random weights are. Files trained apart in two
+  families share nothing beyond chance (best match of their signals 0.07 against 0.08 for random, of their add vectors 0.23 against 0.27).
+  Serving four families cost only 5%, so a few more families would probably not force a common rule either. That last step is an inference, not a test.
+
 **What went wrong in the run:** all three first joint runs crashed at an early step (one card's thread compiled a new kind of batch while the other card's
 thread ran compiled code). Fixed (commit 5eb9d9d) and audited: same numbers as uncompiled code. The job was started again after 53 minutes; the four
 one-host runs finished before that were kept, no test problem had been scored.
