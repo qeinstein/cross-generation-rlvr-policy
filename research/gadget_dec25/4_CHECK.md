@@ -13,3 +13,22 @@ WHICH word to pick there. A file that carries only signals about uncertainty the
 Problem with its idea (`SysID-SMC`): it is a controller for sampling, not an adapter. It writes two answers side by side at run time, needs its own RL
 training on several models (not one RL run turned into a file), and by the point above it lacks the "which word" part. Its author gives it 20%.
 The 16 GPU-hours are a guess by the agent, not a measurement.
+
+# Check of lane 4's second report, `4b_adapter.md` (DualFork), 2026-12-25
+
+The first idea that fits the owner's definition: the file goes in, the new model writes its own answers, the file says which word RL would prefer there, the
+model trains its own small adapter on that in minutes (their estimate: 5), and then runs alone. The cited arXiv numbers are real. Not ready to build:
+
+1. **Its core has been tried.** The file reads the host's scores over shared words. Inverse Value Learning (`2410.21027`, "Cascade") trains a portable network on the
+   base model's next-word probabilities and plugs it into other models. In a larger model it did worse than a network that reads only the text, and
+   without the text it lacked an essential input. The report does not mention this, although the paper is in our brief. What stays new is the
+   pairing with an adapter trained at install, and the 2,048-word coordinates.
+2. **First small test points the wrong way** (lane 1's toy, one seed, one unseen tiny model, another skill, so weak evidence): a rule on output scores learned in one model
+   closes 0.8% in an unseen one, less than a constant push (5.9%); that model's own fit closes 9.1%.
+3. Asserted, not shown: that 64 numbers keep what the decision needs, and that "Okay" and "Alright" look alike in every model.
+4. Slips: the hosts are 1.7 to 3B, not "7B brains"; "the hidden layers have no common basis" is too strong, see below.
+
+**Found by me, in none of the reports so far:** Plato's Key (`2612.33762`, this month, read). Shift, rotation and one scale, fitted on the same prompts in both models, carry one
+hidden state between 12 base models of eight families with 72.5% (median) of the effect a model's own state has; all 12 fit one shared space. Single facts
+only; the authors leave reasoning, generation and post-training open. So the STATES of different models do line up. What we have not seen anywhere is
+that an RL CHANGE, moved that way, helps. Our own step 2 (texts, whitening, joint training) says it does not come for free.
