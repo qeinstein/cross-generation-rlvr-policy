@@ -102,7 +102,7 @@ Arms: real shift on B (ceiling), rule read by the host itself, rule read by the 
 The shuffled control was expected to fall to one push per word (7.8%); it falls below it. Choice scores of the rule run 2.3 points above its test scores (21.9 against 19.7), more than the one point assumed in the gate above.
 The 7B reader is the RL teacher's own base, so its lead over the 1.7B reader (+4.0 [3.0, 5.0]) may not carry to a new family.
 
-## Home check: does the rule give more right answers where it was learned? (written 2026-12-25, 23:38, before any answer is written)
+## Home check: does the rule give more right answers where it was learned? (written 2026-12-25, 23:34, before any answer is written)
 Proposed by the third adviser (`research/gadget_dec25/6a_more_answers.md`): a push at the output that closes 15.6% has never been graded. The known scale (22-23% closed gave about +8 points) comes from adapters inside the model.
 `scripts/names_home.py`, Qwen3-1.7B-Base with step 1's prompt, in vLLM, at most 2,048 tokens. **Arms:** base; the rule read by the host itself (step 1, seed 0), added before its output; the adapters of the idea check (from the host's own rule,
 from the table, from the real shift; seed 0, half of the answers).
@@ -111,3 +111,5 @@ Problems 1024-1151 choose for every arm the temperature (0, 0.3, 0.5, 0.7, 1.0; 
 - Carrier at least 3 points above base, paired 95% interval above zero: go on to the second try (if its gate is met too).
 - Under 1 point: the universal adapter stops, whatever the shares say.
 - Between, or an interval that reaches zero: 512 more problems (1664-2175) once, both halves counted together; then 3 points and an interval above zero, or stop.
+- **After the code audit, before any answer is written (23:45).** If base or the carrier chooses temperature 0 (one answer per problem), all 1,024 problems are judged before deciding. The engine is stopped if its push differs from the training code's
+  by more than 12% of its size, or if an adapter does not switch on and off. Simulated power of 512 problems: a true gain of 3 points goes on at once 51% of the time and gets 512 more problems 44% of the time; no gain at all goes on 1% of the time. Problem 1906 has no printed answer and is left out (511 more instead of 512).

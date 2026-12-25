@@ -26,9 +26,19 @@ def test_installed_rule_equals_the_trained_one(case, tmp_path):  # noqa: F811
         assert torch.allclose(new.gather(-1, top), lp.gather(-1, top) + 2 * want, atol=0.15) and torch.equal(new.scatter(-1, top, 0), lp.scatter(-1, top, 0))
 
 
-def test_verdict_pairs_the_problems(tmp_path):
-    g = np.random.default_rng(0); base = g.random((200, 4)) < 0.5; better = base | (g.random((200, 4)) < 0.2)
-    for arm, x in (("base", base), ("rule", better)):
-        rows = [{"id": str(i), "samples": [{"right": int(v)} for v in r]} for i, r in enumerate(x)]; (tmp_path / f"judge__{arm}__x1__T0.5.json.gz").write_bytes(gzip.compress(json.dumps(rows).encode()))
-    (tmp_path / "chosen.json").write_text(json.dumps({a: {"pick": 1, "size": 1.0, "temp": 0.5} for a in ("base", "rule")})); nh.verdict(argparse.Namespace(out=str(tmp_path))); v = json.loads((tmp_path / "verdict.json").read_text())
-    assert abs(v["minus_base"]["rule"]["points"] - 100 * (better.mean() - base.mean())) < 0.01 and v["minus_base"]["rule"]["ci"][0] > 5
+def test_verdict_pairs_the_problems_and_decides_as_written(tmp_path):
+    g = np.random.default_rng(0)
+
+    def put(half, gain, temps=(0.5, 0.5), first=0):
+        base = g.random((512, 4)) < 0.6; rule = base | (g.random((512, 4)) < gain / 40)
+        for arm, x, t in (("base", base, temps[0]), ("rule", rule, temps[1]), ("self", base, 0.5)):
+            rows = [{"id": str(first + i), "samples": [{"right": int(v)} for v in r]} for i, r in enumerate(x)]; (tmp_path / f"{half}__{arm}__x1__T{t:g}.json.gz").write_bytes(gzip.compress(json.dumps(rows).encode()))
+        (tmp_path / "chosen.json").write_text(json.dumps({a: {"pick": k, "size": 1.0, "temp": t} for a, k, t in (("base", 1, temps[0]), ("rule", 3, temps[1]), ("self", 2, 0.5))})); return 100 * (rule.mean() - base.mean())
+    say = lambda: nh.verdict(argparse.Namespace(out=str(tmp_path)))  # noqa: E731
+    d = put("judge", 12); v = say(); assert v["carrier"] == "rule" and abs(v["minus_base"]["rule"]["points"] - d) < 0.01 and v["decision"] == "go on" and v["minus_base"]["self"]["points"] == 0
+    put("judge", 0.5); assert say()["decision"] == "stop"
+    a = put("judge", 2); v = say(); assert 1 < a < 3 and v["decision"] == "512 more" and v["problems"] == 512
+    b = put("more", 12, first=512); v = say(); assert v["problems"] == 1024 and abs(v["minus_base"]["rule"]["points"] - (a + b) / 2) < 0.01 and v["decision"] == ("go on" if (a + b) / 2 >= 3 else "stop")
+    for f in tmp_path.glob("more*"):
+        f.unlink()
+    put("judge", 12, (0.0, 0.5)); assert say()["decision"] == "512 more"
