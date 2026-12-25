@@ -48,6 +48,6 @@ Details of steps 2 and 3 that are still open (sizes, seeds, the opening) are add
 - **The word table was too weak and is now fitted on the KL itself** (each number moves until its word gets the probability the target gives it; settings on the choice problems). The first version averaged shifts
   with weight sqrt(p), so words with almost no probability ruled it: 5.7% on the test problems. The auditor's quick version of the fair table closes **9.6%** there, one push per word 7.1%.
   These two test numbers of the *rival* were seen before the run. No test number of the rule with the 7B reader exists.
-- **The pass rule stays as written**, so "twice the table" now asks for about 19% instead of about 11%. That is harder, and it is what the rule meant.
+- **The pass rule stays as written**, so "twice the table" now asks for about 21% instead of about 11% (the final code closes 10.4-10.6% on the test problems, seen by the auditor). That is harder, and it is what the rule meant.
 - Whitening is measured on every third answer of the fit problems.
 - The same mistake was in my laptop test (`research/gadget_dec25/1_CHECK.md`). Corrected there: the rule did not beat a fair table. My chance for step 1 goes from 40% to about 20%.

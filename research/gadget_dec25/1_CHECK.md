@@ -3,7 +3,8 @@
 **CORRECTION (2026-12-25, 16:45, found by the code audit of the next test).** The word table below was fitted badly and looked too weak. A table fitted on the KL itself, on exactly the same places and splits
 (`fair_table.py`), closes **9.0%** in both unseen models (three splits: 9.3, 7.7, 10.1), and one push per word already closes 7.3%. The carried rule closes 7.8 and 8.0%. So **the claim that the
 carried rule beats the table is withdrawn.** What stands: carrying keeps 94-97% of the unseen model's own fit, but most of what is carried is no more than a push per word. The rule here had no temperature
-term and the fair table has one, so this is not proof that the rule is worse either. Lane 1's own tables may have the same weakness; not checked.
+term and the fair table has one. The auditor retrained the source's own rule with one on the three GPT-2 splits: 10.5, 9.0, 11.5% against 9.3, 7.7, 10.1% for the table, a lead of 1.2-1.4 points (one
+training seed, no intervals, not the carried rule). So the rule knows a little more than the table, far from twice as much. Lane 1's own tables may have the same weakness; not checked.
 
 **Report.** Read in full. The eight arXiv numbers I looked up exist and fit what is said of them. I read the code of its main test (`nos2.py`, `more.py`) and found no leak: settings
 are chosen on the source, never on the unseen model. Its own verdict is fair: on the toy change the idea loses to a word table when the host reads only its own writing.

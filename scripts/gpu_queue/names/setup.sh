@@ -19,5 +19,6 @@ for r in ("Qwen/Qwen3-1.7B-Base","Qwen/Qwen2.5-7B"): d(r, allow_patterns=["*.jso
 open("/content/n1/get.py","w").write(g)
 if not s.run("pgrep -f '[g]et.py'",shell=True,capture_output=True).stdout: s.Popen("cd /content/n1 && pip install -q accelerate 'huggingface_hub[hf_xet]' > log/pip 2>&1; python get.py > log/get 2>&1",shell=True,start_new_session=True); print("DOWNLOAD STARTED")
 if not s.run("pgrep -f '[n]ames/step1.sh'",shell=True,capture_output=True).stdout: s.Popen("while [ ! -e /content/n1/log/get ]; do sleep 1; done; exec bash /content/n1/scripts/gpu_queue/names/step1.sh > /content/n1/log/job 2>&1",shell=True,start_new_session=True); print("JOB STARTED")
+else: print("JOB STILL RUNNING")
 P
 timeout 150 colab exec -s $S -f $D/prep.py --timeout 120 2>&1 | cut -c1-600
