@@ -67,6 +67,16 @@ a small change to an existing paper), attack each one, bring the survivor, then 
 paper and what it does not do. No overselling and no renamed known methods. If every idea dies, show the ideas and what killed them.
 Length limits are raised to about 1,800 words (lane 4: about 2,200 for both parts).
 
+## It must be an adapter (owner's second follow-up, after lane 4's first report)
+
+"We want an adapter explicitly. How that adapter is generated / works with other models to be able to transfer the RL is what we need to figure out.
+And it needs to be a good proposition, because there is no point then if we are relying on existing papers that weren't able to solve it."
+
+One small file from one RL run. At install it becomes changes inside the new model (weights or small pieces in its layers), after which that model runs
+alone as normal: one answer, one pass per word, no controller, judge, search or second model. A judge may only be the thing that generates the adapter
+during install. The core must be a new mechanism, not a paper with one part swapped. Lane 4's controller was dropped for this reason; its second
+report is `4b_adapter.md`.
+
 ## Rules
 
 - Search the literature properly, up to this week (December 2026), not from memory. Open the paper before you rely on it. For every claim give the
