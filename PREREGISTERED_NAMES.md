@@ -56,12 +56,22 @@ Details of steps 2 and 3 that are still open (sizes, seeds, the opening) are add
 Seen so far: the tables of the real run (table2 10.28% on the test problems) and the network's first epochs on the choice problems.
 
 **Reason.** `results/universal_probe/` already says that answers, not size, are the limit: the text-only network closes 10.9% (11.2, 10.6, 10.8) with half of the fit problems, 13.4% (13.5, 13.7, 13.0) with all of them,
-and 12.1% with eleven times the parameters. Step 1 fits on 814 answers. The sentence "if step 1 fails, the universal adapter stops" was written without using this.
+and 12.1% with eleven times the parameters. Step 1 fits on 817 answers. The sentence "if step 1 fails, the universal adapter stops" was written without using this.
 
 **Step 1 is judged as written above.** Whatever comes out is reported as pass or fail on those three conditions.
 
 **What more answers would give (choice problems only, never the test problems):** the rule with the 7B's states is fitted on 1/8, 1/4, 1/2 and all of the fit problems with the same number of updates, settings chosen
 for each size, two draws of problems below full size. The two-word table gets the same curve.
 
-**If step 1 fails, exactly one second try is allowed,** and only if the rule gains at least 1.5 points from half of the problems to all of them. It gets its own rules file before its data exist: many more answers,
-rivals refitted on the same new answers, new test problems that nothing here has seen. If the gain is under 1.5 points, or if the second try fails, the universal adapter stops. There is no third try.
+**If step 1 fails, exactly one second try is allowed.** (Tightened after the code audit; the first wording asked only for a gain of 1.5 points, which would have let a hopeless second try through. When this was
+written, the only rule scores seen were the first few of the 1.7B reader on the choice problems, best 15.2%; none of the 7B reader.)
+- *Fail* means: any of the three conditions of step 1 is missed. A crashed run is repeated unchanged and is not a second try.
+- *Gain* means: choice problems, 7B reader, draw 0, mean of seeds 1 and 2, all fit problems minus half of them. The table's gain is the same difference for the two-word table.
+- *Gate:* carry both curves on to the planned number of answers, each further doubling adding 0.8 times what the one before added. The second try runs only if the rule then reaches at least 22% and at least 5 points
+  above the table. (Choice scores run about a point above test scores: 11.4 against 10.3 for the table.)
+- *Size:* at least 8 times 817 answers, the number fixed in its own rules file before any of them is made. The same file fixes the form of the rule and the models whose answers are used; ideas for these may be compared on the choice problems only.
+- *Pass, all three,* on new test problems that nothing here has seen, rivals refitted on the same new answers, three seeds, 95% intervals by drawing problems: (1) the rule closes at least 21%, the figure step 1 asks for in practice;
+  (2) at least 5 points above the two-word table, interval above zero; (3) at least 2 points above the text-only network, interval above zero.
+- *Said openly:* "twice the table" is replaced by the fixed 21% and the 5 points, because the table also grows with more answers and what counts for right answers is the share itself (on the home model, adapters that closed 22-23% gave about
+  +8 points on held-out maths). Relative to the table this is a softer bar than step 1; step 3 still asks for more right answers than the word-table adapter.
+- If the gate is not met, or the second try fails, the universal adapter stops. There is no third try.
