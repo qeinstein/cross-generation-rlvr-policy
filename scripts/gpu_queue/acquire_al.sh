@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Ask for an A100 and an L4 in turn. Writes the name of the session we got to $1/got. Exit 2 = non-capacity error, 3 = unknown session.
+# Ask for an A100 and an L4 in turn. Writes the name of the session we got to $1/got. Exit 2 = non-capacity error, 3 = unknown session, 4 = sign-in asked for 60 times in a row (~30 min).
 export COLUMNS=200; L="$1/acquire_al.log"; i=0; other=0; rm -f "$1/got"
 while :; do
   t0=$SECONDS; i=$((i+1)); s=$(timeout 60 colab sessions 2>&1)
   for n in step1b step1c; do grep -q "$n" <<<"$s" && { echo "HELD: $s"; echo $n >"$1/got"; exit 0; }; done
+  if grep -qiE "authorize colab-cli|authorization code" <<<"$s"; then
+    # The CLI sometimes asks for a sign-in and works again a minute later. Its link holds random letters ("g4"), so never search it for card names.
+    auth=$((${auth:-0}+1)); echo "$(date +%T) #$i sign-in asked for ($auth in a row)" >>"$L"
+    [ $auth -ge 60 ] && { echo "SIGN-IN NEEDED: asked $auth times in a row"; exit 4; }
+    sleep 30; continue
+  fi
+  auth=0
   if ! grep -q "No active sessions" <<<"$s"; then
     echo "$(date +%T) #$i sessions check unclear: $(tail -c 300 <<<"$s")" >>"$L"
     grep -qiE "A100|L4|G4" <<<"$s" && { echo "UNEXPECTED SESSION: $s"; exit 3; }
