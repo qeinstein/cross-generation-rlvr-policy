@@ -172,7 +172,7 @@ numbers for all four), but in a family it was not trained on it does harm. Chose
   | trained in one family | 0.64 to 0.68 | 0.27 to 0.32 |
   | random word weights | 0.80 | 0.60 |
 
-  Practice on four families made a file no more alike across them than practice on one, and less than random weights are. Files trained apart in two
+  Practice on four families made a file hardly more alike across them than practice on one, and less alike than random weights are. Files trained apart in two
   families share nothing beyond chance (best match of their signals 0.07 against 0.08 for random, of their add vectors 0.23 against 0.27).
   Serving four families cost only 5%, so a few more families would probably not force a common rule either. That last step is an inference, not a test.
 
