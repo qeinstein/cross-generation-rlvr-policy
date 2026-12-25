@@ -1,5 +1,8 @@
 # One recommendation after four lanes (2026-12-25)
 
+**Correction, 16:45 the same day:** the word table that this rule had to beat was badly fitted. A fair one closes about 9% in the laptop test, against 8% for the carried rule (`1_CHECK.md`). The chance that step 1
+passes is now about 20%, not 40%. The user will not top up; the test runs on Colab units that are already paid for.
+
 **Dropped, with tests:** carrying the judge (3), DepthVote, PerturbSens, FateCompile and DualFork (4, 4b), the carried linear rule in the middle layers (4c), a constant push (2b).
 Misfit training (2) stays a backup.
 

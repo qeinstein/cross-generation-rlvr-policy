@@ -41,7 +41,7 @@ def read(a: argparse.Namespace) -> None:
 
     f, out, t = Path(a.data), Path(a.out), time.time(); out.mkdir(parents=True, exist_ok=True)
     ids, idoff, off, plen, prompt = (np.load(f / f"{k}.npy") for k in ("ids", "idoff", "off", "plen", "prompt"))
-    lm = AutoModelForCausalLM.from_pretrained(a.repo, dtype=torch.bfloat16 if DEV == "cuda" else torch.float32, attn_implementation="sdpa").to(DEV).eval()
+    lm = AutoModelForCausalLM.from_pretrained(a.repo, dtype=torch.bfloat16 if DEV == "cuda" else torch.float32, attn_implementation="sdpa", device_map={"": DEV}).eval()  # straight to the card: the 7B may not fit in normal RAM
     body, got = lm.base_model, {}
     ks = [round(len(body.layers) * x) for x in DEPTHS]  # the state after k blocks
     for q, k in enumerate(ks):
@@ -176,30 +176,55 @@ def fit(a: argparse.Namespace) -> None:
 
 
 # ---------------------------------------------------------------- tables
-def counts(D: Data):
-    """look(rows, q, deep): the average centred shift of each candidate after no, one or two last words; the longer context leans on the shorter one by q."""
-    B = int(max(D.top.max(), D.l1.max(), D.l2.max())) + 1; fit = D.rows["fit"]; ctx = (torch.zeros_like(D.l1), D.l1, D.l2 * B + D.l1); tabs = []
-    w = (D.h[fit] * 0.5).exp().flatten().double(); y = (D.d[fit] - (D.h[fit].exp() * D.d[fit]).sum(-1, keepdim=True)).flatten().double()  # a push common to all words changes nothing
-    for c in ctx:
-        key, j = (c[fit][:, None] * B + D.top[fit]).flatten().unique(return_inverse=True); z = lambda v: torch.zeros(len(key), dtype=torch.float64, device=DEV).index_add_(0, j, v); tabs.append((key, z(w), z(w * y)))  # noqa: E731
+LAMS, ROUNDS, TEMPS = (1, 3, 10, 30, 100, 300), (30, 12, 12), (0, 0.05, 0.1, 0.15, 0.2, 0.3)
 
-    def look(i: torch.Tensor, q: float, deep: int) -> torch.Tensor:
-        r = torch.zeros(len(i), D.d.shape[1], dtype=torch.float64, device=DEV)
-        for (key, n, s), c in list(zip(tabs, ctx))[:deep]:
-            kk = c[i][:, None] * B + D.top[i]; p = torch.searchsorted(key, kk).clamp_max(len(key) - 1); r = torch.where(key[p] == kk, (s[p] + q * r) / (n[p] + q), r)
-        return r.float()
-    return look
+
+class Level:
+    """One number per (context, candidate). A step moves each number until its words get, summed over the fit places, the probability the target gives them."""
+
+    def __init__(self, D: Data, ctx: torch.Tensor, B: int):
+        self.D, self.ctx, self.B = D, ctx, B; f = D.rows["fit"]
+        self.key, self.j = (ctx[f][:, None] * B + D.top[f]).flatten().unique(return_inverse=True); self.want = self.sum(D.q[f].exp())
+
+    def sum(self, v: torch.Tensor) -> torch.Tensor:
+        return torch.zeros(len(self.key), dtype=torch.float64, device=DEV).index_add_(0, self.j, v.flatten().double())
+
+    def at(self, i: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        kk = self.ctx[i][:, None] * self.B + self.D.top[i]; p = torch.searchsorted(self.key, kk).clamp_max(len(self.key) - 1); return p, self.key[p] == kk
+
+    def step(self, g: torch.Tensor, push: torch.Tensor, lam: float) -> torch.Tensor:
+        f = self.D.rows["fit"]; now = self.sum((self.D.h[f] + push + g[self.j].view_as(push).float()).softmax(-1)); return g + ((self.want + lam) / (now + lam)).log()
+
+
+def fitted_tables(D: Data, t: float, levels: list[Level]) -> list[dict]:
+    """Push = t log p + one number per word + one per (last word, word) + one per (last two words, word), each level fitted on the KL after the one before."""
+    split = ("fit", "choice", "test"); push, out = {k: t * D.h[D.rows[k]] for k in split}, []; look = [{k: v.at(D.rows[k]) for k in ("choice", "test")} for v in levels]
+    for v, places, n in zip(levels, look, ROUNDS):
+        p, ok = places["choice"]; best = (D.closed(D.kl(push["choice"], D.rows["choice"]), "choice"), 0, 0, None)
+        for lam in LAMS:
+            g = torch.zeros(len(v.key), dtype=torch.float64, device=DEV)
+            for r in range(1, n + 1):
+                g = v.step(g, push["fit"], lam); s = D.closed(D.kl(push["choice"] + (g[p] * ok).float(), D.rows["choice"]), "choice")
+                if s > best[0]:
+                    best = s, lam, r, g
+        if best[3] is not None:
+            g = best[3]; push["fit"] = push["fit"] + g[v.j].view_as(push["fit"]).float()
+            for k, (p, ok) in places.items():
+                push[k] = push[k] + (g[p] * ok).float()
+        out.append({"choice": best[0], "lam": best[1], "rounds": best[2], "t": t, "test": push["test"]})
+    return out
 
 
 def tables(a: argparse.Namespace) -> None:
-    D, out = Data(a.data), Path(a.out); out.mkdir(parents=True, exist_ok=True); look = counts(D)
-    i, e = D.rows["choice"], D.rows["test"]; T, res = (-0.2, -0.1, -0.05, 0, 0.05, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0), {}
-    s, t = max((D.closed(D.kl(t * D.h[i], i), "choice"), t) for t in T); res["temperature"] = (t * D.h[e], {"choice": s, "t": t})
-    for deep, name in ((1, "word"), (2, "table1"), (3, "table2")):
-        s, q, c, t = max((D.closed(D.kl(c * r + t * D.h[i], i), "choice"), q, c, t) for q in (0.3, 1, 3, 10, 30) for r in [look(i, q, deep)] for c in (0.5, 0.75, 1.0, 1.25) for t in T)
-        res[name] = (c * look(e, q, deep) + t * D.h[e], {"choice": s, "q": q, "c": c, "t": t})
-    for name, (p, info) in res.items():
-        kl = D.kl(p, e); D.save(out / f"{name}_0.npz", kl, **info); print("TABLE", name, json.dumps(info), "test", round(D.closed(kl, "test"), 2), flush=True)
+    D, out = Data(a.data), Path(a.out); out.mkdir(parents=True, exist_ok=True); i, e = D.rows["choice"], D.rows["test"]; B = int(max(D.top.max(), D.l1.max(), D.l2.max())) + 1
+    s, t = max((D.closed(D.kl(t * D.h[i], i), "choice"), t) for t in (-0.2, -0.1, -0.05, 0, 0.05, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0)); res = {"temperature": {"choice": s, "t": t, "test": t * D.h[e]}}
+    levels = [Level(D, c, B) for c in (torch.zeros_like(D.l1), D.l1, D.l2 * B + D.l1)]
+    for t in TEMPS:
+        for name, r in zip(("word", "table1", "table2"), fitted_tables(D, t, levels)):
+            if name not in res or r["choice"] > res[name]["choice"]:
+                res[name] = r
+    for name, r in res.items():
+        kl = D.kl(r.pop("test"), e); D.save(out / f"{name}_0.npz", kl, **r); print("TABLE", name, json.dumps(r), "test", round(D.closed(kl, "test"), 2), flush=True)
 
 
 # ---------------------------------------------------------------- verdict
@@ -214,8 +239,8 @@ def verdict(a: argparse.Namespace) -> dict:
     r = {k: {"closed": round(float(share(v)), 2), "ci": ci(draws[k]), "seeds": [round(float(share(by(s))), 2) for s in arms[k]]} for k, v in left.items()}
     res = {"answers": len(ref[2]), "problems": int(at.max() + 1), "arms": r}
     if all(k in left and len(arms[k]) == n for k, n in (("rule", 3), ("net", 3), ("table2", 1))):
-        gap = {k: {"points": round(float(share(left["rule"]) - share(left[k])), 2), "ci": ci(draws["rule"] - draws[k])} for k in left if k != "rule"}
-        c = {"twice the table": bool(share(left["rule"]) >= 2 * share(left["table2"])), "above the table": gap["table2"]["ci"][0] > 0, "2 points above the network": gap["net"]["points"] >= 2 and gap["net"]["ci"][0] > 0}
+        gap = {k: {"points": round(float(share(left["rule"]) - share(left[k])), 2), "ci": ci(draws["rule"] - draws[k])} for k in left if k != "rule"}; low = lambda k: np.quantile(draws["rule"] - draws[k], 0.025)  # noqa: E731
+        c = {"twice the table": bool(share(left["rule"]) >= 2 * share(left["table2"])), "above the table": bool(low("table2") > 0), "2 points above the network": bool(share(left["rule"]) - share(left["net"]) >= 2 and low("net") > 0)}
         res |= {"rule_minus": gap, "checks": c, "PASS": all(c.values())}
     (out / "verdict.json").write_text(json.dumps(res, indent=1)); print(json.dumps(res, indent=1)); return res
 

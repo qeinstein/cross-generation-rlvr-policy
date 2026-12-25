@@ -62,23 +62,17 @@ def test_the_planted_rule_is_found_and_the_controls_fail(case, monkeypatch):
     assert json.loads((out / "verdict.json").read_text())["checks"]["above the table"]
 
 
-def test_the_table_equals_a_slow_count(case):
-    p, _ = case; D_ = n1.Data(str(p / "data")); f = {k: np.load(p / f"data/{k}.npy") for k in ("ids", "idoff", "plen", "off", "top", "host", "shift", "prompt")}; te = D_.rows["test"][3:6]; got = n1.counts(D_)(te, 3.0, 3)
-    rec = []  # answer by answer, the slow way
-    for i in range(len(f["plen"])):
-        if f["prompt"][i] >= 192:
-            x = f["ids"][f["idoff"][i]:f["idoff"][i + 1]]
-            for j in range(f["off"][i + 1] - f["off"][i]):
-                t = f["off"][i] + j; h = f["host"][t].astype(np.float64); h = np.exp(h - np.log(np.exp(h).sum())); d = f["shift"][t] / 256; rec.append((x[f["plen"][i] + j - 1], x[f["plen"][i] + j - 2], f["top"][t], np.sqrt(h), d - (h * d).sum()))
-    for r, t in enumerate(te.tolist()):
-        a = int(np.searchsorted(f["off"], t, side="right")) - 1; x = f["ids"][f["idoff"][a]:]; j = t - f["off"][a] + f["plen"][a]; l1, l2 = x[j - 1], x[j - 2]
-        for k in (0, 9, 31):
-            w, v = f["top"][t, k], 0.0
-            for same in (lambda q: True, lambda q: q[0] == l1, lambda q: q[0] == l1 and q[1] == l2):
-                n = s = 0.0
-                for q in rec:
-                    if same(q):
-                        m = q[2] == w; n += q[3][m].sum(); s += (q[3] * q[4])[m].sum()
-                v = (s + 3 * v) / (n + 3)
-            assert abs(v - got[r, k].item()) < 1e-4
-    assert D_.kl(D_.d[te], te).abs().max() < 1e-5 and torch.allclose(D_.kl(torch.zeros_like(D_.h[te]), te), D_.kl0[te], atol=1e-6)
+def test_tables_match_the_target_and_find_a_shift_that_depends_on_the_last_word(case, monkeypatch, tmp_path):
+    p, _ = case; D_ = n1.Data(str(p / "data")); f = D_.rows["fit"]; B = V + 1; ids, z = np.load(p / "data/ids.npy"), {k: np.load(p / f"data/{k}.npy") for k in ("idoff", "plen", "off")}
+    i = int(D_.rows["test"][5]); a = int(D_.ans[i]); j = z["idoff"][a] + z["plen"][a] + i - z["off"][a]; assert int(D_.l1[i]) == ids[j - 1] and int(D_.l2[i]) == ids[j - 2]
+    word = n1.Level(D_, torch.zeros_like(D_.l1), B); g, push = torch.zeros(len(word.key), dtype=torch.float64), 0.1 * D_.h[f]
+    for _ in range(300):
+        g = word.step(g, push, 0.0)
+    now = (D_.h[f] + push + g[word.j].view_as(push).float()).softmax(-1)
+    for w in (0, 17, 99):  # the best number for a word gives it its target probability; slow count over all places
+        m = D_.top[f] == w; assert abs((now[m].sum() / D_.q[f].exp()[m].sum()).item() - 1) < 1e-3
+    monkeypatch.setattr(n1, "LAMS", (0.01, 1)); monkeypatch.setattr(n1, "TEMPS", (0, 0.1)); last = D_.l1 % 5; A = torch.randn(5, W, generator=torch.Generator().manual_seed(1)); D_.l1, D_.l2 = last, torch.zeros_like(last)
+    D_.d = A[last[:, None], D_.top]; D_.q = (D_.h + D_.d).log_softmax(-1); D_.kl0 = (D_.q.exp() * (D_.q - D_.h)).sum(-1); monkeypatch.setattr(n1, "Data", lambda *_: D_)
+    n1.tables(argparse.Namespace(data="", out=str(tmp_path))); c = {k: 1 - np.load(tmp_path / f"{k}_0.npz")["left"].sum() / np.load(tmp_path / f"{k}_0.npz")["before"].sum() for k in ("temperature", "word", "table1", "table2")}
+    assert c["temperature"] < 0.1 and c["word"] < 0.5 and c["table1"] > 0.95 and c["table2"] > 0.95
+    assert D_.kl(D_.d[f], f).abs().max() < 1e-5

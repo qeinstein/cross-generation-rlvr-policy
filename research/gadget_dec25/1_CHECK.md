@@ -1,5 +1,10 @@
 # Check of lane 1's report, and its idea on the real RL change (main thread, 2026-12-25)
 
+**CORRECTION (2026-12-25, 16:45, found by the code audit of the next test).** The word table below was fitted badly and looked too weak. A table fitted on the KL itself, on exactly the same places and splits
+(`fair_table.py`), closes **9.0%** in both unseen models (three splits: 9.3, 7.7, 10.1), and one push per word already closes 7.3%. The carried rule closes 7.8 and 8.0%. So **the claim that the
+carried rule beats the table is withdrawn.** What stands: carrying keeps 94-97% of the unseen model's own fit, but most of what is carried is no more than a push per word. The rule here had no temperature
+term and the fair table has one, so this is not proof that the rule is worse either. Lane 1's own tables may have the same weakness; not checked.
+
 **Report.** Read in full. The eight arXiv numbers I looked up exist and fit what is said of them. I read the code of its main test (`nos2.py`, `more.py`) and found no leak: settings
 are chosen on the source, never on the unseen model. Its own verdict is fair: on the toy change the idea loses to a word table when the host reads only its own writing.
 
@@ -17,7 +22,7 @@ average states per word name, from 100 answers the source did not read. Share cl
 | the unseen model's own fit | 8.0 (6.9-8.6) | 8.5 (7.5-9.0) |
 | carried, names shuffled | 2.9 (1.8-3.7) | 3.2 (2.7-3.7) |
 
-- **The carrying works on the real RL change**: 97% and 94% of the unseen model's own fit, above the table in all six runs (+1.5 to +3.7 points, every interval above zero).
+- **The carrying works on the real RL change**: 97% and 94% of the unseen model's own fit, above the *badly fitted* table in all six runs (+1.5 to +3.7 points); see the correction at the top.
 - **The rule itself is small.** 8% of the change; the adapter trained inside Qwen3 closes 37%. In all six runs the limit is what a tiny reader can say, not the move.
 - A small network that only sees text and the host's 32 likeliest words closed 13.4% on our older test bench. The two benches differ (one push per word: 7.2 there, 3.1 here), so
   the numbers cannot be compared. The next test must run both on the same data.
