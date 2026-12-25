@@ -76,3 +76,18 @@ def test_tables_match_the_target_and_find_a_shift_that_depends_on_the_last_word(
     n1.tables(argparse.Namespace(data="", out=str(tmp_path))); c = {k: 1 - np.load(tmp_path / f"{k}_0.npz")["left"].sum() / np.load(tmp_path / f"{k}_0.npz")["before"].sum() for k in ("temperature", "word", "table1", "table2")}
     assert c["temperature"] < 0.1 and c["word"] < 0.5 and c["table1"] > 0.95 and c["table2"] > 0.95
     assert D_.kl(D_.d[f], f).abs().max() < 1e-5
+
+
+def test_curve_uses_nested_shares_of_the_fit_problems_and_never_the_test_ones(case, monkeypatch, tmp_path):
+    import names_curve as nc
+
+    p, _ = case; D_ = n1.Data(str(p / "data"), str(p / "r")); pr = torch.from_numpy(D_.prompt)[D_.ans]; whole = D_.rows["fit"]
+    half, quarter, other = nc.subset(D_, 1 / 2, 0), nc.subset(D_, 1 / 4, 0), nc.subset(D_, 1 / 2, 1)
+    assert len(pr[half].unique()) == 80 and len(pr[quarter].unique()) == 40 and set(quarter.tolist()) < set(half.tolist()) < set(whole.tolist()) and set(half.tolist()) != set(other.tolist())
+    seen, kl = [], n1.Data.kl; monkeypatch.setattr(n1.Data, "kl", lambda self, push, i: (seen.append(i), kl(self, push, i))[1])
+    monkeypatch.setattr(n1, "BATCH", 256); monkeypatch.setattr(n1, "EPOCHS", 8); monkeypatch.setattr(nc, "GRID", {"k": (32,), "r": (32,), "lr": (2e-2,), "drop": (0.0,)})
+    monkeypatch.setattr(nc, "SIZES", (1, 1 / 4)); monkeypatch.setattr(n1, "LAMS", (1,)); monkeypatch.setattr(n1, "TEMPS", (0,)); monkeypatch.setattr(n1, "ROUNDS", (5, 3, 2))
+    monkeypatch.setattr(sys, "argv", ["x", str(p / "data"), str(p / "r"), str(tmp_path / "c.json")]); nc.main(); r = json.loads((tmp_path / "c.json").read_text())
+    assert not (pr[torch.cat(seen)] < 128).any()
+    m = lambda a, s: np.mean([x["choice"] for x in r if x["arm"] == a and x["share"] == s])  # noqa: E731
+    assert len(r) == 3 + 1 + 6 + 2 and m("rule", 0.25) > 60 and m("table", 1) > m("table", 0.25) + 3 and all(abs(x["of"] - r[-1]["of"]) <= 0.1 * r[-1]["of"] for x in r if x["arm"] == "rule")

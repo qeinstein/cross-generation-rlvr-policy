@@ -52,7 +52,7 @@ Details of steps 2 and 3 that are still open (sizes, seeds, the opening) are add
 - Whitening is measured on every third answer of the fit problems.
 - The same mistake was in my laptop test (`research/gadget_dec25/1_CHECK.md`). Corrected there: the rule did not beat a fair table. My chance for step 1 goes from 40% to about 20%.
 
-## Added while step 1 runs, before any number of the rule with the 1.7B or 7B reader exists (2026-12-25, 22:52)
+## Added while step 1 runs, before any number of the rule with the 1.7B or 7B reader exists (2026-12-25, 22:44)
 Seen so far: the tables of the real run (table2 10.28% on the test problems) and the network's first epochs on the choice problems.
 
 **Reason.** `results/universal_probe/` already says that answers, not size, are the limit: the text-only network closes 10.9% (11.2, 10.6, 10.8) with half of the fit problems, 13.4% (13.5, 13.7, 13.0) with all of them,
