@@ -216,6 +216,8 @@ def main() -> None:
         return
     m.load_state_dict(best[2])
     r, per = score(m, data, test)
+    if os.environ.get("PER_OUT"):  # KL per test answer, to compare arms on the same answers (scripts/names_step1.py verdict)
+        np.savez(os.environ["PER_OUT"], before=per[:, 0].numpy(), left=per[:, 1].numpy(), answers=np.array(test), problems=data.prompt[test], info=json.dumps({"best_epoch": best[1], "choice": best[0]}))
     out = {"kind": KIND, "seed": seed, "best_epoch": best[1], "epochs": epochs, "emb_lr": EMB_LR, "drop": DROP, "choice_problems": best[0], "test": r, "test_95": interval(per, data.prompt[test]), "on_100_training_answers": score(m, data, train[:100])[0]}
     if len(sys.argv) > 5:
         out["same_nudge_scored_on_the_other_teacher"] = score(m, Answers(Path(sys.argv[5]), other_shift_only=data), test)[0]

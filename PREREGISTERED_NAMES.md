@@ -1,0 +1,45 @@
+# Match by word names: the three-step test (written 2026-12-25, before any of its numbers exist)
+
+Idea, reasons and odds: [`research/gadget_dec25/5_RECOMMENDATION.md`](research/gadget_dec25/5_RECOMMENDATION.md). Stop at the first step that fails. If step 1 fails, the universal adapter stops.
+
+*Share closed*: how much of KL(host + RL shift || host) is removed, over the host's 32 likeliest next tokens, shift clipped to +-3. It is not accuracy.
+
+## Step 1: is the rule big enough when the 7B model makes it?
+
+**Data.** The clean cache of the old Qwen adapter (Qwen2.5-7B SimpleRL minus its base, on 1,006 answers by Qwen3-1.7B). Problems 192-1023 fit, 128-191 choose, 0-127 test.
+This is the same data and split as `PREREGISTERED_UNIVERSAL_PROBE.md`.
+
+**The rule.** Plain Qwen2.5-7B reads each answer. Its states after 45, 75 and 95% of the blocks are centred and whitened (first k directions each, measured on fit problems) and give r numbers
+z = U x. Push for word w: t (its log-prob) + b_w + c_w . z, for the 16,000 words with the most probability in the fit answers. The file would hold c, b, t and the average z per word name: 1.4 MB
+at r = 64 and 2.7 MB at r = 128, under the 4.5 MB limit.
+
+**Settings**, chosen on the choice problems with seed 0 only: k 128 or 512, r 64 or 128, rate 3e-4, 1e-3 or 3e-3, dropout 0.2, 0.5 or 0.8. Each run keeps its best point on the choice problems.
+The test problems are scored once, with the chosen settings, for seeds 0, 1 and 2.
+
+**Rivals on the same test problems.** Temperature only; one push per word; the table of pushes by the last two words (with a temperature term too); the text-only network
+(`scripts/universal_probe.py full`, the settings it chose on 2026-12-23: 1e-3, 0.2, 24 epochs, three seeds, trained again so that answers can be paired).
+
+**Pass, all three (means over three seeds, 95% intervals by drawing problems):**
+1. the rule closes at least twice what the two-word table closes;
+2. rule minus table: interval above zero;
+3. rule minus text-only network: at least 2 points, interval above zero.
+
+**Reported, decides nothing:** the same rule read by Qwen3-1.7B itself (is the reader or the form the limit?); a two-layer reader in place of U (does a straight line lose much?); states shuffled
+between places (must fall to one push per word). Known already: text-only network 13.0-13.5%, old adapter about 37% on other unseen problems.
+
+## Step 2: does it carry to a capable new family that reads only its own writing?
+
+Host: `HuggingFaceTB/SmolLM3-3B-Base`, never used to make anything here. The rule and the names come from step 1 (seed 0, 1, 2) and are not refitted.
+**Install:** the host writes its own maths questions and answers from one fixed opening without any problem in it, reads them, averages its states per word name, and solves one weighted ridge regression to the stored
+numbers. No teacher, no labels, no shipped text.
+**Judged** on its own answers to problems 0-127, with the shift of the same 7B pair on those answers. The wrong target at the first word of an answer is repaired or left out.
+**Pass, both:** at least two thirds of what the host's own fit of the same form closes (fitted on its answers to problems 192-1023, with the teacher pair); above the text-only network of step 1 used on this host as it is,
+interval above zero. Controls: names shuffled, temperature only, one push per word, the table; and the same install with the host's answers to the fit problems instead of its free writing.
+
+## Step 3: more right answers?
+
+Same host, 1,024 held-out MATH train problems it was not judged on before, strict and lenient grader. Strength of the push chosen on other problems.
+**Pass:** at least 3 points above the best free setting (temperature and opening cue, chosen on other problems) with the paired interval above zero, and above the word-table adapter.
+The host's own rank-1 adapter is trained too and shows what there is to win.
+
+Details of steps 2 and 3 that are still open (sizes, seeds, the opening) are added here before their data exist. Nothing above is changed after a result is seen.
