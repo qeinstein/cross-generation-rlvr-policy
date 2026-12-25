@@ -75,3 +75,10 @@ written, the only rule scores seen were the first few of the 1.7B reader on the 
 - *Said openly:* "twice the table" is replaced by the fixed 21% and the 5 points, because the table also grows with more answers and what counts for right answers is the share itself (on the home model, adapters that closed 22-23% gave about
   +8 points on held-out maths). Relative to the table this is a softer bar than step 1; step 3 still asks for more right answers than the word-table adapter.
 - If the gate is not met, or the second try fails, the universal adapter stops. There is no third try.
+
+## Idea check on the choice problems (written 2026-12-25, 23:16, before its code has run on real data; decides nothing about step 1)
+From the second adviser's report (`research/gadget_dec25/6b_attack_and_mechanism.md`): a small adapter inside the host can only make changes that suit the host, so trained on the rule's noisy pushes it may come out **better than
+the rule**, and it is a real adapter that runs alone. `scripts/names_compile.py`: the rule is fitted on half A of the fit problems; on half B, which it never saw, its pushes replace the RL shift; the old rank-1 adapter (rate 5e-4, three epochs)
+is trained in Qwen3-1.7B on those pushes only and scored against the real shift on the choice problems.
+Arms: real shift on B (ceiling), rule read by the host itself, rule read by the 7B, two-word table.
+**Worth building on if** the adapter from the host's own rule closes at least 3 points more than that rule itself and at least 4 points more than the adapter from the table. If not, this idea is dropped.
