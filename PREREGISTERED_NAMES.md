@@ -82,6 +82,22 @@ the rule**, and it is a real adapter that runs alone. `scripts/names_compile.py`
 is trained in Qwen3-1.7B on those pushes only and scored against the real shift on the choice problems.
 Arms: real shift on B (ceiling), rule read by the host itself, rule read by the 7B, two-word table.
 **Worth building on if** the adapter from the host's own rule closes at least 3 points more than that rule itself and at least 4 points more than the adapter from the table. If not, this idea is dropped.
-- **After the code audit, before any score of the idea check exists (23:26).** The bars count the mean of adapter seeds 0 and 1 against the rule at its best size and extra temperature on the choice problems, paired 95% intervals over
+- **After the code audit, before any score of the idea check exists (23:23).** The bars count the mean of adapter seeds 0 and 1 against the rule at its best size and extra temperature on the choice problems, paired 95% intervals over
   problems above zero. Added control "echo": the same kind of rule fitted again on its own pushes on half B, without an inner adapter; adapter minus echo is what working inside the host adds. Reported too: table adapter minus table (if it
   gains as much, it is a general effect of adapters). Whether the adapter filters noise or simply reads more cannot be told apart here, so it is not claimed.
+
+## Result of step 1 (2026-12-25, one Colab L4, 41 minutes; `results/names/step1/`): FAIL, one condition of three missed
+
+| Share closed on the 126 test problems | mean of 3 seeds, 95% interval | seeds |
+|---|---|---|
+| temperature / one push per word | 1.0% / 7.8% | |
+| two-word table | 10.3% [7.8, 12.3] | |
+| text-only network | 13.0% [11.5, 14.6] | 13.2, 13.2, 12.7 |
+| same rule read by Qwen3-1.7B itself | 15.6% [12.6, 18.2] | 15.8, 15.6, 15.6 |
+| **rule read by Qwen2.5-7B** | **19.7% [16.1, 22.8]** | 19.5, 20.0, 19.5 |
+| two-layer reader of the 7B | 20.4% [17.3, 23.2] | 20.6, 20.4, 20.3 |
+| rule with states shuffled between places | 5.2% [3.9, 6.3] | |
+
+1. At least twice the table (20.6%): **no** (1.91 times). 2. Rule minus table above zero: yes, +9.4 [7.9, 10.8]. 3. At least 2 points above the network: yes, +6.7 [4.2, 8.8].
+The shuffled control was expected to fall to one push per word (7.8%); it falls below it. Choice scores of the rule run 2.3 points above its test scores (21.9 against 19.7), more than the one point assumed in the gate above.
+The 7B reader is the RL teacher's own base, so its lead over the 1.7B reader (+4.0 [3.0, 5.0]) may not carry to a new family.

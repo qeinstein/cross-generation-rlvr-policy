@@ -1,0 +1,4 @@
+TABLE temperature {"choice": 1.8823268998274467, "t": 0.1} test 0.97
+TABLE word {"choice": 9.017834530815637, "lam": 300, "rounds": 97, "t": 0.15} test 7.77
+TABLE table1 {"choice": 11.025505545946157, "lam": 100, "rounds": 28, "t": 0.15} test 9.93
+TABLE table2 {"choice": 11.353131559457896, "lam": 3, "rounds": 1, "t": 0.15} test 10.28

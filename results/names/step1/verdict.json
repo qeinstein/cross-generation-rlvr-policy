@@ -1,0 +1,168 @@
+{
+ "answers": 126,
+ "problems": 126,
+ "arms": {
+  "net": {
+   "closed": 13.01,
+   "ci": [
+    11.46,
+    14.61
+   ],
+   "seeds": [
+    13.16,
+    13.18,
+    12.71
+   ]
+  },
+  "rule": {
+   "closed": 19.66,
+   "ci": [
+    16.12,
+    22.75
+   ],
+   "seeds": [
+    19.49,
+    20.0,
+    19.5
+   ]
+  },
+  "ruledeep": {
+   "closed": 20.43,
+   "ci": [
+    17.31,
+    23.16
+   ],
+   "seeds": [
+    20.62,
+    20.39,
+    20.27
+   ]
+  },
+  "ruleshuffled": {
+   "closed": 5.19,
+   "ci": [
+    3.86,
+    6.29
+   ],
+   "seeds": [
+    5.19
+   ]
+  },
+  "self": {
+   "closed": 15.64,
+   "ci": [
+    12.62,
+    18.23
+   ],
+   "seeds": [
+    15.76,
+    15.57,
+    15.59
+   ]
+  },
+  "table1": {
+   "closed": 9.93,
+   "ci": [
+    7.54,
+    11.92
+   ],
+   "seeds": [
+    9.93
+   ]
+  },
+  "table2": {
+   "closed": 10.28,
+   "ci": [
+    7.83,
+    12.34
+   ],
+   "seeds": [
+    10.28
+   ]
+  },
+  "temperature": {
+   "closed": 0.97,
+   "ci": [
+    0.05,
+    1.72
+   ],
+   "seeds": [
+    0.97
+   ]
+  },
+  "word": {
+   "closed": 7.77,
+   "ci": [
+    5.56,
+    9.5
+   ],
+   "seeds": [
+    7.77
+   ]
+  }
+ },
+ "rule_minus": {
+  "net": {
+   "points": 6.65,
+   "ci": [
+    4.2,
+    8.8
+   ]
+  },
+  "ruledeep": {
+   "points": -0.76,
+   "ci": [
+    -1.4,
+    -0.19
+   ]
+  },
+  "ruleshuffled": {
+   "points": 14.47,
+   "ci": [
+    12.01,
+    16.72
+   ]
+  },
+  "self": {
+   "points": 4.02,
+   "ci": [
+    2.95,
+    5.02
+   ]
+  },
+  "table1": {
+   "points": 9.74,
+   "ci": [
+    8.18,
+    11.23
+   ]
+  },
+  "table2": {
+   "points": 9.39,
+   "ci": [
+    7.87,
+    10.83
+   ]
+  },
+  "temperature": {
+   "points": 18.7,
+   "ci": [
+    15.79,
+    21.46
+   ]
+  },
+  "word": {
+   "points": 11.89,
+   "ci": [
+    10.13,
+    13.63
+   ]
+  }
+ },
+ "checks": {
+  "twice the table": false,
+  "above the table": true,
+  "2 points above the network": true
+ },
+ "PASS": false
+}
