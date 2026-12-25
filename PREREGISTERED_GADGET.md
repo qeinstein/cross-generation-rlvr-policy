@@ -179,3 +179,8 @@ numbers for all four), but in a family it was not trained on it does harm. Chose
 **What went wrong in the run:** all three first joint runs crashed at an early step (one card's thread compiled a new kind of batch while the other card's
 thread ran compiled code). Fixed (commit 5eb9d9d) and audited: same numbers as uncompiled code. The job was started again after 53 minutes; the four
 one-host runs finished before that were kept, no test problem had been scored.
+
+**Found afterwards (2026-12-25): the first word of every answer has a wrong target in the step 2 data.** In 95 to 97% of answers, in all five hosts, all 32
+candidates are pushed down there: the hosts open with " To" after "Assistant:", the teacher with "To" after a new line, and the two do not match. Step 1 used
+another prompt and is clean. No rule or result changes: that place holds at most 1.8 to 6.1% of the target, against a gap of 42 points in Granite. It must be
+repaired before this data is used again (`research/gadget_dec25/2_CHECK.md`).
