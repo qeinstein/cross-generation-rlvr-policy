@@ -131,3 +131,38 @@ trained as a constant push would do (the always-on control only takes the readin
   with OLMo 2 and StableLM, small stand-in teachers and 25 training steps; the choice scores of those runs say nothing about the real shift.
 - 16:30, trial finished (2 x RTX 3090, `results/gadget/trial2/`): all five hosts have written their 1,024 answers and keep 951 to 1,023 of them; these
   answers are the ones step 2 uses. Granite's fit takes 14 GB. The job can be paused and started again; finished runs are kept.
+
+### Result (2026-12-25, 2 x RTX 3090, 2 h 45 min, about $1.29; `results/gadget/step2/`): **fails**
+
+Share of the RL shift closed on the 128 test problems, three seeds together, 95% interval over problems:
+
+| Host | own file | joint file | joint / own | joint, always on |
+|---|---|---|---|---|
+| Qwen3-1.7B | 33.3 [31.4, 35.2] | 32.0 [29.9, 34.0] | 95.9% | 7.3 |
+| SmolLM2-1.7B | 21.0 [19.4, 22.6] | 19.1 [17.2, 21.0] | 91.1% | 3.7 |
+| OLMo-2-1B | 33.0 [31.9, 34.2] | 32.5 [31.4, 33.7] | 98.4% | 6.8 |
+| StableLM-2-1.6B | 21.4 [19.9, 23.0] | 20.5 [18.9, 22.2] | 95.8% | 2.9 |
+| **Granite-3.3-2B, unseen** | 30.5 [28.7, 32.2] | **-11.3 [-13.5, -9.4]** (seeds -15.8, -0.6, -17.6) | **-37%** | 1.4 [1.2, 1.6] |
+
+| Check | Result | |
+|---|---|---|
+| unseen: at least 50% of Granite's own file | -37.1% [-46.6, -29.5] | **fail** |
+| practice: at least 70% | 95.3% [94.4, 96.2] | pass |
+| joint better than the best one-family file in Granite | -9.2 points [-11.0, -7.6] (best: Qwen3's file, -2.1) | **fail** |
+| joint better than itself always on, in Granite | -12.7 points [-14.8, -10.8] | **fail** |
+| shuffled words at most 5% | best -1.3 | pass |
+
+As the rules say: no accuracy test, and the claim "any model" is not made. One file serves four families at almost the price of nothing (196,608
+numbers for all four), but in a family it was not trained on it does harm. Chosen rates: joint 1e-3, Granite's own 1e-3 (neither at the end of its grid).
+
+**After the fact, not part of the rules** (Granite's *choice* problems, `diag.py`, `diag.json`):
+
+- Strength is not the reason. At a tenth, a quarter and half strength the three joint files close between -1.6 and +2.6; Granite's own file closes 31 there.
+- Gentler training is not the reason: the joint files trained at 1e-4 and 3e-4 close +1.0 and -1.5 at full strength.
+- Most of the harm of seed 0 comes from the first third of the blocks (-13.1 alone; the other two thirds +0.8 and +0.1).
+- Two files trained in Granite itself with different seeds do equally well, but their nudges are only 4% alike (cosine of B'A per block). Many
+  different nudges do the same job, so four families do not pin down one that a fifth would share.
+
+**What went wrong in the run:** all three first joint runs crashed at an early step (one card's thread compiled a new kind of batch while the other card's
+thread ran compiled code). Fixed (commit 5eb9d9d) and audited: same numbers as uncompiled code. The job was started again after 53 minutes; the four
+one-host runs finished before that were kept, no test problem had been scored.

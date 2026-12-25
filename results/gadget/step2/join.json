@@ -1,0 +1,42 @@
+{
+ "ibm-granite/granite-3.3-2b-base": {
+  "answers": 1019,
+  "places": 444635,
+  "no_shift_percent": 6.18,
+  "shift_size": 0.8761,
+  "plain_kl": 0.13107,
+  "good": true
+ },
+ "Qwen/Qwen3-1.7B-Base": {
+  "answers": 1023,
+  "places": 661022,
+  "no_shift_percent": 0.0,
+  "shift_size": 0.7492,
+  "plain_kl": 0.08222,
+  "good": true
+ },
+ "HuggingFaceTB/SmolLM2-1.7B": {
+  "answers": 1011,
+  "places": 446294,
+  "no_shift_percent": 7.77,
+  "shift_size": 0.7079,
+  "plain_kl": 0.09087,
+  "good": true
+ },
+ "allenai/OLMo-2-0425-1B": {
+  "answers": 1020,
+  "places": 420453,
+  "no_shift_percent": 0.07,
+  "shift_size": 0.8251,
+  "plain_kl": 0.13846,
+  "good": true
+ },
+ "stabilityai/stablelm-2-1_6b": {
+  "answers": 951,
+  "places": 265830,
+  "no_shift_percent": 0.2,
+  "shift_size": 0.6766,
+  "plain_kl": 0.09847,
+  "good": true
+ }
+}
