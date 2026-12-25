@@ -32,3 +32,17 @@ model trains its own small adapter on that in minutes (their estimate: 5), and t
 hidden state between 12 base models of eight families with 72.5% (median) of the effect a model's own state has; all 12 fit one shared space. Single facts
 only; the authors leave reasoning, generation and post-training open. So the STATES of different models do line up. What we have not seen anywhere is
 that an RL CHANGE, moved that way, helps. Our own step 2 (texts, whitening, joint training) says it does not come for free.
+
+## Neon's laptop test (its own script, run again by me after its session cut it off; `results/gadget_design/neon_kill_tests/`)
+
+| Idea, inside the source model | Right pick (chance) | Share closed | Temperature only |
+|---|---|---|---|
+| DepthVote | 14.0% (12.5%) | -12.0% | -6.0% |
+| PerturbSens | 19.9% (12.5%) | -2.2% | -6.0% |
+| FateCompile | 20.3% (25.0%) | +7.6% | +10.0% |
+
+All three are dead: they do not beat temperature and chance even at home. DepthVote does harm in all three unseen models (-12 to -47%).
+
+What survives is a control: a linear rule (state in, change of state out) learnt in SmolLM2-135M and carried by a rotation that was fitted on 128 program-made sums closes
++7.4, +9.8 and +12.2% in GPT-2, OPT and Pythia; a random rotation +0.9, +0.4 and -9.1%; a constant push does harm. Weak evidence: 16 positions per model, no
+temperature-only number there, one strength tried, tiny models, a chat-tuning change instead of RL. Passed to lane 1, which has the better test bench.
