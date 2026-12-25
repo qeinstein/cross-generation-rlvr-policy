@@ -46,3 +46,28 @@ All three are dead: they do not beat temperature and chance even at home. DepthV
 What survives is a control: a linear rule (state in, change of state out) learnt in SmolLM2-135M and carried by a rotation that was fitted on 128 program-made sums closes
 +7.4, +9.8 and +12.2% in GPT-2, OPT and Pythia; a random rotation +0.9, +0.4 and -9.1%; a constant push does harm. Weak evidence: 16 positions per model, no
 temperature-only number there, one strength tried, tiny models, a chat-tuning change instead of RL. Passed to lane 1, which has the better test bench.
+
+## Third report (`4c_adapter.md`, "PlatoDelta"): dead
+
+The proposal: a linear rule (state at 65% depth in, change of state out), carried by a rotation fitted on program-made sums. I ran the control it was missing, on ordinary
+maths answers: 1,400 places in Pythia, strength chosen on other texts, rule added at every place as an adapter would. `results/gadget_design/carried_rule/`. The same tiny
+models and chat-tuning change.
+
+| Share closed | Pythia-70m | GPT-2 | OPT-125m |
+|---|---|---|---|
+| temperature only | 0.5 [-1.7, 2.3] | 1.6 [-0.6, 3.6] | 2.3 [0.4, 4.2] |
+| one number per word | 4.7 [2.9, 6.5] | 4.1 [2.7, 5.4] | 5.0 [3.6, 6.6] |
+| rule via program sums | -0.1 | -0.2 | 0.0 |
+| rule via program sums, shuffled | 0.0 | -0.2 | -0.3 |
+| rule via the same real texts | 0.4 [0.1, 0.7] | not run | not run |
+
+GPT-2 and OPT stopped after these rows (30 minute limit). Is it a bug? No, by these checks (14 test texts):
+
+| What is added | In the source model itself | Carried to Pythia, same real texts | Carried, program sums |
+|---|---|---|---|
+| the true change of the state | +42.6% | +4.4% at strength 0.3, -15.3% at 1 | -1.5% / -12.0% |
+| the rule | +4.0% at 0.3, -45.8% at 1 | -0.8% / -20.2% | -0.5% / -5.5% |
+
+- Adding a change of state works. **Carrying it does not: about nine tenths of the effect of even the true change is lost on the way.** A better rule would not help.
+- Lane 1's own version agrees: 7 to 13% in the source, 0.0% in Pythia through program sums.
+- Neon's +7 to +12% came from 16 places, one strength, and only the last word of short prompts. Its 25% chance has no support. Mine: under 2%.
