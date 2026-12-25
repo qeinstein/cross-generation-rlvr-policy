@@ -1,0 +1,14 @@
+{"drop": 0.3, "share": 0.5, "steps": 500, "places": 163113, "dev": 10.91, "dev_raw": 10.83, "step": 200, "of": 500, "choice": 11.75, "train": 23.48, "t": 0.128, "s": 34, "tag": null}
+{"drop": 0.3, "share": 0.5, "draw": 1, "steps": 500, "places": 162134, "dev": 11.15, "dev_raw": 11.02, "step": 200, "of": 500, "choice": 11.4, "train": 24.35, "t": 0.123, "s": 30, "tag": null}
+{"drop": 0.3, "share": 0.25, "steps": 400, "places": 83659, "dev": 8.76, "dev_raw": 8.72, "step": 150, "of": 400, "choice": 10.24, "train": 26.26, "t": 0.124, "s": 28, "tag": null}
+{"drop": 0.3, "share": 0.25, "draw": 1, "steps": 400, "places": 77171, "dev": 9.99, "dev_raw": 9.94, "step": 150, "of": 400, "choice": 10.13, "train": 27.8, "t": 0.113, "s": 36, "tag": null}
+{"drop": 0.3, "share": 0.125, "steps": 300, "places": 39992, "dev": 7.5, "dev_raw": 7.46, "step": 100, "of": 300, "choice": 8.68, "train": 27.58, "t": 0.103, "s": 23, "tag": null}
+{"drop": 0.3, "share": 0.125, "draw": 1, "steps": 300, "places": 41549, "dev": 7.91, "dev_raw": 7.8, "step": 100, "of": 300, "choice": 8.24, "train": 28.19, "t": 0.103, "s": 23, "tag": null}
+{"drop": 0.3, "share": 0.0625, "steps": 200, "places": 18897, "dev": 4.79, "dev_raw": 5.01, "step": 100, "of": 200, "choice": 7.22, "train": 37.48, "t": 0.088, "s": 15, "tag": null}
+{"drop": 0.3, "share": 0.0625, "draw": 1, "steps": 200, "places": 19567, "dev": 6.0, "dev_raw": 5.65, "step": 100, "of": 200, "choice": 6.22, "train": 37.9, "t": 0.098, "s": 17, "tag": null}
+{"drop": 0.6, "share": 0.25, "steps": 400, "places": 83659, "dev": 9.1, "dev_raw": 9.07, "step": 200, "of": 400, "choice": 10.34, "train": 25.62, "t": 0.128, "s": 34, "tag": null}
+{"drop": 0.6, "share": 0.125, "steps": 300, "places": 39992, "dev": 7.51, "dev_raw": 7.51, "step": 150, "of": 300, "choice": 8.83, "train": 30.03, "t": 0.123, "s": 29, "tag": null}
+{"drop": 0.6, "share": 0.0625, "steps": 200, "places": 18897, "dev": 5.59, "dev_raw": 5.42, "step": 100, "of": 200, "choice": 7.75, "train": 30.93, "t": 0.085, "s": 18, "tag": null}
+{"deps": [], "text": 4, "share": 0.5, "steps": 500, "places": 163113, "dev": 9.49, "dev_raw": 9.54, "step": 500, "of": 500, "choice": 10.13, "train": 16.91, "t": 0.111, "s": 45, "tag": null}
+{"deps": [], "text": 4, "share": 0.25, "steps": 400, "places": 83659, "dev": 8.24, "dev_raw": 8.29, "step": 400, "of": 400, "choice": 9.43, "train": 18.91, "t": 0.11, "s": 26, "tag": null}
+{"deps": [], "text": 4, "share": 0.125, "steps": 300, "places": 39992, "dev": 6.77, "dev_raw": 6.84, "step": 300, "of": 300, "choice": 8.17, "train": 21.1, "t": 0.104, "s": 20, "tag": null}

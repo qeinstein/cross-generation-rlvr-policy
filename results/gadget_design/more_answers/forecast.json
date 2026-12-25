@@ -1,0 +1,327 @@
+{
+ "rule": {
+  "points": {
+   "0.0625": 6.72,
+   "0.125": 8.46,
+   "0.25": 10.19,
+   "0.5": 11.57,
+   "1.0": 13.13
+  },
+  "straight line in log size, last 3 (too high)": [
+   17.5,
+   19.0
+  ],
+  "A-B/n^0.5": [
+   14.5,
+   14.7,
+   "limit 15.3",
+   "misfit 0.96"
+  ],
+  "A-B/n^1.0": [
+   13.1,
+   13.1,
+   "limit 13.1",
+   "misfit 1.65"
+  ],
+  "each doubling adds 0.8 of the one before": [
+   16.2,
+   16.8
+  ],
+  "back test: size 1 foretold from 1/16 and 1/8": {
+   "0.8 rule": 11.9,
+   "straight line": 13.7,
+   "true": 13.1
+  }
+ },
+ "rule, dev score": {
+  "points": {
+   "0.0625": 5.39,
+   "0.125": 7.71,
+   "0.25": 9.38,
+   "0.5": 11.03,
+   "1.0": 12.49
+  },
+  "straight line in log size, last 3 (too high)": [
+   17.2,
+   18.8
+  ],
+  "A-B/n^0.5": [
+   14.0,
+   14.2,
+   "limit 14.9",
+   "misfit 0.73"
+  ],
+  "A-B/n^1.0": [
+   12.5,
+   12.5,
+   "limit 12.6",
+   "misfit 1.54"
+  ],
+  "each doubling adds 0.8 of the one before": [
+   15.3,
+   15.9
+  ],
+  "back test: size 1 foretold from 1/16 and 1/8": {
+   "0.8 rule": 12.2,
+   "straight line": 14.6,
+   "true": 12.5
+  }
+ },
+ "text-only stand-in (4 last words, rank 64)": {
+  "points": {
+   "0.125": 8.17,
+   "0.25": 9.43,
+   "0.5": 10.13,
+   "1.0": 10.71
+  },
+  "straight line in log size, last 3 (too high)": [
+   12.7,
+   13.3
+  ],
+  "A-B/n^0.5": [
+   11.6,
+   11.7,
+   "limit 12.1",
+   "misfit 0.07"
+  ],
+  "A-B/n^1.0": [
+   11.0,
+   11.0,
+   "limit 11.0",
+   "misfit 0.15"
+  ],
+  "each doubling adds 0.8 of the one before": [
+   11.8,
+   12.1
+  ]
+ },
+ "word": {
+  "points": {
+   "0.0625": 5.99,
+   "0.125": 6.96,
+   "0.25": 7.87,
+   "0.5": 8.46,
+   "1.0": 8.92
+  },
+  "straight line in log size, last 3 (too high)": [
+   10.5,
+   11.1
+  ],
+  "A-B/n^0.5": [
+   9.6,
+   9.7,
+   "limit 9.9",
+   "misfit 0.15"
+  ],
+  "A-B/n^1.0": [
+   9.0,
+   9.0,
+   "limit 9.0",
+   "misfit 0.53"
+  ],
+  "each doubling adds 0.8 of the one before": [
+   9.8,
+   10.0
+  ],
+  "back test: size 1 foretold from 1/16 and 1/8": {
+   "0.8 rule": 8.8,
+   "straight line": 9.8,
+   "true": 8.9
+  }
+ },
+ "table2": {
+  "points": {
+   "0.0625": 6.55,
+   "0.125": 7.84,
+   "0.25": 9.12,
+   "0.5": 10.31,
+   "1.0": 11.38
+  },
+  "straight line in log size, last 3 (too high)": [
+   14.8,
+   15.9
+  ],
+  "A-B/n^0.5": [
+   12.4,
+   12.6,
+   "limit 13.1",
+   "misfit 0.74"
+  ],
+  "A-B/n^1.0": [
+   11.4,
+   11.4,
+   "limit 11.4",
+   "misfit 1.27"
+  ],
+  "each doubling adds 0.8 of the one before": [
+   13.5,
+   13.9
+  ],
+  "back test: size 1 foretold from 1/16 and 1/8": {
+   "0.8 rule": 10.3,
+   "straight line": 11.7,
+   "true": 11.4
+  }
+ },
+ "train share, rule": {
+  "0.0625": 37.7,
+  "0.125": 27.9,
+  "0.25": 27.0,
+  "0.5": 23.9,
+  "1.0": 25.4
+ },
+ "forms": {
+  "base": {
+   "choice": 13.13,
+   "minus base": 0.0,
+   "95%": [
+    0.0,
+    0.0
+   ]
+  },
+  "base1": {
+   "choice": 12.86,
+   "minus base": -0.28,
+   "95%": [
+    -0.69,
+    0.14
+   ]
+  },
+  "base2": {
+   "choice": 12.96,
+   "minus base": -0.17,
+   "95%": [
+    -0.62,
+    0.26
+   ]
+  },
+  "base_avg3": {
+   "choice": 13.6,
+   "minus base": 0.47,
+   "95%": [
+    0.2,
+    0.73
+   ]
+  },
+  "deps4": {
+   "choice": 12.87,
+   "minus base": -0.26,
+   "95%": [
+    -0.68,
+    0.18
+   ]
+  },
+  "gate": {
+   "choice": 13.69,
+   "minus base": 0.56,
+   "95%": [
+    0.24,
+    0.9
+   ]
+  },
+  "gate1": {
+   "choice": 13.36,
+   "minus base": 0.23,
+   "95%": [
+    -0.36,
+    0.79
+   ]
+  },
+  "gate2": {
+   "choice": 13.54,
+   "minus base": 0.41,
+   "95%": [
+    -0.16,
+    0.97
+   ]
+  },
+  "gate_avg3": {
+   "choice": 14.14,
+   "minus base": 1.01,
+   "95%": [
+    0.55,
+    1.45
+   ]
+  },
+  "mlp": {
+   "choice": 13.16,
+   "minus base": 0.03,
+   "95%": [
+    -0.28,
+    0.37
+   ]
+  },
+  "r16": {
+   "choice": 12.39,
+   "minus base": -0.74,
+   "95%": [
+    -1.25,
+    -0.27
+   ]
+  },
+  "shrink10": {
+   "choice": 13.3,
+   "minus base": 0.17,
+   "95%": [
+    -0.07,
+    0.39
+   ]
+  },
+  "shrink100": {
+   "choice": 12.96,
+   "minus base": -0.17,
+   "95%": [
+    -0.52,
+    0.16
+   ]
+  },
+  "table2": {
+   "choice": 11.38,
+   "minus base": -1.76,
+   "95%": [
+    -2.45,
+    -1.11
+   ]
+  },
+  "text2": {
+   "choice": 13.11,
+   "minus base": -0.03,
+   "95%": [
+    -0.34,
+    0.28
+   ]
+  },
+  "textonly": {
+   "choice": 10.71,
+   "minus base": -2.42,
+   "95%": [
+    -3.21,
+    -1.71
+   ]
+  },
+  "tie": {
+   "choice": 10.99,
+   "minus base": -2.14,
+   "95%": [
+    -2.72,
+    -1.58
+   ]
+  },
+  "tieonly": {
+   "choice": 12.56,
+   "minus base": -0.57,
+   "95%": [
+    -1.17,
+    0.0
+   ]
+  },
+  "tieshrink": {
+   "choice": 13.08,
+   "minus base": -0.05,
+   "95%": [
+    -0.53,
+    0.41
+   ]
+  }
+ }
+}

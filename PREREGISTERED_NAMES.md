@@ -101,3 +101,13 @@ Arms: real shift on B (ceiling), rule read by the host itself, rule read by the 
 1. At least twice the table (20.6%): **no** (1.91 times). 2. Rule minus table above zero: yes, +9.4 [7.9, 10.8]. 3. At least 2 points above the network: yes, +6.7 [4.2, 8.8].
 The shuffled control was expected to fall to one push per word (7.8%); it falls below it. Choice scores of the rule run 2.3 points above its test scores (21.9 against 19.7), more than the one point assumed in the gate above.
 The 7B reader is the RL teacher's own base, so its lead over the 1.7B reader (+4.0 [3.0, 5.0]) may not carry to a new family.
+
+## Home check: does the rule give more right answers where it was learned? (written 2026-12-25, 23:38, before any answer is written)
+Proposed by the third adviser (`research/gadget_dec25/6a_more_answers.md`): a push at the output that closes 15.6% has never been graded. The known scale (22-23% closed gave about +8 points) comes from adapters inside the model.
+`scripts/names_home.py`, Qwen3-1.7B-Base with step 1's prompt, in vLLM, at most 2,048 tokens. **Arms:** base; the rule read by the host itself (step 1, seed 0), added before its output; the adapters of the idea check (from the host's own rule,
+from the table, from the real shift; seed 0, half of the answers).
+Problems 1024-1151 choose for every arm the temperature (0, 0.3, 0.5, 0.7, 1.0; 4 samples) and for every arm but base the size of the change (1 or 2). Problems 1152-1663 (512, seen by nothing so far) are scored once at that setting, 4 samples each.
+**The carrier** is the rule or the adapter made from it, whichever is better on the choosing problems.
+- Carrier at least 3 points above base, paired 95% interval above zero: go on to the second try (if its gate is met too).
+- Under 1 point: the universal adapter stops, whatever the shares say.
+- Between, or an interval that reaches zero: 512 more problems (1664-2175) once, both halves counted together; then 3 points and an interval above zero, or stop.
