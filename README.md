@@ -3,6 +3,8 @@
 > **Status: paused.** This research is paused until I get access to compute, probably January or February 2027. Finishing it needs about 200 H100 hours or 350 A100 hours, roughly $350. The remaining steps are in [`plan.md`](plan.md), and [`HANDOFF.md`](HANDOFF.md) says how to restart.
 >
 > Since 2026-12-24 a smaller question is being tested on cheap rented cards: can one shared file work in any model family? Result of 2026-12-25: not yet. One 200,000-number file serves four families it was trained on (95% of what a file per model gives), but does harm in a fifth. Rules and results: [`PREREGISTERED_GADGET.md`](PREREGISTERED_GADGET.md), design: [`GADGET_DESIGN.md`](GADGET_DESIGN.md).
+>
+> Now running (since 2026-12-25, on a Colab L4): a new way to carry the change, matched by the names of words. First test: a narrow miss (19.7% of the change closed, 20.6% asked), but it still grows with more answers. A check whether it gives more right answers at home is under way. Rules and results: [`PREREGISTERED_NAMES.md`](PREREGISTERED_NAMES.md)
 
 [![Artifacts](https://img.shields.io/badge/🤗%20Artifacts-cross--generation--rlvr--artifacts-blue)](https://huggingface.co/Fluxx08/cross-generation-rlvr-artifacts)
 [![Plan](https://img.shields.io/badge/Plan-plan.md-green)](plan.md)
