@@ -2,6 +2,7 @@
 
   python scripts/names_home.py problems OUT.json                                      # laptop: problems 1024-2175 of the usual order, with answers
   python scripts/names_home.py run P.json OUT --rule self_0.pt --proj proj_r17.pt --lora NAME=FILE ... --data DATA --states R17    # GPU, vLLM
+      --seen SCORES.json: practice scores of a run that was cut off; those settings are not run again
   python scripts/names_home.py verdict OUT                                            # anywhere
 
 Arms: base; rule (the host reads itself, the push is added before its output); one arm per --lora file (rank-1 adapters written by `gadget.py fit`).
@@ -143,27 +144,44 @@ def run(a: argparse.Namespace) -> None:
     llm = engine(a.rule, a.proj, gpu_memory_utilization=a.memory, max_num_seqs=256, seed=0)
     loras = {n: torch.load(f, map_location="cpu", weights_only=False)["lora"] for n, f in (x.split("=", 1) for x in a.lora)}; arms = ["base", "rule", *loras]; check(llm, a, loras)
 
-    def ask(arm: str, size: float, temp: float, ps: list[dict], n: int, seed: int, tag: str) -> float:
-        f = out / f"{tag}__{arm}__x{size:g}__T{temp:g}.json.gz"
-        if not f.exists():
-            use(llm, size if arm == "rule" else 0.0, loras.get(arm), size); n = n if temp else 1
-            got = llm.generate([p["prompt"] for p in ps], SamplingParams(n=n, temperature=temp, top_p=0.95, max_tokens=CAP, stop_token_ids=CHATML_STOP_IDS, seed=seed))
+    seen = {tuple(k.split()): v for k, v in json.loads(Path(a.seen).read_text()).items()} if a.seen else {}  # practice scores of a run that was cut off: "arm size temperature" -> % right
+
+    def ask(arm: str, size: float, jobs: list[tuple[str, float, list[dict], int, int]]) -> list[float]:
+        """jobs: (tag, temperature, problems, samples, seed). They are written together, so that the longest answers are waited for once; every job gets its own file. Returns % right of each."""
+        name = lambda tag, temp: out / f"{tag}__{arm}__x{size:g}__T{temp:g}.json.gz"; old = lambda tag, temp: seen.get((arm, f"{size:g}", f"{temp:g}")) if tag == "pick" else None  # noqa: E731
+        todo = [j for j in jobs if old(*j[:2]) is None and not name(*j[:2]).exists()]
+        if todo:
+            use(llm, size if arm == "rule" else 0.0, loras.get(arm), size)
+            sp = [SamplingParams(n=n if temp else 1, temperature=temp, top_p=0.95, max_tokens=CAP, stop_token_ids=CHATML_STOP_IDS, seed=seed) for _, temp, ps, n, seed in todo for _ in ps]
+            every = iter(llm.generate([p["prompt"] for j in todo for p in j[2]], sp))
+        for tag, temp, ps, n, _ in todo:
+            f, got = name(tag, temp), [next(every) for _ in ps]; assert all(g.prompt in (None, p["prompt"]) and len(g.outputs) == (n if temp else 1) for p, g in zip(ps, got))
             rows = [{"id": p["id"], "gold": p["gold"], "samples": [{"text": o.text, "n_tokens": len(o.token_ids), "finish": o.finish_reason} for o in g.outputs]} for p, g in zip(ps, got)]
             for r in rows:
                 for s in r["samples"]:
                     s["right"] = grade(s["text"], r["gold"], "simplerl")
             tmp = f.with_suffix(".tmp"); tmp.write_bytes(gzip.compress(json.dumps(rows).encode())); os.replace(tmp, f)
-        rows = json.loads(gzip.decompress(f.read_bytes())); s = [x for r in rows for x in r["samples"]]; acc = 100 * float(np.mean([np.mean([x["right"] for x in r["samples"]]) for r in rows]))
-        print(f"{time.time() - t0:.0f}s", tag, arm, f"size {size:g} T {temp:g}: {acc:.1f}% right, {np.mean([x['n_tokens'] for x in s]):.0f} tokens, cut off {100 * np.mean([x['finish'] == 'length' for x in s]):.1f}%", flush=True); return acc
+        res = []
+        for tag, temp, *_ in jobs:
+            if old(tag, temp) is not None:
+                res.append(old(tag, temp)); print("SEEN BEFORE", tag, arm, f"size {size:g} T {temp:g}: {res[-1]:.1f}% right", flush=True); continue
+            rows = json.loads(gzip.decompress(name(tag, temp).read_bytes())); s = [x for r in rows for x in r["samples"]]; res.append(100 * float(np.mean([np.mean([x["right"] for x in r["samples"]]) for r in rows])))
+            print(f"{time.time() - t0:.0f}s", tag, arm, f"size {size:g} T {temp:g}: {res[-1]:.1f}% right, {np.mean([x['n_tokens'] for x in s]):.0f} tokens, cut off {100 * np.mean([x['finish'] == 'length' for x in s]):.1f}%", flush=True)
+        return res
 
     chosen = {}
     for arm in arms:
-        chosen[arm] = max((ask(arm, s, t, pick, N_PICK, 1, "pick"), -s, -t) for s in (SIZES if arm != "base" else (1.0,)) for t in TEMPS)
+        chosen[arm] = max((x, -s, -t) for s in (SIZES if arm != "base" else (1.0,)) for t, x in zip(TEMPS, ask(arm, s, [("pick", t, pick, N_PICK, 1) for t in TEMPS])))
         (out / "chosen.json").write_text(json.dumps({k: {"pick": v[0], "size": -v[1], "temp": -v[2]} for k, v in chosen.items()}))
-    for half, ps in halves.items():
-        for arm in arms:
-            ask(arm, -chosen[arm][1], -chosen[arm][2], ps, N_JUDGE, 2, half)
-        if verdict(argparse.Namespace(out=a.out))["decision"] != "512 more":
+    carrier = max((k for k in ("rule", "self") if k in chosen), key=lambda k: chosen[k][0]); order = ["base", carrier, *(k for k in arms if k not in ("base", carrier))]; turns = [["judge"], ["more"]]
+    if 0 in (chosen["base"][2], chosen[carrier][2]):  # then both halves are needed whatever the first one says
+        turns = [["judge", "more"]]
+    for turn in turns:
+        for arm in order:
+            ask(arm, -chosen[arm][1], [(half, -chosen[arm][2], halves[half], N_JUDGE, 2) for half in turn])
+            if arm != "base":
+                v = verdict(argparse.Namespace(out=a.out))
+        if v["decision"] != "512 more":
             break
     print("HOMEEND", flush=True)
 
@@ -171,13 +189,14 @@ def run(a: argparse.Namespace) -> None:
 def verdict(a: argparse.Namespace) -> dict:
     """Right answers on the judged problems, differences to base with 95% intervals by drawing problems, and the decision of PREREGISTERED_NAMES.md."""
     out = Path(a.out); ch = json.loads((out / "chosen.json").read_text()); acc, ids = {}, None; name = lambda half, arm: out / f"{half}__{arm}__x{ch[arm]['size']:g}__T{ch[arm]['temp']:g}.json.gz"  # noqa: E731
-    both = all(name("more", arm).exists() for arm in ch)
+    carrier = max((k for k in ("rule", "self") if k in ch), key=lambda k: ch[k]["pick"]); both = all(name("more", k).exists() for k in ("base", carrier)); halves = ("judge", "more") if both else ("judge",)  # base and the carrier decide
+    ch = {k: v for k, v in ch.items() if k in ("base", carrier) or all(name(half, k).exists() for half in halves)}  # the other arms as far as they are there
     for arm in ch:
-        rows = [r for half in (("judge", "more") if both else ("judge",)) for r in json.loads(gzip.decompress(name(half, arm).read_bytes()))]; now = [r["id"] for r in rows]; ids = ids or now; assert now == ids and len(set(ids)) == len(ids)
+        rows = [r for half in halves for r in json.loads(gzip.decompress(name(half, arm).read_bytes()))]; now = [r["id"] for r in rows]; ids = ids or now; assert now == ids and len(set(ids)) == len(ids)
         acc[arm] = np.array([np.mean([s["right"] for s in r["samples"]]) for r in rows]) * 100
     draw = np.random.default_rng(0).integers(len(ids), size=(5000, len(ids))); q = lambda x: np.quantile(x[draw].mean(1), (0.025, 0.975)).round(2).tolist()  # noqa: E731
     res = {"problems": len(ids), "arms": {k: ch[k] | {"right": round(float(v.mean()), 2), "ci": q(v)} for k, v in acc.items()}, "minus_base": {k: {"points": round(float((v - acc["base"]).mean()), 2), "ci": q(v - acc["base"])} for k, v in acc.items() if k != "base"}}
-    carrier = max((k for k in ("rule", "self") if k in ch), key=lambda k: ch[k]["pick"]); d = acc[carrier] - acc["base"]; good = d.mean() >= 3 and q(d)[0] > 0; one = 0 in (ch["base"]["temp"], ch[carrier]["temp"])  # one answer per problem at temperature 0
+    d = acc[carrier] - acc["base"]; good = d.mean() >= 3 and q(d)[0] > 0; one = 0 in (ch["base"]["temp"], ch[carrier]["temp"])  # one answer per problem at temperature 0
     res |= {"carrier": carrier, "decision": ("go on" if good else "stop") if both else "512 more" if one else "go on" if good else "stop" if d.mean() < 1 else "512 more"}
     (out / "verdict.json").write_text(json.dumps(res, indent=1)); print(json.dumps(res, indent=1), flush=True); return res
 
@@ -186,6 +205,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(required=True)
     p = sub.add_parser("problems"); p.set_defaults(run=problems); p.add_argument("out")
     p = sub.add_parser("run"); p.set_defaults(run=run); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--rule", required=True); p.add_argument("--proj", required=True)
-    p.add_argument("--lora", nargs="*", default=[]); p.add_argument("--data", required=True); p.add_argument("--states", required=True); p.add_argument("--memory", type=float, default=0.85)
+    p.add_argument("--lora", nargs="*", default=[]); p.add_argument("--data", required=True); p.add_argument("--states", required=True); p.add_argument("--memory", type=float, default=0.85); p.add_argument("--seen")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("out")
     x = ap.parse_args(); x.run(x)

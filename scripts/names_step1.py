@@ -58,8 +58,20 @@ def read(a: argparse.Namespace) -> None:
                 s = slice(plen[i] - 1, plen[i] - 1 + off[i + 1] - off[i])
                 yield i, [got[q][r, s].float() for q in range(len(ks))]
 
-    lo, hi = SPLITS["fit"]; fit = [i for i in range(len(plen)) if lo <= prompt[i] < hi][::a.cov_every]
-    n, d = 0, lm.config.hidden_size
+    if a.proj:  # the axes of an earlier reading: a rule trained on them goes on working
+        z = torch.load(a.proj, map_location=DEV, weights_only=False); assert z["repo"] == a.repo and z["depths"] == ks; mu, P, n = z["mu"], z["P"], 0
+    else:
+        mu, P, n = axes(a, states, ks, prompt, lm.config.hidden_size)
+    x = np.lib.format.open_memmap(out / "x.npy", "w+", np.float16, (int(off[-1]), len(ks), P[0].shape[1]))
+    for i, h in states(range(len(plen))):
+        x[off[i]:off[i + 1]] = torch.stack([(v - m) @ p for v, m, p in zip(h, mu, P)], 1).clamp(-6e4, 6e4).half().cpu().numpy()
+    x.flush(); torch.save({"repo": a.repo, "depths": ks, "mu": [v.cpu() for v in mu], "P": [v.cpu() for v in P]}, out / "proj.pt")
+    bad = int((~np.isfinite(x)).any((1, 2)).sum()); print(f"READ {a.repo}: {len(plen)} answers, {off[-1]} places, not finite {bad}, whitened on {n} places, {time.time() - t:.0f}s", flush=True); assert not bad
+
+
+def axes(a: argparse.Namespace, states, ks: list[int], prompt: np.ndarray, d: int) -> tuple[list, list, int]:
+    """Centre and whitened main directions of the states at each depth, from every third answer to the fit problems."""
+    lo, hi = SPLITS["fit"]; fit = [i for i in range(len(prompt)) if lo <= prompt[i] < hi][::a.cov_every]; n = 0
     m0, su, co = None, [torch.zeros(d, dtype=torch.float64, device=DEV) for _ in ks], [torch.zeros(d, d, dtype=torch.float64, device=DEV) for _ in ks]
     for _, h in states(fit):
         m0 = m0 or [x.mean(0) for x in h]  # a first guess of the centre keeps the sums small
@@ -71,11 +83,7 @@ def read(a: argparse.Namespace) -> None:
         c = su[q] / n; w, U = torch.linalg.eigh(co[q] / n - torch.outer(c, c)); w, U = w.flip(0)[:KEEP], U.flip(1)[:, :KEEP]
         mu.append((m0[q] + c).float()); P.append((U / w.clamp_min(1e-8 * w[0]).sqrt()).float())
         print(f"depth {ks[q]}: first {P[-1].shape[1]} directions hold {100 * w.sum() / (co[q] / n - torch.outer(c, c)).trace():.1f}%, largest {100 * w[0] / w.sum():.1f}%", flush=True)
-    x = np.lib.format.open_memmap(out / "x.npy", "w+", np.float16, (int(off[-1]), len(ks), P[0].shape[1]))
-    for i, h in states(range(len(plen))):
-        x[off[i]:off[i + 1]] = torch.stack([(v - m) @ p for v, m, p in zip(h, mu, P)], 1).clamp(-6e4, 6e4).half().cpu().numpy()
-    x.flush(); torch.save({"repo": a.repo, "depths": ks, "mu": [v.cpu() for v in mu], "P": [v.cpu() for v in P]}, out / "proj.pt")
-    bad = int((~np.isfinite(x)).any((1, 2)).sum()); print(f"READ {a.repo}: {len(plen)} answers, {off[-1]} places, not finite {bad}, whitened on {n} places, {time.time() - t:.0f}s", flush=True); assert not bad
+    return mu, P, n
 
 
 # ---------------------------------------------------------------- data
@@ -247,7 +255,7 @@ def verdict(a: argparse.Namespace) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(required=True)
-    p = sub.add_parser("read"); p.set_defaults(run=read); p.add_argument("repo"); p.add_argument("data"); p.add_argument("out"); p.add_argument("--pass-tokens", type=int, default=16000); p.add_argument("--cov-every", type=int, default=3)
+    p = sub.add_parser("read"); p.set_defaults(run=read); p.add_argument("repo"); p.add_argument("data"); p.add_argument("out"); p.add_argument("--pass-tokens", type=int, default=16000); p.add_argument("--cov-every", type=int, default=3); p.add_argument("--proj")
     p = sub.add_parser("fit"); p.set_defaults(run=fit); p.add_argument("data"); p.add_argument("reader"); p.add_argument("out"); p.add_argument("--name", default="rule"); p.add_argument("--extras", action="store_true")
     p = sub.add_parser("tables"); p.set_defaults(run=tables); p.add_argument("data"); p.add_argument("out")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("out")

@@ -1,7 +1,7 @@
 """Does the host's own small inner adapter filter the noise out of the rule's pushes? Choice problems only (PREREGISTERED_NAMES.md, "Idea check").
 
   python scripts/gadget.py prepare Qwen/Qwen3-1.7B-Base=DATA                    # the plain host's log-probs (base_lp.npy)
-  python scripts/names_compile.py make DATA READER_SELF READER_BIG OUT_OF_STEP1 ROOT
+  python scripts/names_compile.py make DATA READER_SELF READER_BIG OUT_OF_STEP1 ROOT      # READER_BIG "-": without the 7B
   python scripts/gadget.py fit --arm lora --hosts Qwen/Qwen3-1.7B-Base=ROOT/ARM --texts EMPTY.json --lr 5e-4 --out ROOT/lora_ARM    # for every arm
   python scripts/names_compile.py show ROOT
 
@@ -76,6 +76,8 @@ def pushes(D: n1.Data, arm: str, step1: Path, i: torch.Tensor) -> torch.Tensor:
 def make(data: str, r_self: str, r_big: str, step1: str, root: str) -> None:
     f, out = Path(data), Path(root); L = {k: np.load(f / f"{k}.npy") for k in ("ids", "idoff", "off", "shift", "base_lp", *PER_ANSWER, *PER_PLACE)}; res, epochs = {}, n1.EPOCHS
     for arm, reader in (("true", None), ("table", None), ("self", r_self), ("big", r_big)):
+        if reader == "-":
+            continue
         D = n1.Data(data, reader); whole = D.rows["fit"]; A = nc.subset(D, 1 / 2, 0); B = whole[~torch.isin(whole, A)]; C = D.rows["choice"]; both = torch.cat([C, B])
         pa, pb, pc = (set(L["prompt"][D.ans[x].unique().cpu().numpy()].tolist()) for x in (A, B, C)); assert not (pa & pb or pa & pc or pb & pc) and min(pa | pb) >= 192 and min(pc) >= 128 and max(pc) < 192
         shift = L["shift"].copy(); base = torch.from_numpy(L["base_lp"][both.cpu().numpy()]).to(n1.DEV)

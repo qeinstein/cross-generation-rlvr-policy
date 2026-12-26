@@ -31,7 +31,7 @@ def case(tmp_path_factory):
     d = p / "data"; d.mkdir(); s = lambda k, v: np.save(d / f"{k}.npy", v)  # noqa: E731
     s("ids", np.concatenate(ids).astype(np.int32)); s("idoff", np.cumsum([0] + [len(x) for x in ids])); s("off", np.array(off)); s("plen", np.array(plen)); s("prompt", prompt)
     s("top", np.concatenate(top).astype(np.int32)); s("host", np.concatenate(host).astype(np.float16)); s("shift", np.round(np.concatenate(shift) * 256).astype(np.int16))
-    n1.read(argparse.Namespace(repo=str(p / "m"), data=str(d), out=str(p / "r"), pass_tokens=300, cov_every=1))
+    n1.read(argparse.Namespace(repo=str(p / "m"), data=str(d), out=str(p / "r"), pass_tokens=300, cov_every=1, proj=None))
     return p, lm
 
 
@@ -45,6 +45,8 @@ def test_states_are_those_of_an_unpadded_pass(case):
             want = (h[k][0, f["plen"][i] - 1:-1] - z["mu"][q]) @ z["P"][q]; assert np.allclose(want.numpy(), x[f["off"][i]:f["off"][i + 1], q], atol=2e-2)
     fit = n1.Data(str(p / "data")).rows["fit"].numpy(); w = torch.from_numpy(x[fit].astype(np.float32)); assert np.allclose(w.mean(0), 0, atol=1e-2)
     assert np.allclose((w[:, 1].T @ w[:, 1] / len(w)).numpy(), np.eye(D), atol=2e-2)
+    n1.read(argparse.Namespace(repo=str(p / "m"), data=str(p / "data"), out=str(p / "r2"), pass_tokens=300, cov_every=1, proj=str(p / "r/proj.pt"))); y, z2 = np.load(p / "r2/x.npy"), torch.load(p / "r2/proj.pt")
+    assert np.allclose(x, y, atol=1e-3) and all(torch.equal(u, v) for k in ("mu", "P") for u, v in zip(z[k], z2[k]))  # a second reading in the saved axes
 
 
 def test_the_planted_rule_is_found_and_the_controls_fail(case, monkeypatch):

@@ -35,4 +35,5 @@ def test_folders_hold_half_b_with_the_rules_pushes_and_the_choice_problems_with_
             assert (g["shift"][a] == L["shift"][b]).all() == (q < 192 or arm == "true")
             if q >= 192 and arm == "big":  # the pushes sit at the right places and words
                 x, y = g["shift"][a].astype(float), L["shift"][b].astype(float); x, y = x - x.mean(1, keepdims=True), y - y.mean(1, keepdims=True); assert np.corrcoef(x.ravel(), y.ravel())[0, 1] > 0.5
+    nm.make(str(d), str(p / "r"), "-", str(tmp_path), str(tmp_path / "no7")); again = json.loads((tmp_path / "no7/raw.json").read_text()); assert set(again) == {"table", "self"} and again["self"]["left"] == raw["self"]["left"] and not (tmp_path / "no7/big").exists()
     push = torch.randn(7, 32); q = torch.randn(7, 32).log_softmax(-1) - 0.1; assert torch.allclose((q + nm.keep_mass(push, q)).logsumexp(-1), q.logsumexp(-1), atol=1e-5)

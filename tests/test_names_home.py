@@ -42,3 +42,38 @@ def test_verdict_pairs_the_problems_and_decides_as_written(tmp_path):
     for f in tmp_path.glob("more*"):
         f.unlink()
     put("judge", 12, (0.0, 0.5)); assert say()["decision"] == "512 more"
+
+
+def test_a_restart_uses_the_old_practice_scores_and_judges_base_and_the_carrier_first(tmp_path, monkeypatch):
+    calls, now = [], {}
+
+    class Params:
+        def __init__(self, **k):
+            self.__dict__.update(k)
+
+    class Fake:
+        def generate(self, prompts, sp):
+            assert len(prompts) == len(sp); calls.append((now["arm"], now["size"], sorted({s.temperature for s in sp}), {s.seed for s in sp}, len(prompts)))
+            say = lambda p, s: "yes" if int(p) % 100 < 60 + 10 * (now["arm"] == "self") + 15 * (now["arm"] == "true") - 20 * s.temperature else "no"  # noqa: E731
+            return [argparse.Namespace(prompt=p, outputs=[argparse.Namespace(text=say(p, s), token_ids=[1, 2], finish_reason="stop") for _ in range(s.n)]) for p, s in zip(prompts, sp)]
+
+    def use(llm, size, lora, lsize):
+        now.update(arm="rule" if size else "base" if lora is None else lora, size=size or lsize)
+    for k, v in (("vllm", {"SamplingParams": Params}), ("analyze_v2", {"grade": lambda text, gold, kind: text == gold}), ("step1_teacher_eval_audit", {"CHATML_STOP_IDS": [7]})):
+        m = type(sys)(k); m.__dict__.update(v); monkeypatch.setitem(sys.modules, k, m)
+    monkeypatch.setattr(nh, "engine", lambda *a, **k: Fake()); monkeypatch.setattr(nh, "check", lambda *a: None); monkeypatch.setattr(nh, "use", use)
+    (tmp_path / "p.json").write_text(json.dumps([{"id": str(i), "gold": "yes", "prompt": str(i)} for i in range(128 + 512 + 511)]))
+    for k in ("self", "table", "true"):
+        torch.save({"lora": k}, tmp_path / f"{k}.pt")
+    old = {f"{a} {s} {t}": 50 - s - t for a in ("base", "rule", "self", "table", "true") for s in ((1,) if a == "base" else (1, 2)) for t in ("0", "0.3", "0.5", "0.7", "1") for t in [float(t)]}
+    old = {f"{a} {float(s):g} {float(t):g}": v for (a, s, t), v in ((k.split(), v) for k, v in old.items())} | {"rule 2 0.3": 51, "self 1 0.5": 59.2}; del old["true 2 0.5"], old["true 2 1"]
+    (tmp_path / "seen.json").write_text(json.dumps(old))
+    go = lambda: nh.run(argparse.Namespace(out=str(tmp_path / "o"), problems=str(tmp_path / "p.json"), rule="", proj="", memory=0.5, lora=[f"{k}={tmp_path / k}.pt" for k in ("self", "table", "true")], seen=str(tmp_path / "seen.json")))  # noqa: E731
+    go(); assert calls[0] == ("true", 2.0, [0.5, 1.0], {1}, 256)  # only the two settings that were never scored
+    assert [c[0] for c in calls[1:]] == ["base", "self", "rule", "table", "true"] and all(c[3] == {2} and c[4] == 1023 for c in calls[1:]) and [c[2] for c in calls[1:4]] == [[0.0], [0.5], [0.3]] and calls[3][1] == 2.0
+    v = json.loads((tmp_path / "o/verdict.json").read_text()); P = np.arange(128, 128 + 1023) % 100
+    assert v["problems"] == 1023 and set(v["arms"]) == {"base", "rule", "self", "table", "true"} and v["carrier"] == "self" and abs(v["arms"]["self"]["right"] - 100 * (P < 60).mean()) < 0.01 and abs(v["arms"]["base"]["right"] - 100 * (P < 60).mean()) < 0.01 and v["decision"] == "stop"
+    n = len(calls); (tmp_path / "o/more__table__x1__T0.json.gz").unlink(); go(); assert len(calls) == n + 1 and calls[-1][0] == "table" and calls[-1][4] == 511  # a second start writes only what is missing
+    for f in (tmp_path / "o").glob("*__t*"):
+        f.unlink()
+    v = nh.verdict(argparse.Namespace(out=str(tmp_path / "o"))); assert set(v["arms"]) == {"base", "rule", "self"} and v["decision"] == "stop"  # decided as soon as base and the carrier are there

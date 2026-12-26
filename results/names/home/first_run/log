@@ -1,0 +1,47 @@
+ALIVE
+CHECK rule: plain log-probs differ by 0.0103; the engine's push against the training code's: gap 0.043 of its size 0.0739, correlation 0.9992 (one block off gives about 0.15-0.20 and 0.99)
+CHECK adapter self: moves log-probs by 0.0545, at size 2 by 0.1145, afterwards off by 0.00000; correlation with the rule's push 0.794
+CHECK adapter table: moves log-probs by 0.0516, at size 2 by 0.1061, afterwards off by 0.00000; correlation with the rule's push 0.701
+CHECK adapter true: moves log-probs by 0.1259, at size 2 by 0.2583, afterwards off by 0.00000; correlation with the rule's push 0.558
+160s pick base size 1 T 0: 56.2% right, 660 tokens, cut off 7.8%
+355s pick base size 1 T 0.3: 55.5% right, 677 tokens, cut off 7.6%
+548s pick base size 1 T 0.5: 52.5% right, 689 tokens, cut off 7.0%
+732s pick base size 1 T 0.7: 48.0% right, 678 tokens, cut off 7.2%
+932s pick base size 1 T 1: 36.1% right, 725 tokens, cut off 9.2%
+1033s pick rule size 1 T 0: 53.1% right, 826 tokens, cut off 12.5%
+1259s pick rule size 1 T 0.3: 55.1% right, 778 tokens, cut off 10.0%
+1498s pick rule size 1 T 0.5: 55.5% right, 798 tokens, cut off 11.9%
+1713s pick rule size 1 T 0.7: 55.9% right, 754 tokens, cut off 7.4%
+1975s pick rule size 1 T 1: 48.6% right, 829 tokens, cut off 11.1%
+2075s pick rule size 2 T 0: 54.7% right, 851 tokens, cut off 14.8%
+2384s pick rule size 2 T 0.3: 56.2% right, 886 tokens, cut off 15.8%
+2697s pick rule size 2 T 0.5: 55.3% right, 911 tokens, cut off 16.8%
+3009s pick rule size 2 T 0.7: 52.3% right, 876 tokens, cut off 15.8%
+3319s pick rule size 2 T 1: 52.1% right, 903 tokens, cut off 15.6%
+3416s pick self size 1 T 0: 57.8% right, 752 tokens, cut off 8.6%
+3626s pick self size 1 T 0.3: 58.0% right, 757 tokens, cut off 9.8%
+3844s pick self size 1 T 0.5: 59.2% right, 771 tokens, cut off 11.1%
+4041s pick self size 1 T 0.7: 56.8% right, 721 tokens, cut off 7.0%
+4258s pick self size 1 T 1: 49.0% right, 787 tokens, cut off 9.0%
+4354s pick self size 2 T 0: 57.8% right, 783 tokens, cut off 12.5%
+4644s pick self size 2 T 0.3: 55.5% right, 839 tokens, cut off 14.3%
+4938s pick self size 2 T 0.5: 57.2% right, 845 tokens, cut off 14.8%
+5225s pick self size 2 T 0.7: 54.1% right, 837 tokens, cut off 13.7%
+5479s pick self size 2 T 1: 52.7% right, 810 tokens, cut off 11.1%
+5577s pick table size 1 T 0: 57.0% right, 748 tokens, cut off 11.7%
+5783s pick table size 1 T 0.3: 54.9% right, 747 tokens, cut off 9.4%
+5975s pick table size 1 T 0.5: 55.3% right, 719 tokens, cut off 7.8%
+6180s pick table size 1 T 0.7: 54.5% right, 732 tokens, cut off 8.6%
+6400s pick table size 1 T 1: 47.1% right, 776 tokens, cut off 9.8%
+6499s pick table size 2 T 0: 54.7% right, 894 tokens, cut off 18.8%
+6784s pick table size 2 T 0.3: 55.5% right, 819 tokens, cut off 14.3%
+7013s pick table size 2 T 0.5: 54.9% right, 801 tokens, cut off 13.7%
+7224s pick table size 2 T 0.7: 56.6% right, 767 tokens, cut off 10.2%
+7506s pick table size 2 T 1: 51.6% right, 851 tokens, cut off 14.3%
+7603s pick true size 1 T 0: 71.9% right, 786 tokens, cut off 3.9%
+7857s pick true size 1 T 0.3: 64.8% right, 821 tokens, cut off 7.6%
+8104s pick true size 1 T 0.5: 62.1% right, 825 tokens, cut off 7.8%
+8339s pick true size 1 T 0.7: 60.4% right, 801 tokens, cut off 6.8%
+8566s pick true size 1 T 1: 58.6% right, 802 tokens, cut off 4.7%
+8664s pick true size 2 T 0: 67.2% right, 908 tokens, cut off 10.2%
+8959s pick true size 2 T 0.3: 63.9% right, 944 tokens, cut off 10.0%

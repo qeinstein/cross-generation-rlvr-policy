@@ -132,3 +132,10 @@ By the definition fixed before (draw 0, seeds 1 and 2): the rule gains 4.7 point
 | real shift on the same half (ceiling) | | 37.3% |
 
 Adapter minus its own rule +2.2 (asked: 3), adapter from the rule minus adapter from the table +4.8 (asked: 4). Seed 1 of both ran out of memory beside the curve and is repeated unchanged.
+
+## Home check, restart (written 2026-12-26, 08:05, before any judged problem has an answer)
+The card was lost at about 03:45: the laptop had no internet from 02:42 on, and Colab ends a session that hears nothing for an hour. The adapters and all answers are gone. The practice scores of 42 of 45 settings had been copied (`results/names/home/first_run/`);
+none of the judged problems had been opened. Scores on the 128 practice problems, best setting of each arm: base 56.2% (temperature 0), rule 56.2% (size 2, 0.3), adapter from the rule **59.2%** (size 1, 0.5), adapter from the table 57.0% (size 1, 0), adapter from the real shift 71.9% (size 1, 0).
+- These practice scores stand and are not run again. Only the three settings never scored (real shift, size 2, temperatures 0.5, 0.7, 1.0) are run. So the carrier is the adapter from the rule, and base at temperature 0 means that all 1,023 problems are judged.
+- The adapters are made again with the same code, data and seeds. If one closes a share more than 1 point away from its first value (self 16.1, table 11.3, real shift 37.3), its practice scores are thrown away and run again before anything is judged.
+- Base and the carrier are judged first, the other arms after them. The rules for going on or stopping do not change.
