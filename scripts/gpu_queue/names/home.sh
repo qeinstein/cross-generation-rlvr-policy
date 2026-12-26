@@ -3,7 +3,8 @@
 # Runs in /content/n2 (scripts/ src/ shared/ given/). Started again it goes on where it was. Everything worth keeping lands in keep/.
 cd /content/n2; mkdir -p log keep/home cmp; export HF_HUB_DISABLE_TELEMETRY=1 TOKENIZERS_PARALLELISM=false PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True PYTHONPATH=.
 exec 8>.lock; flock -n 8 || { echo "already running"; exit 0; }
-T=$(date +%s); say(){ echo "$(date +%T) $(( $(date +%s)-T ))s $*" | tee -a keep/progress; }; die(){ say "FAILED $*"; say HOMESTOP; exit 1; }
+[ ! -e keep/progress ] || mv keep/progress keep/progress.$(date +%s)  # an old FAILED must not end the watcher of a new start
+T=$(date +%s); say(){ echo "$(date +%T) $(( $(date +%s)-T ))s $*" | tee -a keep/progress; }; die(){ say "FAILED $*"; say HOMESTOP; pkill -P $V; wait $V; exit 1; }  # the vLLM install in the background would keep the lock
 once(){ local m=.done_$1; shift; [ -e $m ] || { "$@" && touch $m; }; }
 M=Qwen/Qwen3-1.7B-Base; D=shared/qwen_teacher; echo '[]' > empty.json
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | tee -a keep/progress
@@ -31,5 +32,5 @@ for m in 0.88 0.8; do
   grep -qE 'OutOfMemory|out of memory' log/home || break
 done
 grep -q HOMEEND log/home || die "home check"; say "home check done: $(tail -n 3 keep/home/verdict.json | tr -d '\n')"; say HOMESTOP
-for a in self table; do once fit_${a}_1 fit $a 1 && say "adapter $a seed 1 done" || say "FAILED adapter $a seed 1"; done
+for a in self table; do once fit_${a}_1 fit $a 1 && say "adapter $a seed 1 done" || say "NO SEED 1 for $a"; done
 python scripts/names_compile.py show cmp > log/show 2>&1; say SEEDEND

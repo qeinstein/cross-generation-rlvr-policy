@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # home_setup.sh SCRATCH REPO SESSION: upload data, code and the given files (judged by checksum), then start home.sh. Harmless when repeated.
-D=$1; S=$3; cd $2; tar czf $D/code2.tgz --exclude=__pycache__ scripts src; tar czf $D/given.tgz -C $D given
+D=$1; S=$3; cd $2; [ ! -e $D/keep ] || mv $D/keep $D/keep.$(date +%s)  # never write over what an earlier card gave
+ tar czf $D/code2.tgz --exclude=__pycache__ scripts src; tar czf $D/given.tgz -C $D given
 want=$(cd $D; md5sum data1.tgz code2.tgz given.tgz | sed 's|  |  /content/|')
 cat > $D/md5h.py <<P
 import subprocess as s
