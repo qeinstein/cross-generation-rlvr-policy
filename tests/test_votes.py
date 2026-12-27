@@ -2,6 +2,7 @@
 import argparse
 import math
 import random
+import shutil
 import sys
 from pathlib import Path
 
@@ -28,6 +29,13 @@ def test_groups_and_ballot():
     assert vt.ballot([sample("1")] * 3 + [sample(str(k)) for k in range(5, 10)], r) == ([], [])  # too few
     good, bad = vt.ballot([sample("1", "length")] * 7 + [sample("1")], r)
     assert good == [7] and bad == []  # an answer that was cut off is never a good one
+
+
+def test_marked_by_the_key():
+    s = [sample("1", right=1), sample("1", "length", right=1), sample("2"), sample("2"), sample("2"), sample("2"), sample(None, "length"), sample("1", right=1)]
+    good, bad = vt.marked(s, random.Random(0)); assert sorted(good) == [0, 7] and len(bad) == 2 and set(bad) <= {2, 3, 4, 5, 6}  # the votes would have called "2" good
+    assert vt.marked([sample("2")] * 8, random.Random(0)) == ([], []) and vt.marked([sample("1", "length", right=1)] * 8, random.Random(0)) == ([], [])
+    assert vt.marked([sample("1", right=1)] * 8, random.Random(0))[1] == []
 
 
 class Tok:
@@ -131,11 +139,20 @@ def test_all_steps(tmp_path, monkeypatch):
     monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: Tok())
     P = [{"n": n, "id": f"p{n}", "gold": "1", "prompt": f"q{n}"} for n in (*range(192, 222), *range(1024, 1030), *range(1152, 2176)) if n not in (1906, *vt.TWICE)]; vt.save(tmp_path / "P.json", P)
     for name, start in (("none", "none"), ("shift", str(tmp_path / "shift.pt"))):
-        a = argparse.Namespace(problems=str(tmp_path / "P.json"), out=str(tmp_path / name), start=start, dtype="float32", repo="tiny", tolerance=0.01, loss_scale=16.0, memory=0, max_seqs=0)
+        a = argparse.Namespace(problems=str(tmp_path / "P.json"), out=str(tmp_path / name), start=start, dtype="float32", repo="tiny", tolerance=0.01, loss_scale=16.0, memory=0, max_seqs=0, key=False, sizes=vt.SIZES)
         vt.write(a); vt.train(a); before = len(FakeEngine.calls); vt.judge(a); assert len(FakeEngine.calls) == before + 4; vt.write(a); vt.train(a); vt.judge(a); assert len(FakeEngine.calls) == before + 4  # a second call does nothing
         assert [len(vt.load(tmp_path / name / f"votes_rest{k}.json.gz")["rows"]) for k in range(3)] == [8, 8, 4]; d = vt.load(tmp_path / name / "votes_rest0.json.gz"); assert "text" in d["rows"][0]["samples"][0]
     r = vt.verdict(argparse.Namespace(none=str(tmp_path / "none"), shift=str(tmp_path / "shift")))
     assert r["problems"] == 1021 and set(r["right"]) == set("AbBCdD") and r["minus"]["C - B"]["points"] == pytest.approx(r["right"]["C"]["judged"] - r["right"]["B"]["judged"], abs=0.02)
+    one = argparse.Namespace(**{**vars(a), "out": str(tmp_path / "key"), "start": "none", "key": True, "sizes": ["full"]}); (tmp_path / "key").mkdir()  # PREREGISTERED_WORKOUT.md, the steps of key.sh
+    for f in ("check.json", "greedy__start.json.gz", *(x.name for x in (tmp_path / "none").glob("votes_*.json.gz"))):
+        shutil.copy(tmp_path / "none" / f, tmp_path / "key" / f)
+    vt.train(one); vt.judge(one); w = vt.best(one); assert not (tmp_path / "key" / "sft_small.json").exists() and vt.load(tmp_path / "key" / "sft_full.json")["marked by"] == "key"
+    two = argparse.Namespace(**{**vars(one), "out": str(tmp_path / "key2"), "start": str(tmp_path / "key" / f"{w}_full.pt")}); vt.write(two); vt.train(two); vt.judge(two)
+    assert vt.load(tmp_path / "key2" / "dpo_full.json")["fit"]["fixed_ranks"] == 1; up = "model.layers.0.mlp.up_proj"
+    assert torch.equal(torch.load(tmp_path / "key2" / "dpo_full.pt")[up]["lora_B"][:, :1], torch.load(tmp_path / "key" / f"{w}_full.pt")[up]["lora_B"])  # the first round stays as it is
+    r = vt.workout(argparse.Namespace(none=str(tmp_path / "none"), shift=str(tmp_path / "shift"), first=str(tmp_path / "key"), second=str(tmp_path / "key2")))
+    assert r["problems"] == 1021 and r["right"]["K"]["taken"] == f"{w}_full" and r["minus"]["K2 - K"]["points"] == pytest.approx(r["right"]["K2"]["judged"] - r["right"]["K"]["judged"], abs=0.02)
     with pytest.raises(SystemExit):  # files about other problems are noticed
         vt.save(tmp_path / "P2.json", P[1:]); vt.write(argparse.Namespace(**{**vars(a), "problems": str(tmp_path / "P2.json")}))
     (tmp_path / "none" / "sft_small.json").unlink(); c = vt.load(tmp_path / "none" / "check.json"); c["plain"] = [[x + 1 for x in y] for y in c["plain"]]; vt.save(tmp_path / "none" / "check.json", c)

@@ -5,9 +5,11 @@
   python scripts/votes.py train P.json OUT --start none|FILE.pt      # GPU, torch: SFT and DPO on the votes of 128 and of 832 problems
   python scripts/votes.py judge P.json OUT --start none|FILE.pt      # GPU, vLLM: greedy answers with every trained adapter
   python scripts/votes.py verdict OUT_NONE OUT_C                     # anywhere
+  train and judge take --key (answers are marked by the answer key, not by the votes) and --sizes full: PREREGISTERED_WORKOUT.md
+  python scripts/votes.py workout OUT_NONE OUT_C OUT_KEY OUT_KEY2    # anywhere: the verdict of that test
 
 One OUT folder per start: the plain host (arms A, b, B) and the shift adapter (arms C, d, D). Every finished file is kept and skipped on a second call.
-True answers are used for the practice and judged scores and to report how good the votes are; training never sees them.
+True answers are used for the practice and judged scores and to report how good the votes are; training never sees them, except the fit problems' answers under --key.
 """
 import argparse
 import gzip
@@ -82,7 +84,13 @@ def ballot(samples: list[dict], rng: random.Random) -> tuple[list[int], list[int
     return rng.sample(good, min(KEEP, len(good))), rng.sample(bad, min(KEEP, len(bad)))
 
 
-def training_set(rows: list[dict], P: list[dict], tok) -> tuple[list[dict], list[tuple[dict, dict]], dict]:
+def marked(samples: list[dict], rng: random.Random) -> tuple[list[int], list[int]]:
+    """(good, bad) by the answer key: up to KEEP finished right answers and up to KEEP wrong ones. Two empty lists when no finished answer is right."""
+    good, bad = [i for i, s in enumerate(samples) if s["right"] and s["finish"] == "stop"], [i for i, s in enumerate(samples) if not s["right"]]
+    return (rng.sample(good, min(KEEP, len(good))), rng.sample(bad, min(KEEP, len(bad)))) if good else ([], [])
+
+
+def training_set(rows: list[dict], P: list[dict], tok, choose=ballot) -> tuple[list[dict], list[tuple[dict, dict]], dict]:
     """Good answers for SFT, (good, bad) pairs for DPO, and what the votes were worth. As for every SFT and DPO run here, endless repeats are cut and
     answers end 32 tokens after their first box, unless a later box holds the answer that was voted on."""
     import torch
@@ -102,7 +110,7 @@ def training_set(rows: list[dict], P: list[dict], tok) -> tuple[list[dict], list
             for k, v in one.items():
                 info[k] = info.get(k, 0) + v
             return q
-        good, bad = ballot(r["samples"], random.Random(f"{SEED} {r['id']}")); g, b = [q for i in good for q in seq(i)], [q for i in bad for q in seq(i)]
+        good, bad = choose(r["samples"], random.Random(f"{SEED} {r['id']}")); g, b = [q for i in good for q in seq(i)], [q for i in bad for q in seq(i)]
         if g:
             used += 1; sft += g; dpo += [(g[k % len(g)], b[k % len(b)]) for k in range(max(len(g), len(b)))] if b else []
             if gold[r["id"]]:
@@ -196,7 +204,7 @@ def train(a: argparse.Namespace) -> None:
     from transformers import AutoTokenizer
 
     out, P, dev = Path(a.out), read(a.problems), "cuda" if torch.cuda.is_available() else "cpu"; start = None if a.start == "none" else a.start
-    todo = [(w, s) for s in SIZES for w in SETTINGS if not (out / f"{w}_{s}.json").exists()]
+    todo = [(w, s) for s in a.sizes for w in SETTINGS if not (out / f"{w}_{s}.json").exists()]
     if not todo:
         return print("TRAINED BEFORE")
     model = load_text_causal_lm(a.repo, device=dev, dtype=getattr(torch, a.dtype), attn_implementation="sdpa")
@@ -221,7 +229,7 @@ def train(a: argparse.Namespace) -> None:
     first, *more = (load(out / f)["rows"] for f in vote_files(P)); data = {"small": first, "full": sum(more, first)}
     free = measure_free_tokens(model, 150000) if dev == "cuda" else None
     for way, size in todo:
-        sft, dpo, info = training_set(data[size], P, tok); print("VOTES", size, json.dumps(info), flush=True); t0 = time.time()
+        sft, dpo, info = training_set(data[size], P, tok, marked if a.key else ballot); print("VOTES", size, json.dumps(info), flush=True); t0 = time.time()
         while True:  # the split into passes does not change the gradient, so starting again is safe
             kw = dict(pad_token_id=pad, batch_size=16, seed=SEED, device=dev, pass_tokens=min(free or 2200, 8800), free_tokens=free, start=start, loss_scale=a.loss_scale, save_path=out / f"{way}_{size}.pt", **SETTINGS[way])
             try:
@@ -231,12 +239,12 @@ def train(a: argparse.Namespace) -> None:
                     raise
                 free = int(0.6 * free); print("out of memory, again with", free, "free tokens", flush=True)
             model.zero_grad(set_to_none=True); torch.cuda.empty_cache()
-        save(out / f"{way}_{size}.json", {"votes": info, "fit": fit, "seconds": round(time.time() - t0), "check": says()}); print("TRAINED", way, size, f"{time.time() - t0:.0f}s", {k: v for k, v in fit.items() if k.startswith(("epoch_", "fit_", "loss_scale", "fixed"))}, flush=True)
+        save(out / f"{way}_{size}.json", {"marked by": "key" if a.key else "votes", "votes": info, "fit": fit, "seconds": round(time.time() - t0), "check": says()}); print("TRAINED", way, size, f"{time.time() - t0:.0f}s", {k: v for k, v in fit.items() if k.startswith(("epoch_", "fit_", "loss_scale", "fixed"))}, flush=True)
     print("TRAINEND", flush=True)
 
 
 def judge(a: argparse.Namespace) -> None:
-    P, out = read(a.problems), Path(a.out); arms = [f"{w}_{s}" for s in reversed(SIZES) for w in SETTINGS]
+    P, out = read(a.problems), Path(a.out); arms = [f"{w}_{s}" for s in reversed(a.sizes) for w in SETTINGS]
     if all([there(out / f"greedy__{k}.json.gz", part(P, (PICK[0], JUDGE[1]))) for k in arms]):
         return print("JUDGED BEFORE")
     e, C = Engine({k: str(out / f"{k}.pt") for k in arms}, a), load(out / "check.json")
@@ -271,11 +279,36 @@ def verdict(a: argparse.Namespace) -> dict:
     print(json.dumps(res, indent=1)); return res
 
 
+def workout(a: argparse.Namespace) -> dict:
+    """PREREGISTERED_WORKOUT.md: A plain, B own votes, C shift adapter, K one round marked by the key, K2 a second round on top of K."""
+    want = {"A": (a.none, ["start"]), "B": (a.none, [f"{w}_full" for w in SETTINGS]), "C": (a.shift, ["start"]), "K": (a.first, [f"{w}_full" for w in SETTINGS]), "K2": (a.second, [f"{w}_full" for w in SETTINGS])}; ways, taken, practice, ids = {}, {}, {}, None
+    for name, (folder, arms) in want.items():
+        got = {k: load(Path(folder) / f"greedy__{k}.json.gz") for k in arms}; hit = lambda k, span: 100 * np.array([float(r["samples"][0]["right"]) for r in part(got[k], span)])  # noqa: E731, B023
+        for k in arms:
+            now = [r["id"] for r in part(got[k], JUDGE)]; ids = ids or now; assert now == ids and len(set(ids)) == len(ids) == JUDGE[1] - JUDGE[0] - 1 - len(TWICE)
+        practice[name] = {k: round(float(hit(k, PICK).mean()), 1) for k in arms}; taken[name] = max(arms, key=lambda k: hit(k, PICK).mean()); ways[name] = {k: hit(k, JUDGE) for k in arms}  # noqa: B023
+    draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids))); q = lambda v: np.quantile(v[draw].mean(1), (0.025, 0.975)).round(1).tolist()  # noqa: E731
+    right = {k: v[taken[k]] for k, v in ways.items()}; diff = lambda x, y: {"points": round(float((x - y).mean()), 2), "ci": q(x - y)}  # noqa: E731
+    minus = {f"{x} - {y}": diff(right[x], right[y]) for x, y in (("K", "A"), ("K", "B"), ("K", "C"), ("K2", "K"), ("K2", "B"), ("K2", "C"), ("K2", "A"))}; over = {k: diff(right["K"], v) for k, v in ways["B"].items()}
+    ok = lambda d, need: d["points"] >= need and d["ci"][0] > 0  # noqa: E731
+    res = {"problems": len(ids), "right": {k: {"taken": taken[k], "judged": round(float(v.mean()), 2), "ci": q(v), "practice, every way": practice[k], "judged, every way": {w: round(float(x.mean()), 1) for w, x in ways[k].items()}} for k, v in right.items()}, "minus": minus, "K against every way of B": over,
+           "1. the key adds what votes lack": "yes" if all(ok(d, 3) for d in over.values()) else "not shown", "2. a second round climbs": "yes" if ok(minus["K2 - K"], 2) else "not shown"}
+    print(json.dumps(res, indent=1)); return res
+
+
+def best(a: argparse.Namespace) -> str:
+    """The way with more right answers on practice problems; a tie goes to SFT. Prints its adapter."""
+    k = max(SETTINGS, key=lambda w: sum(bool(r["samples"][0]["right"]) for r in part(load(Path(a.out) / f"greedy__{w}_full.json.gz"), PICK))); print(Path(a.out) / f"{k}_full.pt"); return k
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(required=True)
     p = sub.add_parser("problems"); p.set_defaults(run=problems); p.add_argument("out")
     for name, f in (("write", write), ("train", train), ("judge", judge)):
         p = sub.add_parser(name); p.set_defaults(run=f); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--start", required=True); p.add_argument("--dtype", default="float16"); p.add_argument("--repo", default=REPO)
         p.add_argument("--memory", type=float, default=0.88); p.add_argument("--max-seqs", type=int, default=160); p.add_argument("--tolerance", type=float, default=0.05); p.add_argument("--loss-scale", type=float, default=1024.0)
+        p.add_argument("--key", action="store_true"); p.add_argument("--sizes", nargs="+", default=SIZES, choices=SIZES)
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("none"); p.add_argument("shift")
+    p = sub.add_parser("workout"); p.set_defaults(run=workout); [p.add_argument(k) for k in ("none", "shift", "first", "second")]
+    p = sub.add_parser("best"); p.set_defaults(run=best); p.add_argument("out")
     x = ap.parse_args(); x.run(x)
