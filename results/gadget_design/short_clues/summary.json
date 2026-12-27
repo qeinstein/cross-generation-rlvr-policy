@@ -1,0 +1,211 @@
+{
+  "size_check": {
+    "n_sample": 32,
+    "raw_zip_bytes_per_prob": 83.2,
+    "raw_rlc_bytes_per_prob": 166.7,
+    "zlib_zip_bytes_per_prob": 36.6,
+    "zlib_rlc_bytes_per_prob": 68.7,
+    "lzma_zip_bytes_per_prob": 38.8,
+    "lzma_rlc_bytes_per_prob": 70.0,
+    "crux_overhead_ratio_lzma": 1.81,
+    "mean_crux_words": 14.3
+  },
+  "models": [
+    {
+      "model": "SmolLM2-135M (Base)",
+      "elapsed_s": 252.4,
+      "n_problems": 32,
+      "n_with_prefix": 24,
+      "base_pref_fix": 0.7188,
+      "modes": {
+        "crux": {
+          "wrong_loc_mean_acc": 0.25,
+          "wrong_loc_max_acc": 0.4062,
+          "fix_credit_top1_acc": 0.5833,
+          "fix_credit_gap": 0.1233,
+          "repair_lift_mean_lp": 0.1036,
+          "repair_lift_sum_lp": 3.1797,
+          "repair_lift_pos_rate": 0.7188,
+          "cond_pref_fix": 0.75
+        },
+        "pos_crux": {
+          "wrong_loc_mean_acc": 0.2812,
+          "wrong_loc_max_acc": 0.2812,
+          "fix_credit_top1_acc": 0.5833,
+          "fix_credit_gap": 0.1101,
+          "repair_lift_mean_lp": 0.1163,
+          "repair_lift_sum_lp": 3.3921,
+          "repair_lift_pos_rate": 0.75,
+          "cond_pref_fix": 0.8438
+        },
+        "answer_only": {
+          "wrong_loc_mean_acc": 0.25,
+          "wrong_loc_max_acc": 0.4062,
+          "fix_credit_top1_acc": 0.75,
+          "fix_credit_gap": 0.1196,
+          "repair_lift_mean_lp": 0.0013,
+          "repair_lift_sum_lp": 1.5205,
+          "repair_lift_pos_rate": 0.6562,
+          "cond_pref_fix": 0.7812
+        },
+        "wrong_crux": {
+          "wrong_loc_mean_acc": 0.25,
+          "wrong_loc_max_acc": 0.2812,
+          "fix_credit_top1_acc": 0.4583,
+          "fix_credit_gap": 0.0592,
+          "repair_lift_mean_lp": -0.0004,
+          "repair_lift_sum_lp": -0.0284,
+          "repair_lift_pos_rate": 0.4062,
+          "cond_pref_fix": 0.7188
+        }
+      }
+    },
+    {
+      "model": "SmolLM2-135M-Instruct",
+      "elapsed_s": 222.0,
+      "n_problems": 32,
+      "n_with_prefix": 24,
+      "base_pref_fix": 0.625,
+      "modes": {
+        "crux": {
+          "wrong_loc_mean_acc": 0.125,
+          "wrong_loc_max_acc": 0.3438,
+          "fix_credit_top1_acc": 0.5833,
+          "fix_credit_gap": 0.1276,
+          "repair_lift_mean_lp": 0.0731,
+          "repair_lift_sum_lp": 2.6985,
+          "repair_lift_pos_rate": 0.6562,
+          "cond_pref_fix": 0.7812
+        },
+        "pos_crux": {
+          "wrong_loc_mean_acc": 0.1875,
+          "wrong_loc_max_acc": 0.3125,
+          "fix_credit_top1_acc": 0.625,
+          "fix_credit_gap": 0.1323,
+          "repair_lift_mean_lp": 0.0851,
+          "repair_lift_sum_lp": 2.9236,
+          "repair_lift_pos_rate": 0.625,
+          "cond_pref_fix": 0.8125
+        },
+        "answer_only": {
+          "wrong_loc_mean_acc": 0.25,
+          "wrong_loc_max_acc": 0.3125,
+          "fix_credit_top1_acc": 0.9167,
+          "fix_credit_gap": 0.1772,
+          "repair_lift_mean_lp": -0.0211,
+          "repair_lift_sum_lp": 1.0471,
+          "repair_lift_pos_rate": 0.5312,
+          "cond_pref_fix": 0.7188
+        },
+        "wrong_crux": {
+          "wrong_loc_mean_acc": 0.2188,
+          "wrong_loc_max_acc": 0.25,
+          "fix_credit_top1_acc": 0.5417,
+          "fix_credit_gap": 0.0801,
+          "repair_lift_mean_lp": -0.0306,
+          "repair_lift_sum_lp": -0.2163,
+          "repair_lift_pos_rate": 0.3438,
+          "cond_pref_fix": 0.625
+        }
+      }
+    },
+    {
+      "model": "OPT-125m (Base)",
+      "elapsed_s": 151.0,
+      "n_problems": 32,
+      "n_with_prefix": 24,
+      "base_pref_fix": 0.6562,
+      "modes": {
+        "crux": {
+          "wrong_loc_mean_acc": 0.0938,
+          "wrong_loc_max_acc": 0.4062,
+          "fix_credit_top1_acc": 0.5833,
+          "fix_credit_gap": 0.1841,
+          "repair_lift_mean_lp": 0.1162,
+          "repair_lift_sum_lp": 4.0232,
+          "repair_lift_pos_rate": 0.5625,
+          "cond_pref_fix": 0.6875
+        },
+        "pos_crux": {
+          "wrong_loc_mean_acc": 0.1875,
+          "wrong_loc_max_acc": 0.3438,
+          "fix_credit_top1_acc": 0.5833,
+          "fix_credit_gap": 0.1269,
+          "repair_lift_mean_lp": 0.1697,
+          "repair_lift_sum_lp": 4.3682,
+          "repair_lift_pos_rate": 0.6562,
+          "cond_pref_fix": 0.6875
+        },
+        "answer_only": {
+          "wrong_loc_mean_acc": 0.25,
+          "wrong_loc_max_acc": 0.4062,
+          "fix_credit_top1_acc": 0.75,
+          "fix_credit_gap": 0.1522,
+          "repair_lift_mean_lp": -0.0624,
+          "repair_lift_sum_lp": 0.8113,
+          "repair_lift_pos_rate": 0.5,
+          "cond_pref_fix": 0.5312
+        },
+        "wrong_crux": {
+          "wrong_loc_mean_acc": 0.3125,
+          "wrong_loc_max_acc": 0.3438,
+          "fix_credit_top1_acc": 0.375,
+          "fix_credit_gap": -0.0222,
+          "repair_lift_mean_lp": 0.0074,
+          "repair_lift_sum_lp": 0.0624,
+          "repair_lift_pos_rate": 0.5312,
+          "cond_pref_fix": 0.625
+        }
+      }
+    },
+    {
+      "model": "Pythia-70m (Base)",
+      "elapsed_s": 70.4,
+      "n_problems": 32,
+      "n_with_prefix": 24,
+      "base_pref_fix": 0.5938,
+      "modes": {
+        "crux": {
+          "wrong_loc_mean_acc": 0.125,
+          "wrong_loc_max_acc": 0.4062,
+          "fix_credit_top1_acc": 0.4167,
+          "fix_credit_gap": 0.1017,
+          "repair_lift_mean_lp": 0.1287,
+          "repair_lift_sum_lp": 3.6746,
+          "repair_lift_pos_rate": 0.5938,
+          "cond_pref_fix": 0.6562
+        },
+        "pos_crux": {
+          "wrong_loc_mean_acc": 0.25,
+          "wrong_loc_max_acc": 0.4062,
+          "fix_credit_top1_acc": 0.5,
+          "fix_credit_gap": 0.0533,
+          "repair_lift_mean_lp": 0.1518,
+          "repair_lift_sum_lp": 3.3433,
+          "repair_lift_pos_rate": 0.6562,
+          "cond_pref_fix": 0.6562
+        },
+        "answer_only": {
+          "wrong_loc_mean_acc": 0.2188,
+          "wrong_loc_max_acc": 0.25,
+          "fix_credit_top1_acc": 0.5833,
+          "fix_credit_gap": 0.095,
+          "repair_lift_mean_lp": -0.1031,
+          "repair_lift_sum_lp": 0.0299,
+          "repair_lift_pos_rate": 0.4062,
+          "cond_pref_fix": 0.5938
+        },
+        "wrong_crux": {
+          "wrong_loc_mean_acc": 0.2188,
+          "wrong_loc_max_acc": 0.2188,
+          "fix_credit_top1_acc": 0.3333,
+          "fix_credit_gap": 0.0225,
+          "repair_lift_mean_lp": -0.0047,
+          "repair_lift_sum_lp": -0.1269,
+          "repair_lift_pos_rate": 0.4688,
+          "cond_pref_fix": 0.625
+        }
+      }
+    }
+  ]
+}
