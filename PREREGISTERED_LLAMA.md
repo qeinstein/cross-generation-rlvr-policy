@@ -34,3 +34,6 @@ Neon (high) found the adapter code, prompts, start token, stops and problem over
 - **Statements 2 to 4 need statement 1**, and all limits are tested on unrounded numbers.
 - **Control B, only if S passes statement 2:** the same file made from Qwen2.5-7B **before** its RL: its own 1,024 answers to the same problems, same settings, same 9 minutes of training. S - B is what the RL in the teacher added. Without S at least 3 above B, interval above zero, nothing here shows that *RL* was carried, only that a stronger model taught a weaker one. My guess: B 5 points below S.
 - **Check of the engine:** after the run the same adapters are loaded in the training code, and the cost of the Qwen model's answers must agree with the engine's to 0.02 a token for A, S and P.
+
+## First score (S opened 2026-12-27, 22:06, while P, A and R were still being written; no rule can change from here)
+**S: 27.5% right (27.2% with the kinder marking)**, 1,004 problems, 81.5% with a box, 18.6% cut off at 2,048 tokens. My guess was 32. The statements wait for the other three arms.
