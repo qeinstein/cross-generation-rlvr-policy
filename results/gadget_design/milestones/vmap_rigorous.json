@@ -1,0 +1,95 @@
+[
+  {
+    "direction": "7B_RL -> 1.7B_Base (strict pre-90%)",
+    "max_pos_frac": 0.9,
+    "vmap_kb_scaled_1983": 18.3,
+    "atlas_has_stones": 190,
+    "atlas_has_traps": 28,
+    "stone_hits": 2094,
+    "stone_win_rate": 0.8295,
+    "stone_lift": 0.0653,
+    "stone_median_pos": 0.496,
+    "trap_hits": 61,
+    "trap_early_abort_precision_wrong": 0.8525,
+    "trap_lift": -0.0973,
+    "trap_mean_tail_saved": 0.489,
+    "frontier_fire_frac": "169/240 (70.4%)",
+    "within_prob_auc": 0.7401,
+    "within_prob_auc_n": 164,
+    "maj16_plain_acc": 0.7567,
+    "maj16_vmap_acc": 0.7633,
+    "vote_flips_right_vs_wrong": "+3 / -1",
+    "blindspots": {
+      "total": 73,
+      "solvable_pass16_gt0": 38,
+      "has_vmap_stones": 20,
+      "failed_missing_stones": 19
+    },
+    "failed_rollout_localization": {
+      "localized_frac": 0.208,
+      "median_cut_pos": 0.586
+    }
+  },
+  {
+    "direction": "7B_RL -> 1.7B_Base (strict pre-75% early!)",
+    "max_pos_frac": 0.75,
+    "vmap_kb_scaled_1983": 16.22,
+    "atlas_has_stones": 168,
+    "atlas_has_traps": 18,
+    "stone_hits": 1722,
+    "stone_win_rate": 0.8322,
+    "stone_lift": 0.0598,
+    "stone_median_pos": 0.446,
+    "trap_hits": 47,
+    "trap_early_abort_precision_wrong": 0.8511,
+    "trap_lift": -0.1184,
+    "trap_mean_tail_saved": 0.585,
+    "frontier_fire_frac": "147/240 (61.2%)",
+    "within_prob_auc": 0.7037,
+    "within_prob_auc_n": 145,
+    "maj16_plain_acc": 0.7567,
+    "maj16_vmap_acc": 0.7633,
+    "vote_flips_right_vs_wrong": "+3 / -1",
+    "blindspots": {
+      "total": 73,
+      "solvable_pass16_gt0": 38,
+      "has_vmap_stones": 17,
+      "failed_missing_stones": 16
+    },
+    "failed_rollout_localization": {
+      "localized_frac": 0.1689,
+      "median_cut_pos": 0.483
+    }
+  },
+  {
+    "direction": "WEAK-TO-STRONG: 1.7B_Base -> 7B_RL (strict pre-90%)",
+    "max_pos_frac": 0.9,
+    "vmap_kb_scaled_1983": 16.65,
+    "atlas_has_stones": 147,
+    "atlas_has_traps": 41,
+    "stone_hits": 1727,
+    "stone_win_rate": 0.9803,
+    "stone_lift": 0.0241,
+    "stone_median_pos": 0.493,
+    "trap_hits": 98,
+    "trap_early_abort_precision_wrong": 0.2959,
+    "trap_lift": 0.0077,
+    "trap_mean_tail_saved": 0.553,
+    "frontier_fire_frac": "67/158 (42.4%)",
+    "within_prob_auc": 0.756,
+    "within_prob_auc_n": 66,
+    "maj16_plain_acc": 0.9033,
+    "maj16_vmap_acc": 0.9,
+    "vote_flips_right_vs_wrong": "+0 / -1",
+    "blindspots": {
+      "total": 29,
+      "solvable_pass16_gt0": 11,
+      "has_vmap_stones": 0,
+      "failed_missing_stones": 0
+    },
+    "failed_rollout_localization": {
+      "localized_frac": 0.063,
+      "median_cut_pos": 0.426
+    }
+  }
+]
