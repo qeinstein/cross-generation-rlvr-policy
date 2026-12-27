@@ -69,5 +69,12 @@ Share right on the 1,004 problems, with 97.5% intervals. Files: `results/llama/`
 **Under both markings:** 1 yes; 2 for S, not for P; 3 for S; 4 not shown.
 - **The simple file reaches normal RL in another family**: at least as good as Llama's own RL, from 9 minutes of training on 0.4 MB of text. First success across families measured by right answers here.
 - **Our shift method fails across families.** It never learns to stop (73.8% cut off), as feared.
-- **How sure "as good" is depends on the marking.** R often solves the problem and then adds an invented "Answer: C"; the original marking counts that as wrong, the kinder one as right. Of 14 such answers read by eye about 10 are really right and 4 are not, so R's true score lies between, near 23. Say "at least as good", not "10 points better".
+- **How sure "as good" is depends on the marking.** R often solves the problem and then adds an invented "Answer: C"; the original marking counts that as wrong, the kinder one as right. Of 14 such answers read by eye about 10 are really right and 4 are not, so R's true score lies between, near 23. Say "at least as good", not "10 points better". **(Corrected below: near 23 was too low.)**
 - S's teacher (83% on the fit problems) is far better than R, so this is a strong model teaching a weak one. Statement 5 and control B are still running.
+
+### Correction after marking by hand (2026-12-28, 00:36)
+Neon (high) read R's and S's answers to 150 random problems (`research/gadget_dec27/8_neon_result_check.md`, marks in `8_hand_marks.json`); I read all 18 where its mark differs from an automatic one and agree with them.
+- By hand on these 150: **R 32.0%, S 28.0%, S - R = -4.0 [-12.0, 4.0]** (95%). S's automatic marks have no error. R's miss 10.0% of the problems under the original marking; the kinder one misses 2.7% and gives 1.3% for nothing.
+- Carried over to all 1,004: S about 27, R about 26 to 27. **They are level.** My "near 23" for R was wrong.
+- The rule's statement 3 holds under both automatic markings, as written. After this correction the interval of S - R reaches about -5, below the allowed -3. So the honest sentence is **"about as good as normal RL", not "at least as good", and not "better"**.
+- They win on different problems (kinder marking, 1,004): both right 153, only S 120, only R 103, neither 628.
