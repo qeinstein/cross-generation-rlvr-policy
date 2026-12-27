@@ -1,0 +1,34 @@
+# Does the RL change hold more than the model's own votes? (written 2026-12-27, before any answer of this test exists)
+
+**Why.** Lane C (`research/gadget_dec26/3_CHECK.md`): on 300 development problems one answer of our best adapter made from the real RL shift (75.5%) scores no better than the plain model's most common answer among 12 (77.0%).
+So a host may be able to collect the same gain by training itself on its own votes, with no file at all. Nobody has measured that here. Every file made from the RL shift has to beat it.
+
+**The most favourable case for a file.** Qwen3-1.7B-Base, the home host; and not a carried file but the adapter trained directly on the real shift of Qwen2.5-7B over 1,006 of the host's own answers (`p4_n1024_e3_s42.pt`, 4.5 MB, closes about 37%).
+Our best carried rule closes 16% there. What the real shift cannot do here, a carried copy of it will not do in another family.
+
+**Where.** Kaggle, two T4s, free. Everything in float16, all arms in the same engine; never compared with bf16 scores.
+
+| Arm | How it is made |
+|---|---|
+| A | plain host |
+| C | the shift adapter |
+| b | small self-training: 8 answers (temperature 0.7) to each of the first 128 fit problems (192-319), then training on the votes |
+| B | full self-training: the same on all 832 fit problems (192-1023) |
+| D | C first, then full self-training: the answers are written with C switched on, and training goes on from C's own numbers |
+| d | C first, then small self-training |
+
+**Votes, no labels anywhere.** Answers to a problem are grouped by the final boxed answer. The problem counts if the largest group is alone at the top and holds at least 4 of the 8. Good answers: up to 2 of that group that ended by themselves.
+Bad answers: up to 2 answers outside that group.
+**Training.** Rank 1, the same places as every adapter here, seed 42. Two ways with the settings that were chosen for this host earlier on the teacher's answers: SFT on the good answers (rate 1e-3, 3 epochs) and DPO on good against bad (rate 3e-4, beta 0.1, 3 epochs).
+Of the two ways, each arm takes the one with more right answers on practice problems 1024-1151 (128, one greedy answer); a tie goes to SFT. Both are reported.
+**Judged** once on problems 1152-2175 (1,023; number 1906 has no printed answer), one greedy answer, at most 2,048 tokens, paired 95% intervals by drawing problems. No size or temperature is chosen. These problems are also used by the home check in `PREREGISTERED_NAMES.md`; neither test chooses anything on them.
+
+## Decision
+1. **Does the file add something that votes lack?** The larger of C - B and D - B must be at least **+5 points with its 95% interval above zero**.
+   - Yes: the RL shift holds something a host cannot get from itself, at the size of an adapter. The next test is the same one in a new family (SmolLM3-3B).
+   - No: **files that copy the RL shift stop**, whatever their form, as a way to more right answers. The word-name rule, its second try and its home check then have no use either and are not run.
+2. **Does the file save time?** C - b at least +5 with its interval above zero. If only this holds, the one honest claim left for a shift file is "what long self-training gives, installed in minutes", and a carried file must then come close to C, which today's (16%) does not.
+3. If B gains less than 2 points over A, self-training is a weak rival here and C - A is reported as what a file can win, with that said.
+
+**My guess before the run:** A 58, C 71, b 61, B 66, D 73. Chance that 1 is passed: 45%. In a new family it would be lower.
+Limits known in advance: one training seed, one host, one kind of vote training. A stronger way of self-training would only make it harder for the file.
