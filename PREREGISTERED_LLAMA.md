@@ -38,7 +38,7 @@ Neon (high) found the adapter code, prompts, start token, stops and problem over
 ## First score (S opened 2026-12-27, 22:06, while P, A and R were still being written; no rule can change from here)
 **S: 27.5% right (27.2% with the kinder marking)**, 1,004 problems, 81.5% with a box, 18.6% cut off at 2,048 tokens. My guess was 32. The statements wait for the other three arms.
 
-## A rival added before any other score was opened (2026-12-27, 22:35): a page of examples
+## A rival added before any other score was opened (2026-12-27, 22:24): a page of examples
 Plain Llama's stored answers read like sloppy forum posts, so its low score may come from the bare prompt. Then S would mostly teach a manner of writing, which four solved examples in the prompt can do without any training. Two arms, both plain Llama with four examples in front of the same prompt, same settings:
 - **F**: the first four answers of our own file that are right, finished and at most 400 tokens long (1,713 tokens in all).
 - **G**: the four published examples everybody uses for MATH (Minerva; 641 tokens). One of them is also a judged problem (`math_train_600`), worth 0.1 points to G.
