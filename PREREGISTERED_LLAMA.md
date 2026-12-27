@@ -47,3 +47,27 @@ Plain Llama's stored answers read like sloppy forum posts, so its low score may 
 
 R - F and R - G are reported too: they show whether normal RL itself beats a page of examples here. **My guess:** F 19, G 17, chance of 5 for S 65%.
 The card runs this before control B.
+
+## Main result (2026-12-28, 00:25)
+Share right on the 1,004 problems, with 97.5% intervals. Files: `results/llama/`.
+
+| Arm | Original marking | Kinder marking | Cut off at 2,048 | My guess |
+|---|---|---|---|---|
+| A plain Llama | 9.2 | 14.1 | 46.6% | 8 |
+| **S** file with the Qwen RL model's answers, 9 minutes of training | **27.5** | **27.2** | 18.6% | 32 |
+| P our shift method | 12.2 | 11.7 | 73.8% | 8 |
+| R Llama after its own normal RL | 16.9 | 25.5 | 15.8% | 28 |
+
+| Difference | Original | Kinder |
+|---|---|---|
+| R - A | +7.8 [4.9, 10.7] | +11.4 [8.3, 14.4] |
+| S - A | +18.3 [14.9, 21.7] | +13.1 [9.8, 16.4] |
+| S - R | +10.6 [7.2, 13.8] | +1.7 [-1.7, 5.0] |
+| P - A | +3.0 [0.2, 5.9] | -2.5 [-5.4, 0.5] |
+| P - S | -15.3 [-18.6, -12.1] | -15.5 [-18.7, -12.3] |
+
+**Under both markings:** 1 yes; 2 for S, not for P; 3 for S; 4 not shown.
+- **The simple file reaches normal RL in another family**: at least as good as Llama's own RL, from 9 minutes of training on 0.4 MB of text. First success across families measured by right answers here.
+- **Our shift method fails across families.** It never learns to stop (73.8% cut off), as feared.
+- **How sure "as good" is depends on the marking.** R often solves the problem and then adds an invented "Answer: C"; the original marking counts that as wrong, the kinder one as right. Of 14 such answers read by eye about 10 are really right and 4 are not, so R's true score lies between, near 23. Say "at least as good", not "10 points better".
+- S's teacher (83% on the fit problems) is far better than R, so this is a strong model teaching a weak one. Statement 5 and control B are still running.
