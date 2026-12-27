@@ -8,6 +8,7 @@ VOTES is the folder of the plain host from scripts/votes.py (votes_*.json.gz). E
 """
 import argparse
 import json
+import math
 import random
 import re
 import sys
@@ -21,8 +22,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 from votes import FIT, load, part, read, save, vote_files  # noqa: E402
 
 SOURCE, HOST = "hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo", "Qwen/Qwen3-1.7B-Base"
-CAP, TRIES, N_SOURCE, N_CLUES, TOP, SEED = 2048, 8, 16, 8, 4, 7
-ARMS = ("none", "numbers", "clue", "own clue", "other numbers", "solution")
+CAP, TRIES, OF, N_SOURCE, N_CLUES, TOP, SEED = 2048, 16, 8, 16, 8, 4, 7  # 16 tries, scored as "at least one right in 8"
+ARMS = ("none", "numbers", "clue", "own clue", "other numbers", "other clue", "solution")
 ASK = "Please reason step by step, and put your final answer within \\boxed{}."
 TRIVIAL = {"0", "1", "2", "3", "-1", "-2", "10", "100"}
 RESULT = re.compile(r"=\s*\$?\s*(-?\\[dt]?frac\{-?\d+\}\{-?\d+\}|-?\d*\\sqrt\{\d+\}|-?\d+(?:,\d{3})*(?:\.\d+)?(?:/\d+)?)(?![\d.,]*[A-Za-z\\^({])")
@@ -45,9 +46,15 @@ def bare(p: dict) -> str:
     a, b = p["prompt"].index("<|im_start|>user\n") + 17, p["prompt"].index("\n" + ASK); return p["prompt"][a:b]
 
 
+def flat(t: str) -> str:
+    """The text without anything that only changes how a result looks: spaces, dollar signs, units, degree signs, thousands commas."""
+    t = t.replace("dfrac", "frac").replace("tfrac", "frac").replace("{,}", ",").replace("\u2212", "-").replace("\u03c0", "\\pi")
+    t = re.sub(r"\\(?:text|textnormal|mbox|mathrm)\{[^}]*\}|\\(?:left|right|[,;!%$])|\^\{?\\circ\}?|[\s$%\u00b0]", "", t)
+    return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", re.sub(r"\\sqrt(\d)", r"\\sqrt{\1}", t))
+
+
 def tells(text: str, gold: str) -> bool:
-    """Does the text hold the final answer? Compared without spaces and dollar signs; numbers only as whole numbers."""
-    flat = lambda t: re.sub(r"\\(?:left|right|,|;|!|text\{[^}]*\})|[\s$]|(?<=\d),(?=\d{3})", "", t.replace("dfrac", "frac").replace("tfrac", "frac"))  # noqa: E731
+    """Does the text hold the final answer? Numbers only as whole numbers."""
     g, t = flat(gold), flat(text); return bool(re.search(rf"(?<![\d.]){re.escape(g)}(?![\d]|\.\d)", t)) if re.search(r"\d", g) else g.lower() in t.lower()
 
 
@@ -64,7 +71,7 @@ def numbers(answer: str, p: dict) -> list[str]:
     Never a number of the problem, a trivial one, the final answer or a part of it."""
     from src.eval_harness.math_grader_v2 import math_answers_match_v2 as same
 
-    text = answer[:answer.rfind("\\boxed")]
+    text = re.sub(r"(?m)^[\s#*]*(?:Step\s+|Case\s+)?\d+[.:)]", "", answer[:answer.rfind("\\boxed")])  # "4." and "Step 5:" are not results
     for rule in (RESULT, ANYWHERE):
         out = []
         for m in rule.finditer(text):
@@ -82,11 +89,13 @@ def clue_prompt(p: dict, solution: str | None) -> str:
     return "\n\n".join([*(one(*s) for s in SHOTS), one(bare(p), p["gold"], solution, "").rstrip()])
 
 
-def first_clue(texts: list[str], gold: str) -> str | None:
-    """The first clue of 4 to 40 words that does not hold the answer."""
-    for t in texts:
+def first_clue(outs: list, gold: str) -> str | None:
+    """The first finished clue of 4 to 40 words that does not hold the answer in any form."""
+    from src.eval_harness.math_grader_v2 import math_answers_match_v2 as same
+
+    for t in (o.text for o in outs if o.finish_reason != "length"):
         c = t.strip().split("\n")[0].strip()
-        if 4 <= len(c.split()) <= 40 and "boxed" not in c and not tells(c, gold):
+        if 4 <= len(c.split()) <= 40 and "boxed" not in c and not tells(c, gold) and not any(same(m[1].replace(",", ""), gold) for m in ANYWHERE.finditer(c)):
             return c
     return None
 
@@ -116,6 +125,11 @@ def graded(outs: list, gold: str) -> list[dict]:
     return [{"text": c.text, "finish": c.finish_reason, "right": bool(grade(c.text, gold, "simplerl"))} for c in outs]
 
 
+def middle(s: list[dict]) -> str | None:
+    """Of the finished right answers with a box the one of middle length: the shortest are often lucky guesses."""
+    good = sorted((x["text"] for x in s if x["right"] and x["finish"] == "stop" and "\\boxed" in x["text"]), key=len); return good[len(good) // 2] if good else None
+
+
 def source(a: argparse.Namespace) -> None:
     from step1_teacher_eval_audit import stop_rules
 
@@ -124,10 +138,10 @@ def source(a: argparse.Namespace) -> None:
         return print("SOURCE BEFORE")
     e = engine(a.source, a); got = ask(e, [p["prompt"] for p in ps], N_SOURCE, CAP, SEED, stop_rules("simplerl", "teacher_7b")); rows = []
     for p, o in zip(ps, got):
-        s = graded(o, p["gold"]); good = sorted((x["text"] for x in s if x["right"] and x["finish"] == "stop" and "\\boxed" in x["text"]), key=len); rows.append({"id": p["id"], "n": p["n"], "right of 16": sum(x["right"] for x in s), "solution": good[0] if good else None})
+        s = graded(o, p["gold"]); rows.append({"id": p["id"], "n": p["n"], "gold": p["gold"], "right of 16": sum(x["right"] for x in s), "solution": middle(s)})
     use = [(p, r) for p, r in zip(ps, rows) if r["solution"]]; clues = ask(e, [clue_prompt(p, r["solution"][:6000]) for p, r in use], N_CLUES, 80, SEED, {"stop": ["\n"]})
     for (p, r), c in zip(use, clues):
-        r["clue"], r["numbers"] = first_clue([x.text for x in c], p["gold"]), numbers(r["solution"], p)
+        r["clue"], r["numbers"] = first_clue(c, p["gold"]), numbers(r["solution"], p)
     save(out / "source.json.gz", rows); print("SOURCEEND", len(rows), "stuck,", len(use), "solved by the source,", sum(bool(r["clue"]) for _, r in use), "with a clue,", sum(bool(r["numbers"]) for _, r in use), "with numbers", flush=True)
 
 
@@ -137,24 +151,44 @@ def host(a: argparse.Namespace) -> None:
     out, P = Path(a.out), {p["id"]: p for p in read(a.problems)}; rows = [r for r in load(out / "source.json.gz") if r["solution"]]; ps = [P[r["id"]] for r in rows]
     if (out / "tries.json.gz").exists():
         return print("HOST BEFORE")
-    e = engine(a.host, a); own = [first_clue([x.text for x in c], p["gold"]) for p, c in zip(ps, ask(e, [clue_prompt(p, None) for p in ps], N_CLUES, 80, SEED, {"stop": ["\n"]}))]
-    have = [r["numbers"] for r in rows if r["numbers"]]; order = [i for i, r in enumerate(rows) if r["numbers"]]; other = {i: have[(k + 1) % len(have)] for k, i in enumerate(order)}  # the next problem's numbers
-    hints = {"numbers": [r["numbers"] or None for r in rows], "clue": [r["clue"] for r in rows], "own clue": own, "other numbers": [other.get(i) for i in range(len(rows))], "solution": [r["solution"][:6000] for r in rows]}
-    kind, jobs = {"numbers": "numbers", "other numbers": "numbers", "clue": "clue", "own clue": "clue", "solution": "solution"}, [(i, "none", p["prompt"]) for i, p in enumerate(ps)]
+    e, stop = engine(a.host, a), stop_rules("simplerl", "student_1.7b")  # the host's own clue as in NuRL: it sees the answer, explains it, and takes the clue from its explanation
+    told = [middle(graded(o, p["gold"])) for p, o in zip(ps, ask(e, [p["prompt"].replace("\n" + ASK, f"\nThe final answer is ${p['gold']}$. Explain step by step why.\n{ASK}") for p in ps], N_CLUES, CAP, SEED, stop))]
+    own = [first_clue(c, p["gold"]) for p, c in zip(ps, ask(e, [clue_prompt(p, t and t[:6000]) for p, t in zip(ps, told)], N_CLUES, 80, SEED, {"stop": ["\n"]}))]
+    def of_another(k: str) -> list:  # the next problem's hint of the same kind
+        have = [i for i, r in enumerate(rows) if r[k]]; nxt = {i: rows[have[(j + 1) % len(have)]][k] for j, i in enumerate(have)}; return [nxt.get(i) for i in range(len(rows))]
+    hints = {"numbers": [r["numbers"] or None for r in rows], "clue": [r["clue"] for r in rows], "own clue": own, "other numbers": of_another("numbers"), "other clue": of_another("clue"), "solution": [r["solution"][:6000] for r in rows]}
+    kind, jobs = {"numbers": "numbers", "other numbers": "numbers", "clue": "clue", "own clue": "clue", "other clue": "clue", "solution": "solution"}, [(i, "none", p["prompt"]) for i, p in enumerate(ps)]
     jobs += [(i, arm, hinted(ps[i], kind[arm], h)) for arm, hs in hints.items() for i, h in enumerate(hs) if h]
-    random.Random(0).shuffle(jobs); got = ask(e, [j[2] for j in jobs], TRIES, CAP, SEED + 1, stop_rules("simplerl", "student_1.7b")); res = {(i, arm): graded(o, ps[i]["gold"]) for (i, arm, _), o in zip(jobs, got)}
-    save(out / "tries.json.gz", [{"id": p["id"], "n": p["n"], "hints": {k: v[i] for k, v in hints.items()}, "tries": {arm: res[i, arm] for arm in ARMS if (i, arm) in res}} for i, p in enumerate(ps)]); print("HOSTEND", len(ps), flush=True)
+    random.Random(0).shuffle(jobs); got = ask(e, [j[2] for j in jobs], TRIES, CAP, SEED + 1, stop); res = {(i, arm): graded(o, ps[i]["gold"]) for (i, arm, _), o in zip(jobs, got)}
+    save(out / "tries.json.gz", [{"id": p["id"], "n": p["n"], "problem": bare(p), "gold": p["gold"], "right of 16": rows[i]["right of 16"], "own explanation": told[i], "hints": {k: v[i] for k, v in hints.items()}, "tries": {arm: res[i, arm] for arm in ARMS if (i, arm) in res}} for i, p in enumerate(ps)]); print("HOSTEND", len(ps), flush=True)
+
+
+def last_sum(r: dict) -> bool:
+    """Is the answer one operation on two of the shown numbers?"""
+    def val(x: str) -> float | None:
+        m = re.fullmatch(r"(-?)\\frac\{(-?\d+)\}\{(-?\d+)\}", flat(x)); t = f"{m[1]}{m[2]}/{m[3]}" if m else flat(x)
+        try:
+            a, *b = t.split("/"); return float(a) / float(b[0]) if b else float(a)
+        except (ValueError, ZeroDivisionError):
+            return None
+    v, g = [x for x in map(val, r["hints"]["numbers"] or []) if x is not None], val(r["gold"])
+    return g is not None and any(abs(z - g) < 1e-6 * max(1, abs(g)) for i, x in enumerate(v) for y in v[:i] + v[i + 1:] for z in (x + y, x - y, x * y, *([x / y] if y else [])))
 
 
 def verdict(a: argparse.Namespace) -> dict:
     rows = load(Path(a.out) / "tries.json.gz"); hits = {arm: np.array([[t["right"] for t in r["tries"].get(arm, r["tries"]["none"])] for r in rows], float) for arm in ARMS}  # without a hint: the answers under "none"
-    any_, rate = {k: 100 * v.max(1) for k, v in hits.items()}, {k: 100 * v.mean(1) for k, v in hits.items()}; draw = np.random.default_rng(0).integers(len(rows), size=(20000, len(rows)))
-    diff = lambda x, y, d=any_, lo=0.0125: {"points": round(float((d[x] - d[y]).mean()), 1), "ci": np.quantile((d[x] - d[y])[draw].mean(1), (lo, 1 - lo)).round(1).tolist()}  # noqa: E731
+    once = lambda v: 100 * np.array([1 - math.comb(len(t) - int(t.sum()), OF) / math.comb(len(t), OF) for t in v])  # noqa: E731  chance that 8 of the tries hold a right one
+    any_, rate = {k: once(v) for k, v in hits.items()}, {k: 100 * v.mean(1) for k, v in hits.items()}; every = np.ones(len(rows), bool)
+    def diff(x: str, y: str, d: dict = any_, use: np.ndarray = every, lo: float = 0.0125) -> dict:
+        v = (d[x] - d[y])[use]; draw = np.random.default_rng(0).integers(len(v), size=(20000, len(v))); return {"points": round(float(v.mean()), 1), "ci": np.quantile(v[draw].mean(1), (lo, 1 - lo)).round(1).tolist(), "n": len(v)} if len(v) else {"n": 0}
     ok = lambda d, need: d["points"] >= need and d["ci"][0] > 0  # noqa: E731
-    pairs = {f"{x} - {y}": diff(x, y) for x in ("numbers", "clue") for y in ("none", "other numbers", "own clue")} | {"own clue - none": diff("own clue", "none"), "solution - none": diff("solution", "none")}
-    first = {x: ok(pairs[f"{x} - none"], 15) and ok(pairs[f"{x} - other numbers"], 10) for x in ("numbers", "clue")}; both = {x: first[x] and ok(pairs[f"{x} - own clue"], 10) for x in first}
+    pairs = {f"{x} - {y}": diff(x, y) for x in ("numbers", "clue") for y in ("none", f"other {x}", "own clue")} | {"own clue - none": diff("own clue", "none"), "solution - none": diff("solution", "none")}
+    first = {x: ok(pairs[f"{x} - none"], 15) and ok(pairs[f"{x} - other {x}"], 10) for x in ("numbers", "clue")}; both = {x: first[x] and ok(pairs[f"{x} - own clue"], 10) for x in first}
+    sure, sums, two = np.array([r["right of 16"] >= 4 for r in rows]), np.array([last_sum(r) for r in rows]), np.array([all(k in r["tries"] for k in ("clue", "own clue")) for r in rows])
+    side = {"the 7B is right at least 4 times in 16": {k: diff(*k.split(" - "), any_, sure) for k in pairs}, "numbers - none, without problems whose numbers leave one last sum": diff("numbers", "none", any_, ~sums), "clue - own clue, where both exist": diff("clue", "own clue", any_, two)}
+    stop = {x: "stop" if pairs[f"{x} - none"]["ci"][1] < 15 else "not shown" for x, v in first.items() if not v}
     res = {"problems": len(rows), "hints there": {k: sum(k in r["tries"] for r in rows) for k in ARMS}, "solved at least once in 8": {k: round(float(v.mean()), 1) for k, v in any_.items()}, "right answers": {k: round(float(v.mean()), 1) for k, v in rate.items()},
-           "differences, solved at least once": pairs, "differences, right answers": {k: diff(*k.split(" - "), rate) for k in pairs}, "1. a carried hint works": [k for k, v in first.items() if v] or "no", "2. carrying it beats a hint the host writes itself": [k for k, v in both.items() if v] or "no"}
+           "differences, solved at least once": pairs, "differences, right answers": {k: diff(*k.split(" - "), rate) for k in pairs}, "1. a carried hint works": [k for k, v in first.items() if v] or "no", "2. carrying it beats a hint the host writes itself": [k for k, v in both.items() if v] or "no", "where 1 fails": stop, "beside it": side}
     print(json.dumps(res, indent=1)); return res
 
 

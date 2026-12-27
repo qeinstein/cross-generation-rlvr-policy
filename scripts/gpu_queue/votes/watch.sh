@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # watch.sh SCRATCH SESSION [key|unstick]: every 90 s copy new files of out/ to SCRATCH/votes_out (judged by checksum), so that a lost card costs little. Ends at VOTESEND (or at the end of key.sh or unstick.sh) or FAILED once everything is here. Exit 5: no answer 20 times in a row.
-D=$1; S=$2; END=VOTESEND; RUN=run.sh; PRO=progress; LOG="none out/log/shift"; [ "$3" = key ] && { END=KEYEND; RUN=key.sh; PRO=progress_key; LOG="key out/log/key2"; }; [ "$3" = unstick ] && { END=UNSTICKEND; RUN=unstick.sh; PRO=progress_unstick; LOG=unstick; }; O=$D/votes_out; miss=0; mkdir -p $O $D/wt; sed "s/RUN/$RUN/g; s/ENDWORD/$END/; s/PRO/$PRO/g; s#LOGS#$LOG#" > $D/listv_$END.py <<'P'
+D=$1; S=$2; END=VOTESEND; RUN=run.sh; PRO=progress; LOG="none out/log/shift"; [ "$3" = key ] && { END=KEYEND; RUN=key.sh; PRO=progress_key; LOG="key out/log/key2"; }; [ "$3" = unstick ] && { END=UNSTICKEND; RUN=unstick.sh; PRO=progress_unstick; LOG=unstick; }; O=$D/votes_out; miss=0; mkdir -p $O $D/wt_$END; sed "s/RUN/$RUN/g; s/ENDWORD/$END/; s/PRO/$PRO/g; s#LOGS#$LOG#" > $D/listv_$END.py <<'P'
 import subprocess as s
 print(s.run("cd /content/vt; echo ALIVE; find out -type f ! -name '*.tmp' -exec md5sum {} +; echo ---; pgrep -f '[v]otes/RUN' >/dev/null || grep -q ENDWORD out/PRO || echo 'FAILED RUN is not running'; tail -n 2 out/PRO; tail -qn 1 out/log/LOGS | tr '\\r' '\\n' | tail -n 2 | cut -c1-200", shell=True, capture_output=True, text=True).stdout)
 P
@@ -10,8 +10,8 @@ while :; do
   miss=0; { date; sed -n '/^---/,$p' <<<"$o"; } > $D/last_votes.txt; bad=0
   while read -r m f; do
     t=$O/${f#out/}; [ "$(md5sum < $t 2>/dev/null | cut -c1-32)" = $m ] && continue
-    mkdir -p "$(dirname $t)"; rm -f $D/wt/now; timeout 200 colab download -s $S /content/vt/$f $D/wt/now </dev/null >/dev/null 2>&1; [ -e $D/wt/now ] || { bad=$((bad+1)); continue; }
-    case $f in out/log/*|out/progress*) mv -f $D/wt/now $t;; *) [ "$(md5sum < $D/wt/now | cut -c1-32)" = $m ] && mv -f $D/wt/now $t || bad=$((bad+1));; esac
+    mkdir -p "$(dirname $t)"; rm -f $D/wt_$END/now; timeout 200 colab download -s $S /content/vt/$f $D/wt_$END/now </dev/null >/dev/null 2>&1; [ -e $D/wt_$END/now ] || { bad=$((bad+1)); continue; }
+    case $f in out/log/*|out/progress*) mv -f $D/wt_$END/now $t;; *) [ "$(md5sum < $D/wt_$END/now | cut -c1-32)" = $m ] && mv -f $D/wt_$END/now $t || bad=$((bad+1));; esac
   done < <(grep -E '^[0-9a-f]{32}  out/' <<<"$o")
   n=$(sed -n '/^---/,$p' <<<"$o" | grep -E " done|ready" | tail -1); [ -n "$n" ] && [ "$n" != "$last" ] && { echo "$n"; last=$n; }
   grep -qE "$END|FAILED" <<<"$o" && [ $bad = 0 ] && { cat $D/last_votes.txt; break; }; sleep 90

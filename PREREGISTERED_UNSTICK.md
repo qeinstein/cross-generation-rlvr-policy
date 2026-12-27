@@ -29,3 +29,15 @@ No hint may hold the final answer: in-between results equal to it are dropped, a
 
 **My guess before the run:** none 20, numbers 32, clue 38, own clue 30, other numbers 18, solution 85. Chance of 1: 50%. Chance of both: 20%.
 Limits known in advance: one host, and the 7B is a Qwen model as well. The clue is asked for after the RL run, not learned by it. Unsticking is not learning: a pass says nothing yet about new problems.
+
+## Changes after the code audit (2026-12-27, about 14:00; still before any answer of this test)
+An auditor (Opus 5.6) touched nothing but found a rival that was too weak, clues that could hold the answer, and claims that were too strong. These replace the lines above where they differ.
+- **Own clue, as in NuRL:** the host is shown the final answer, explains it in 8 tries, and takes its clue from its own finished right explanation, just as the 7B does from its solution. Only without such an explanation does it see the bare answer.
+- **The answer filter** now also knows units, degrees, thousands commas, other ways to write a root, and any number equal to the answer (9/4 and 2.25). Cut-off clues are not used. I read all clues by eye before the verdict; a clue that still gives the answer away is removed and named.
+- **Numbers and clue come from the right answer of middle length,** not the shortest, which is often a lucky guess. Step labels ("Step 5:") no longer count as results, nor does a decimal less than 1 away from a whole-number answer.
+- **New control "other clue":** the clue of another problem. "Clue" is measured against that, "numbers" against "other numbers".
+- **16 tries instead of 8,** scored as the chance that 8 of them hold a right one. Same score, less luck.
+- **Decision 1 failing is a stop only if** the upper end of the interval of "candidate - none" is below 15 points. Otherwise it is "not shown": with about 80 problems a true gain of 15 passes less than half the time.
+- **A pass of 2 does not credit RL.** The 7B is also bigger, and it was picked on problems it solves. The plain Qwen2.5-7B as hint writer would have to be tested next.
+- **"Solution" is a copying check,** not a ceiling for hints.
+- **Reported beside the decision:** only problems the 7B solves at least 4 times in 16; numbers without problems whose answer is one step from two shown numbers; clue against own clue where both exist.
