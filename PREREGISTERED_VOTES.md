@@ -32,3 +32,12 @@ Of the two ways, each arm takes the one with more right answers on practice prob
 
 **My guess before the run:** A 58, C 71, b 61, B 66, D 73. Chance that 1 is passed: 45%. In a new family it would be lower.
 Limits known in advance: one training seed, one host, one kind of vote training. A stronger way of self-training would only make it harder for the file.
+
+## Changes after the code audit (2026-12-27, 09:22; no practice or judged problem has an answer yet)
+An auditor (Opus 5.6) found no label leak and no wrong engine, but two ways to pass by accident and two unfair spots. These replace the lines above where they differ.
+- **A failed self-training must not count for the file.** If neither way of B is at least 2 points above A, decisions 1 and 2 are "not decided".
+- **Practice may pick B's worse way by luck** (its error is about 3.5 points). So C or D must be at least 5 points above **both** ways of B, each interval above zero; the same for C against both ways of b. The way of D and d is still picked on practice problems.
+- **"No" means "too little to carry"**, not "the shift adds nothing": with a true gain of exactly 5 points this test says no about a third of the time or more. It is still a stop, because a carried file closes less than half of what C closes, so it would add less than half as much. The interval is reported either way.
+- **D keeps C as it is.** Training on from C's own numbers at a rate meant for a fresh start could wipe C out. Instead C stays fixed and a second rank-1 adapter learns the votes beside it. So D has twice the numbers of B; that favours the file.
+- **Answers for training end 32 tokens after the first box** (unless a later box holds the voted answer) and endless repeats are cut, as for C and for the earlier SFT and DPO runs. Sampling uses top-p 0.95.
+- Judged problems 2106 and 2139 are left out: their text (nearly) equals fit problems 421 and 365. **1,021 problems** are judged.

@@ -32,7 +32,7 @@ for k in ("none", "shift"):
     os.makedirs(f"{W}/{k}", exist_ok=True)
     for f in glob.glob(f"/kaggle/input/**/{AFTER}/**/{k}/*", recursive=True) if AFTER else []:
         shutil.copy(f, f"{W}/{k}/")
-    print(k, "has", os.listdir(f"{W}/{k}"))
+    print(k, "has", os.listdir(f"{W}/{k}")); assert not AFTER or os.listdir(f"{W}/{k}"), f"no files of {AFTER} for {k}"
 if TRIAL:
     P = json.load(open("problems.json")); json.dump([p for p in P if p["n"] < 224 or 1024 <= p["n"] < 1040], open("problems.json", "w"))
 sh("pip install -q uv && uv venv -q /tmp/venv --python 3.12 && uv pip install -q --python /tmp/venv/bin/python vllm==0.35.0 datasets sympy psutil && uv pip install -q --python /tmp/venv/bin/python --no-deps accelerate==1.16.0")
