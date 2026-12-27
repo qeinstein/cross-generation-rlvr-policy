@@ -57,3 +57,21 @@ def test_kinder_marking():
     assert k("Then $x = \\frac{2}{3}$.", "\\frac{2}{3}", "stop") and k("x = - 6.25", "-6.25", "stop") and k("the point (3, 4)", "(3,4)", "stop") and k("Answer: C", "C", "stop")
     assert not k("first 12, then 13 and 14\nso it is 15", "12", "stop") and not k("\\boxed{5} and 7", "7", "stop")
     assert not k("so $9^{9^{9^{9}}}$", "12", "stop") and k("the big one is $9^{9^{9^{9}}}$ but\nso it is 12", "12", "stop")
+
+
+def test_pages_of_examples(tmp_path, monkeypatch):
+    seen = []
+
+    class Shots(Fake):
+        def generate(self, prompts, params, lora_request=None):
+            seen.append((lora_request, prompts[0] if isinstance(prompts[0], str) else "check")); return super().generate(prompts, params, lora_request)
+    monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=lambda **k: k)); monkeypatch.setattr(native_adapter, "build_llm", Shots)
+    of.save(tmp_path / "P.json", {"problems": [{"id": str(i), "n": 4224 + i, "gold": "7", "prompt": "q"} for i in range(1000)], "check": [{"ids": [128000, 1, 2, 3], "p_len": 2}], "shots": {"F": "four of ours\n\n", "G": "four known\n\n"}})
+    of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), what="shots", dir=None, dtype="x", memory=0.9, max_seqs=1))
+    assert [x for x in seen if x[1] != "check"] == [(None, "four of ours\n\nq"), (None, "four known\n\nq")] and (tmp_path / "judged_F.json.gz").exists() and (tmp_path / "judged_G.json.gz").exists()
+
+    def say(**right):
+        for k, n in right.items():
+            of.save(tmp_path / f"judged_{k}.json.gz", [{"id": str(i), "samples": [{"right": i < n, "finish": "stop", "text": f"\\boxed{{{7 if i < n else 8}}}"}]} for i in range(1000)])
+        return of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path)))["holds under both"]["5. more than a page of examples"]
+    assert say(A=100, S=300, P=100, R=250, F=200, G=220) == ["S"] and say(G=260) == "not shown" and say(F=300, G=100) == "not shown" and say(F=100, S=130) == "not shown"

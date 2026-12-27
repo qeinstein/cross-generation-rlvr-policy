@@ -1,0 +1,4 @@
+# Check of report 6, "why 72.5% still fail" (2026-12-27)
+Recounted on the same file (`judged_S.json.gz`): 187 cut-off answers, 0 of them right under the kinder marking, 0 with a right box, 3 right only by a last digit; my simpler loop count finds 122 of 187 (report: 132). The 80 labels add up, all 80 are wrong answers, and the 6 I read by eye are labelled fairly. The report found an error in my brief: the normal-RL Llama's stored answers are in Qwen3's word numbers.
+**Verdict: careful, and usable.** What stops Llama is mostly early wrong plans (40%), invented facts (11%) and getting stuck and then looping (29%); 20% are single slips in a right plan. Stopping loops wins nothing.
+Not measured, and marked so by the report: how much of S's gain is better maths ("13 to 19 points" is a guess). Plain Llama's answers read like forum posts, so a page of examples may win part of the same gain: tested as arms F and G in `PREREGISTERED_LLAMA.md`.
