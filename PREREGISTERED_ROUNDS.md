@@ -1,4 +1,4 @@
-# Practice in small rounds, with or without the answer key (written 2026-12-27, 16:20, before any answer of round 2 or any judged answer here exists)
+# Practice in small rounds, with or without the answer key (written 2026-12-27, 16:12, before any answer of round 2 or any judged answer here exists)
 
 **Why.** A file that must work in any model family cannot hold one model's own change (`research/gadget_dec26/2_CHECK.md`). It can hold what an RL run is given from outside: problems and their answers (1,983 of them pack into 125 KB). Each new model then does the exercises itself.
 That is only worth sharing if (a) short practice climbs instead of doing harm, and (b) the answers in the file give more than the model's own votes, which are free. This test asks both, at home first.
@@ -37,7 +37,7 @@ Round 1 marks the same answers in both arms: those the plain model wrote for the
 
 **Limits known in advance.** One seed, one model, one subject. K learns from more and harder problems than V (one right answer is enough); that is part of what a key gives. C may gain a little on these problems, because its RL model was trained on MATH's training set, and they come from there.
 
-## Changes after the code audit (2026-12-27, 16:35, still before any answer of round 2 or any judged answer)
+## Changes after the code audit (2026-12-27, 16:20, still before any answer of round 2 or any judged answer)
 An auditor (Opus 5.6) found no label leak, no wrong adapter chain and no numbering error, but a rule that could say "yes" for the wrong reason. These replace the lines above where they differ.
 - **Decision 2** also needs decision 1 for K. Otherwise a round 1 that does harm, followed by a recovery, would count as climbing. **Decision 4** needs decision 1 for K too.
 - **Decision 3:** K6 at least 5 above A and at least 3 above **each** of V1, V3 and V6, every interval above zero. If self-practice peaks early and then does harm, the key must beat its best round, not its damaged last one.
