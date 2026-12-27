@@ -9,6 +9,7 @@
 import argparse
 import json
 import re
+import signal
 import sys
 from pathlib import Path
 
@@ -54,7 +55,22 @@ def kinder(text: str, gold: str, finish: str) -> int:
         for line in [x.strip() for x in text.splitlines() if x.strip()][-2:]:
             math = [next(g for g in m if g) for m in re.findall(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]", line)]; whole = line.strip(" .$*"); found += [*math, whole, *(x.rsplit("=", 1)[-1].strip(" .$*") for x in (*math, whole) if "=" in x)]
             found += re.findall(r"-?\s?\d[\d,]*(?:\.\d+)?(?:\s?/\s?\d+)?|\([^()]*,[^()]*\)", line)[-1:]
-    return int(any(same(re.sub(r"(?<=-)\s+(?=\d)", "", x), gold) for x in found if x))
+    def late(*_):
+        raise TimeoutError
+    old = signal.signal(signal.SIGALRM, late)  # a line such as "9^{9^{9}}" can keep the algebra busy for ever
+    try:
+        for x in dict.fromkeys(re.sub(r"(?<=-)\s+(?=\d)", "", x) for x in found if x and len(x) <= max(60, 2 * len(gold))):
+            signal.setitimer(signal.ITIMER_REAL, 3)
+            try:
+                if same(x, gold):
+                    return 1
+            except TimeoutError:
+                pass
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+    finally:
+        signal.signal(signal.SIGALRM, old)
+    return 0
 
 
 def judge(a: argparse.Namespace) -> None:

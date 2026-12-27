@@ -56,3 +56,4 @@ def test_kinder_marking():
     assert k("so we get 25/4 at last\nAnswer: C", "\\frac{25}{4}", "stop") and not k("the count is 12", "12", "length") and k("The answer is 12. And so on", "12", "length")
     assert k("Then $x = \\frac{2}{3}$.", "\\frac{2}{3}", "stop") and k("x = - 6.25", "-6.25", "stop") and k("the point (3, 4)", "(3,4)", "stop") and k("Answer: C", "C", "stop")
     assert not k("first 12, then 13 and 14\nso it is 15", "12", "stop") and not k("\\boxed{5} and 7", "7", "stop")
+    assert not k("so $9^{9^{9^{9}}}$", "12", "stop") and k("the big one is $9^{9^{9^{9}}}$ but\nso it is 12", "12", "stop")
