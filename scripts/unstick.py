@@ -163,6 +163,9 @@ def host(a: argparse.Namespace) -> None:
     save(out / "tries.json.gz", [{"id": p["id"], "n": p["n"], "problem": bare(p), "gold": p["gold"], "right of 16": rows[i]["right of 16"], "own explanation": told[i], "hints": {k: v[i] for k, v in hints.items()}, "tries": {arm: res[i, arm] for arm in ARMS if (i, arm) in res}} for i, p in enumerate(ps)]); print("HOSTEND", len(ps), flush=True)
 
 
+GIVEN_AWAY = {"numbers": {268, 724}, "clue": {443}}  # hints that still hold the answer, found by reading all of them before the results (PREREGISTERED_UNSTICK.md)
+
+
 def last_sum(r: dict) -> bool:
     """Is the answer one operation on two of the shown numbers?"""
     def val(x: str) -> float | None:
@@ -176,7 +179,11 @@ def last_sum(r: dict) -> bool:
 
 
 def verdict(a: argparse.Namespace) -> dict:
-    rows = load(Path(a.out) / "tries.json.gz"); hits = {arm: np.array([[t["right"] for t in r["tries"].get(arm, r["tries"]["none"])] for r in rows], float) for arm in ARMS}  # without a hint: the answers under "none"
+    rows = load(Path(a.out) / "tries.json.gz")
+    for r in rows:
+        for arm, bad in GIVEN_AWAY.items():
+            r["n"] in bad and r["tries"].pop(arm, None)
+    hits = {arm: np.array([[t["right"] for t in r["tries"].get(arm, r["tries"]["none"])] for r in rows], float) for arm in ARMS}  # without a hint: the answers under "none"
     once = lambda v: 100 * np.array([1 - math.comb(len(t) - int(t.sum()), OF) / math.comb(len(t), OF) for t in v])  # noqa: E731  chance that 8 of the tries hold a right one
     any_, rate = {k: once(v) for k, v in hits.items()}, {k: 100 * v.mean(1) for k, v in hits.items()}; every = np.ones(len(rows), bool)
     def diff(x: str, y: str, d: dict = any_, use: np.ndarray = every, lo: float = 0.0125) -> dict:

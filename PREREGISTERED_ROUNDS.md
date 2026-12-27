@@ -1,4 +1,4 @@
-# Practice in small rounds, with or without the answer key (written 2026-12-27, 16:12, before any answer of round 2 or any judged answer here exists)
+# Practice in small rounds, with or without the answer key (written 2026-12-27, 16:11, before any answer of round 2 or any judged answer here exists)
 
 **Why.** A file that must work in any model family cannot hold one model's own change (`research/gadget_dec26/2_CHECK.md`). It can hold what an RL run is given from outside: problems and their answers (1,983 of them pack into 125 KB). Each new model then does the exercises itself.
 That is only worth sharing if (a) short practice climbs instead of doing harm, and (b) the answers in the file give more than the model's own votes, which are free. This test asks both, at home first.

@@ -41,3 +41,12 @@ An auditor (Opus 5.6) touched nothing but found a rival that was too weak, clues
 - **A pass of 2 does not credit RL.** The 7B is also bigger, and it was picked on problems it solves. The plain Qwen2.5-7B as hint writer would have to be tested next.
 - **"Solution" is a copying check,** not a ceiling for hints.
 - **Reported beside the decision:** only problems the 7B solves at least 4 times in 16; numbers without problems whose answer is one step from two shown numbers; clue against own clue where both exist.
+
+## Hints read by eye (2026-12-27, 18:05; the host was still answering, no result had been seen)
+Of the 144 stuck problems the 7B solves 85 (60 of them at least 4 times in 16). 84 have a clue, 79 have numbers. I read all of them. Three give the answer away and count as missing:
+- **clue of 443:** "Show that f > 1 and f < 2"; the answer is the interval (1, 2).
+- **numbers of 268:** -5/2 and 5/2, the two entries of the answer.
+- **numbers of 724:** 106 cents; the answer is $1.06.
+
+Kept, because one step is still missing: numbers one subtraction, halving or turning-over from the answer (355: 256 for 255; 368: 3027 for 3028; 923: 4032 for 2016; 1018: 4/25 for 25/4). The verdict already reports "numbers" without problems whose answer is one step from two shown numbers.
+Seen while reading: many clues are general advice ("consider different cases"), and some are wrong (245, 566, 774, 909). The host's own clues will be read the same way, before the scores are opened.
