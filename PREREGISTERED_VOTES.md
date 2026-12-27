@@ -47,3 +47,24 @@ An auditor (Opus 5.6) found no label leak and no wrong engine, but two ways to p
 - Trainer and engine agree on every adapter: mean difference of log-probs at most 0.0014, while the adapters move them by 0.007 to 0.072.
 - No overflow at loss scale 1024, no training batch out of memory, C stayed fixed under D (one fixed rank).
 - The practice scores of the trial (16 problems) are too few to say anything about the question and are not used.
+
+## Result (2026-12-27, 16:02, one Colab L4, 4 h 50 min; `results/votes/`)
+1,021 judged problems, one greedy answer, 95% intervals by drawing problems.
+
+| Arm | Judged: SFT way | Judged: DPO way | Taken on practice |
+|---|---|---|---|
+| A plain | 60.4 | | |
+| b own votes, 128 problems | 61.8 | 64.5 | SFT |
+| B own votes, 832 problems | 59.7 | 55.2 | DPO |
+| C shift adapter | 66.8 | | |
+| d C + votes of 128 | 66.9 | 67.6 | DPO |
+| D C + votes of 832 | 67.3 | 58.8 | SFT |
+
+**Both decisions: "not decided".** Neither way of B is 2 points above A, so self-training did not work here and cannot stand as the rival. C and D are 7.1 to 12.1 points above B, which by the rule counts for nothing.
+
+What can be said:
+- C is above A by 6.4 [3.6, 9.0]. That is half of the 13 points guessed, and less than the +12 seen earlier on 300 problems.
+- **The best self-training is the short one:** 128 problems with DPO, 64.5. C is 2.3 [-0.1, 4.6] above it. This way was not taken on practice problems, so it is seen only afterwards; still, a file that is not clearly better than two minutes of self-practice is a weak claim.
+- **More problems made it worse.** With 740 pairs the DPO way ran on without end (33% of its answers cut off, 7% before). SFT with 1,142 own answers lost a little. The settings were chosen for the teacher's answers and are too long for a model's own.
+- Votes added nothing clear on top of C: D - C = 0.5 [-1.7, 2.6].
+- My guess was A 58, C 71, b 61, B 66, D 73.

@@ -1,0 +1,24 @@
+GREEDY greedy__start.json.gz {'practice': '60.9% right, 860 tokens, cut off 10.2%', 'judged': '66.8% right, 778 tokens, cut off 6.7%'} 474s
+VOTES votes_small.json.gz: 128 problems, 800685 tokens in 398s, 2010/s
+VOTES votes_rest0.json.gz: 176 problems, 1091504 tokens in 530s, 2060/s
+VOTES votes_rest1.json.gz: 176 problems, 1005989 tokens in 483s, 2083/s
+VOTES votes_rest2.json.gz: 176 problems, 1045507 tokens in 504s, 2076/s
+VOTES votes_rest3.json.gz: 176 problems, 1010481 tokens in 466s, 2169/s
+CHECK trainer against engine, mean difference of log-probs: {'plain': 0.0007663312731241184, 'start': 0.0006553960650237756, 'the adapter moves them by': 0.055803436793913426}
+[fit] 1.92 MiB of activations per token, 18.6 GiB free: 8399 tokens fit without checkpointing
+VOTES small {"problems": 128, "problems with a vote": 92, "good answers": 184, "pairs": 64, "one answer is right": 65.6, "the vote is right": 95.7, "dropped_short": 0, "loops_cut": 4, "loop_tokens_cut": 4113}
+TRAINED sft small 93s {'epoch_nlls': [0.04624, 0.03425, 0.02675], 'fit_sec': 92.25, 'loss_scale': 1024.0, 'fixed_ranks': 1}
+VOTES small {"problems": 128, "problems with a vote": 92, "good answers": 184, "pairs": 64, "one answer is right": 65.6, "the vote is right": 95.7, "dropped_short": 0, "loops_cut": 4, "loop_tokens_cut": 4113}
+TRAINED dpo small 101s {'epoch_losses': [0.68883, 0.56149, 0.49661], 'epoch_margins': [0.00905, 0.29564, 0.46365], 'fit_sec': 100.5, 'loss_scale': 1024.0, 'fixed_ranks': 1}
+VOTES full {"problems": 832, "problems with a vote": 656, "good answers": 1312, "pairs": 512, "one answer is right": 68.9, "the vote is right": 92.1, "dropped_short": 0, "loops_cut": 39, "loop_tokens_cut": 45131, "cut_after_box": 2, "tokens_cut_after_box": 5}
+TRAINED sft full 649s {'epoch_nlls': [0.04621, 0.03793, 0.0275], 'fit_sec': 648.6, 'loss_scale': 1024.0, 'fixed_ranks': 1}
+VOTES full {"problems": 832, "problems with a vote": 656, "good answers": 1312, "pairs": 512, "one answer is right": 68.9, "the vote is right": 92.1, "dropped_short": 0, "loops_cut": 39, "loop_tokens_cut": 45131, "cut_after_box": 2, "tokens_cut_after_box": 5}
+TRAINED dpo full 803s {'epoch_losses': [0.66568, 0.39984, 0.23553], 'epoch_margins': [0.06914, 1.06516, 1.96535], 'fit_sec': 802.27, 'loss_scale': 1024.0, 'fixed_ranks': 1}
+CHECK sft_full engine against trainer 0.0008, the adapter moves log-probs by 0.0911
+GREEDY greedy__sft_full.json.gz {'practice': '66.4% right, 799 tokens, cut off 6.2%', 'judged': '67.3% right, 769 tokens, cut off 6.3%'} 462s
+CHECK dpo_full engine against trainer 0.0009, the adapter moves log-probs by 0.0717
+GREEDY greedy__dpo_full.json.gz {'practice': '54.7% right, 905 tokens, cut off 11.7%', 'judged': '58.8% right, 838 tokens, cut off 9.7%'} 519s
+CHECK sft_small engine against trainer 0.0008, the adapter moves log-probs by 0.0831
+GREEDY greedy__sft_small.json.gz {'practice': '60.2% right, 806 tokens, cut off 8.6%', 'judged': '66.9% right, 761 tokens, cut off 5.0%'} 453s
+CHECK dpo_small engine against trainer 0.0007, the adapter moves log-probs by 0.0559
+GREEDY greedy__dpo_small.json.gz {'practice': '60.9% right, 839 tokens, cut off 9.4%', 'judged': '67.6% right, 779 tokens, cut off 7.7%'} 476s

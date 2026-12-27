@@ -1,3 +1,7 @@
+# WITHDRAWN before any answer existed (2026-12-27, 16:05), replaced by `PREREGISTERED_ROUNDS.md`
+
+The vote test ended first. Its way of training (all 832 problems at once, three times over) made the model worse, and this test used the same way. It would have measured that flaw, not the key. Nothing of K or K2 was trained.
+
 # Store the workout, not the muscle (written 2026-12-27, 13:10, before any answer of K or K2 exists; the judged scores of A and C were known)
 
 **Why.** Every file so far stored the change RL made in one model. That change is personal (`research/gadget_dec26/2_CHECK.md`), and in the best case at home it wins 6.4 points (arm C of `PREREGISTERED_VOTES.md`, 66.8 against 60.4).
