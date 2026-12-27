@@ -1,4 +1,4 @@
-# Store the workout, not the muscle (written 2026-12-27, 13:15, before any answer of this test exists)
+# Store the workout, not the muscle (written 2026-12-27, 13:10, before any answer of K or K2 exists; the judged scores of A and C were known)
 
 **Why.** Every file so far stored the change RL made in one model. That change is personal (`research/gadget_dec26/2_CHECK.md`), and in the best case at home it wins 6.4 points (arm C of `PREREGISTERED_VOTES.md`, 66.8 against 60.4).
 An RL run gets only two things from outside the model: its problems and its answer key. 1,983 maths problems with answers pack into 125 KB. So the file could hold exercises with a key, and each new model works through them itself.
@@ -28,3 +28,13 @@ K2 has had more training than B, so K2 - B is reported but decides nothing.
 
 **My guess before the run:** B 65, K 67, K2 69. Chance of 1: 30%. Chance of 2: 35%.
 Limits known in advance: one seed, one host, one easy kind of practice; the judged problems have been used by the vote test, and nothing here is chosen on them.
+
+## Changes after the code audit (2026-12-27, still before any answer of K or K2)
+An auditor (Opus 5.6) found no label leak, no wrong engine and no bug that gives a false "yes", but a rule that could say "yes" when nothing worked. These replace the lines above where they differ.
+- **Decision 1** also needs K at least 3 points above the plain model A, interval above zero. A key that only does less harm than votes does not count.
+- **Decision 2:** K2 at least 2 points above **both** ways of K, each interval above zero, and K2 above A with its interval above zero. Otherwise practice could pick K's worse way by luck.
+- **Only 2 passes:** more practice with the key on top helps, but the key itself is not shown to beat votes. Then the next step is a second round with votes, not a file.
+- **"Neither" means "too little, or not shown".** With this many problems a true gain of 2 points passes decision 1 about a quarter of the time and one of 3 about half. The intervals are reported either way.
+- **Decision 2 does not single out the cause.** K2 has fresh answers, more training and a second rank.
+- **K also trains on more and harder problems than B:** one right answer is enough, B needs at least 4 alike. That is part of what a key gives. The numbers of problems, answers and pairs are reported beside the scores.
+- K2's greedy answers with K alone are copied from K's own judging (same adapter, same problems), not written twice.

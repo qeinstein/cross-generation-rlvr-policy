@@ -289,10 +289,11 @@ def workout(a: argparse.Namespace) -> dict:
         practice[name] = {k: round(float(hit(k, PICK).mean()), 1) for k in arms}; taken[name] = max(arms, key=lambda k: hit(k, PICK).mean()); ways[name] = {k: hit(k, JUDGE) for k in arms}  # noqa: B023
     draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids))); q = lambda v: np.quantile(v[draw].mean(1), (0.025, 0.975)).round(1).tolist()  # noqa: E731
     right = {k: v[taken[k]] for k, v in ways.items()}; diff = lambda x, y: {"points": round(float((x - y).mean()), 2), "ci": q(x - y)}  # noqa: E731
-    minus = {f"{x} - {y}": diff(right[x], right[y]) for x, y in (("K", "A"), ("K", "B"), ("K", "C"), ("K2", "K"), ("K2", "B"), ("K2", "C"), ("K2", "A"))}; over = {k: diff(right["K"], v) for k, v in ways["B"].items()}
+    minus = {f"{x} - {y}": diff(right[x], right[y]) for x, y in (("K", "A"), ("K", "B"), ("K", "C"), ("K2", "K"), ("K2", "B"), ("K2", "C"), ("K2", "A"))}; over, over2 = ({k: diff(right[x], v) for k, v in ways[y].items()} for x, y in (("K", "B"), ("K2", "K")))
     ok = lambda d, need: d["points"] >= need and d["ci"][0] > 0  # noqa: E731
-    res = {"problems": len(ids), "right": {k: {"taken": taken[k], "judged": round(float(v.mean()), 2), "ci": q(v), "practice, every way": practice[k], "judged, every way": {w: round(float(x.mean()), 1) for w, x in ways[k].items()}} for k, v in right.items()}, "minus": minus, "K against every way of B": over,
-           "1. the key adds what votes lack": "yes" if all(ok(d, 3) for d in over.values()) else "not shown", "2. a second round climbs": "yes" if ok(minus["K2 - K"], 2) else "not shown"}
+    res = {"problems": len(ids), "right": {k: {"taken": taken[k], "judged": round(float(v.mean()), 2), "ci": q(v), "practice, every way": practice[k], "judged, every way": {w: round(float(x.mean()), 1) for w, x in ways[k].items()}} for k, v in right.items()}, "minus": minus, "K against every way of B": over, "K2 against every way of K": over2,
+           "1. the key adds what votes lack": "yes" if ok(minus["K - A"], 3) and all(ok(d, 3) for d in over.values()) else "not shown", "2. a second round climbs": "yes" if ok(minus["K2 - A"], 0) and all(ok(d, 2) for d in over2.values()) else "not shown",
+           "training": {f"{n} {w}": load(Path(f) / f"{w}_full.json")["votes"] for n, f in (("B", a.none), ("K", a.first), ("K2", a.second)) for w in SETTINGS}}
     print(json.dumps(res, indent=1)); return res
 
 
