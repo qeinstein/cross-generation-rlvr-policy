@@ -1,0 +1,5 @@
+# Check of report 7, "what the file should store" (2026-12-27)
+**The report:** eight ideas, none left. Nearest one ("each model picks the stored answer that suits it") beats plain answers mostly through a published step; its own odds are 5% against the best published rival and 8% for being called new.
+**Recounted:** 173 of 1,023 stored answers are wrong (16.9%) and hold 27.4% of the training words; the file is 0.378 MB for all 1,024 answers, 0.281 MB for the 850 right ones. Both agree with the report.
+**Papers:** four of the cited ones opened by a second reader (abstracts): TrimSFT (2609.09707), ReDiST (2610.23831), OPCD (2602.12275) and Mutual RL (2605.07244) exist and do what is said, except that ReDiST rewrites answers as well as choosing them. The other twelve are not checked. By their abstracts none of the four trains several families from one stored file and compares that with normal RL on each family.
+**Verdict: honest, and I agree.** Two things to use: the present file wastes a quarter of its training on wrong answers, and it fills under a tenth of the 4.5 MB. A better plain file is easy to make. It would not be a new method.
