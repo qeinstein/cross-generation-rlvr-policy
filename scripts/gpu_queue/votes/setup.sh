@@ -16,4 +16,6 @@ import subprocess as s
 print(s.run("mkdir -p /content/vt && tar xzf /content/votes.tgz -C /content/vt && ls /content/vt; nvidia-smi -L; free -g | head -2", shell=True, capture_output=True, text=True).stdout)
 s.Popen("exec bash scripts/gpu_queue/votes/run.sh > job.log 2>&1", shell=True, start_new_session=True, cwd="/content/vt", stdout=s.DEVNULL, stderr=s.DEVNULL); print("JOB STARTED")
 P
-timeout 150 colab exec -s $S -f $D/start_votes.py --timeout 120 2>&1 | cut -c1-600
+for i in 1 2 3 4; do  # the first call to a new card can lose its connection; run.sh holds a lock, so a second start is harmless
+  o=$(timeout 90 colab exec -s $S -f $D/start_votes.py --timeout 60 2>&1); grep -q "JOB STARTED" <<<"$o" && { cut -c1-600 <<<"$o"; exit 0; }; sleep 3
+done; echo "START FAILED"; exit 7
