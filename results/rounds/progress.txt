@@ -1,0 +1,15 @@
+15:21:40 0s rounds wait for the card
+17:20:13 7113s rounds start
+17:25:43 7443s train 1 done
+17:37:34 8154s write 2 done
+17:42:33 8453s train 2 done
+17:51:39 8999s write 3 done
+17:55:50 9250s train 3 done
+18:05:15 9815s write 4 done
+18:10:12 10112s train 4 done
+18:19:34 10674s write 5 done
+18:24:32 10972s train 5 done
+18:34:34 11574s write 6 done
+18:40:05 11905s train 6 done
+19:32:26 15046s judge --shift done
+19:32:30 15050s ROUNDSEND

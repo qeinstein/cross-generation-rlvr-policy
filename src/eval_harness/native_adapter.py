@@ -101,12 +101,15 @@ class OneAdapterAtATime:
         return out
 
 
-def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool = False, **kw) -> OneAdapterAtATime:
+def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool = False, llama: bool = False, **kw) -> OneAdapterAtATime:
     os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"  # the class below exists in this process only
     from vllm import LLM, ModelRegistry
-    from vllm.model_executor.models.qwen3 import Qwen3ForCausalLM
+    if llama:  # the same layer names inside
+        from vllm.model_executor.models.llama import LlamaForCausalLM as Base
+    else:
+        from vllm.model_executor.models.qwen3 import Qwen3ForCausalLM as Base
 
-    class Qwen3BuiltInAdapter(Qwen3ForCausalLM):
+    class BuiltInAdapter(Base):
         def load_weights(self, weights):
             loaded = super().load_weights(weights)
             attach(self, rank)
@@ -116,8 +119,9 @@ def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool 
                 embeddings_to_host(self)
             return loaded
 
-    ModelRegistry.register_model("Qwen3BuiltInAdapter", Qwen3BuiltInAdapter)
+    name = "LlamaBuiltInAdapter" if llama else "Qwen3BuiltInAdapter"
+    ModelRegistry.register_model(name, BuiltInAdapter)
     # Hooks and torch.compile do not mix; whole-step CUDA graphs do.
     comp = {**kw.pop("compilation_config", {}), "mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}
-    return OneAdapterAtATime(LLM(model=model, hf_overrides={"architectures": ["Qwen3BuiltInAdapter"]},
+    return OneAdapterAtATime(LLM(model=model, hf_overrides={"architectures": [name]},
                                  compilation_config=comp, **kw), paths, rank)

@@ -1,0 +1,360 @@
+{
+ "problems": 1004,
+ "right": {
+  "A": {
+   "judged": 62.4,
+   "ci": [
+    59.3,
+    65.2
+   ],
+   "cut off": 6.7
+  },
+  "C": {
+   "judged": 69.5,
+   "ci": [
+    66.6,
+    72.3
+   ],
+   "cut off": 6.8
+  },
+  "K1": {
+   "judged": 65.4,
+   "ci": [
+    62.5,
+    68.3
+   ],
+   "cut off": 5.8
+  },
+  "K3": {
+   "judged": 63.0,
+   "ci": [
+    60.1,
+    65.9
+   ],
+   "cut off": 8.2
+  },
+  "K6": {
+   "judged": 49.9,
+   "ci": [
+    46.8,
+    53.0
+   ],
+   "cut off": 31.1
+  },
+  "V1": {
+   "judged": 65.5,
+   "ci": [
+    62.5,
+    68.4
+   ],
+   "cut off": 6.0
+  },
+  "V3": {
+   "judged": 66.1,
+   "ci": [
+    63.1,
+    69.0
+   ],
+   "cut off": 6.1
+  },
+  "V6": {
+   "judged": 56.8,
+   "ci": [
+    53.8,
+    59.8
+   ],
+   "cut off": 13.7
+  }
+ },
+ "minus": {
+  "K6 - A": {
+   "points": -12.45,
+   "ci": [
+    -15.4,
+    -9.5
+   ]
+  },
+  "K6 - V6": {
+   "points": -6.87,
+   "ci": [
+    -9.7,
+    -4.2
+   ]
+  },
+  "K6 - K1": {
+   "points": -15.54,
+   "ci": [
+    -18.4,
+    -12.6
+   ]
+  },
+  "K6 - C": {
+   "points": -19.62,
+   "ci": [
+    -22.5,
+    -16.7
+   ]
+  },
+  "K6 - V3": {
+   "points": -16.24,
+   "ci": [
+    -19.0,
+    -13.4
+   ]
+  },
+  "K6 - V1": {
+   "points": -15.64,
+   "ci": [
+    -18.6,
+    -12.5
+   ]
+  },
+  "V6 - A": {
+   "points": -5.58,
+   "ci": [
+    -8.5,
+    -2.7
+   ]
+  },
+  "V3 - A": {
+   "points": 3.78,
+   "ci": [
+    1.3,
+    6.3
+   ]
+  },
+  "V1 - A": {
+   "points": 3.19,
+   "ci": [
+    0.9,
+    5.6
+   ]
+  },
+  "K1 - A": {
+   "points": 3.09,
+   "ci": [
+    0.6,
+    5.6
+   ]
+  },
+  "V6 - V1": {
+   "points": -8.76,
+   "ci": [
+    -11.6,
+    -6.0
+   ]
+  },
+  "V6 - C": {
+   "points": -12.75,
+   "ci": [
+    -15.4,
+    -10.1
+   ]
+  },
+  "K1 - V1": {
+   "points": -0.1,
+   "ci": [
+    -2.2,
+    2.0
+   ]
+  },
+  "K3 - K1": {
+   "points": -2.39,
+   "ci": [
+    -4.9,
+    0.2
+   ]
+  },
+  "K3 - V3": {
+   "points": -3.09,
+   "ci": [
+    -5.5,
+    -0.7
+   ]
+  },
+  "C - A": {
+   "points": 7.17,
+   "ci": [
+    4.7,
+    9.7
+   ]
+  }
+ },
+ "1. practice in rounds works": {
+  "K": "not shown",
+  "V": "not shown"
+ },
+ "2. it climbs with the rounds": "not shown",
+ "3. the key is worth carrying": "no",
+ "4. the workout beats the muscle": "not shown",
+ "work": {
+  "K": {
+   "tokens written": 3689815,
+   "seconds writing": 1708,
+   "seconds training": 941,
+   "rounds": [
+    {
+     "problems": 128,
+     "problems with a vote": 105,
+     "good answers": 196,
+     "pairs": 162,
+     "one answer is right": 53.9,
+     "the vote is right": 100.0,
+     "dropped_short": 0,
+     "loops_cut": 15,
+     "loop_tokens_cut": 21979,
+     "cut_after_box": 3,
+     "tokens_cut_after_box": 343
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 101,
+     "good answers": 188,
+     "pairs": 122,
+     "one answer is right": 57.5,
+     "the vote is right": 100.0,
+     "dropped_short": 0,
+     "loops_cut": 8,
+     "loop_tokens_cut": 7709,
+     "cut_after_box": 1,
+     "tokens_cut_after_box": 187
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 108,
+     "good answers": 206,
+     "pairs": 98,
+     "one answer is right": 68.0,
+     "the vote is right": 100.0,
+     "dropped_short": 0,
+     "loops_cut": 1,
+     "loop_tokens_cut": 1415,
+     "cut_after_box": 1,
+     "tokens_cut_after_box": 88
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 113,
+     "good answers": 220,
+     "pairs": 124,
+     "one answer is right": 65.6,
+     "the vote is right": 100.0,
+     "dropped_short": 0,
+     "loops_cut": 8,
+     "loop_tokens_cut": 12407,
+     "cut_after_box": 1,
+     "tokens_cut_after_box": 204
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 104,
+     "good answers": 201,
+     "pairs": 128,
+     "one answer is right": 59.2,
+     "the vote is right": 100.0,
+     "dropped_short": 0,
+     "loops_cut": 3,
+     "loop_tokens_cut": 4629,
+     "cut_after_box": 1,
+     "tokens_cut_after_box": 125
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 94,
+     "good answers": 185,
+     "pairs": 140,
+     "one answer is right": 51.2,
+     "the vote is right": 100.0,
+     "dropped_short": 0,
+     "loops_cut": 20,
+     "loop_tokens_cut": 26812,
+     "cut_after_box": 15,
+     "tokens_cut_after_box": 1783
+    }
+   ]
+  },
+  "V": {
+   "tokens written": 3866761,
+   "seconds writing": 1774,
+   "seconds training": 740,
+   "rounds": [
+    {
+     "problems": 128,
+     "problems with a vote": 81,
+     "good answers": 162,
+     "pairs": 114,
+     "one answer is right": 53.9,
+     "the vote is right": 93.8,
+     "dropped_short": 0,
+     "loops_cut": 6,
+     "loop_tokens_cut": 10404,
+     "cut_after_box": 2,
+     "tokens_cut_after_box": 254
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 86,
+     "good answers": 172,
+     "pairs": 82,
+     "one answer is right": 58.1,
+     "the vote is right": 89.4,
+     "dropped_short": 0,
+     "loops_cut": 4,
+     "loop_tokens_cut": 5014
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 100,
+     "good answers": 200,
+     "pairs": 90,
+     "one answer is right": 67.9,
+     "the vote is right": 92.0,
+     "dropped_short": 0,
+     "loops_cut": 4,
+     "loop_tokens_cut": 5848,
+     "cut_after_box": 4,
+     "tokens_cut_after_box": 149
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 99,
+     "good answers": 198,
+     "pairs": 102,
+     "one answer is right": 66.3,
+     "the vote is right": 91.9,
+     "dropped_short": 0,
+     "loops_cut": 2,
+     "loop_tokens_cut": 3143,
+     "cut_after_box": 1,
+     "tokens_cut_after_box": 26
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 94,
+     "good answers": 188,
+     "pairs": 102,
+     "one answer is right": 61.6,
+     "the vote is right": 92.6,
+     "dropped_short": 0,
+     "loops_cut": 1,
+     "loop_tokens_cut": 1347,
+     "cut_after_box": 1,
+     "tokens_cut_after_box": 10
+    },
+    {
+     "problems": 128,
+     "problems with a vote": 100,
+     "good answers": 200,
+     "pairs": 116,
+     "one answer is right": 60.0,
+     "the vote is right": 84.0,
+     "dropped_short": 0,
+     "loops_cut": 3,
+     "loop_tokens_cut": 4884,
+     "cut_after_box": 2,
+     "tokens_cut_after_box": 265
+    }
+   ]
+  }
+ }
+}

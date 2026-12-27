@@ -46,3 +46,21 @@ An auditor (Opus 5.6) found no label leak, no wrong adapter chain and no numberi
 - **Judged problems: 1,004, not 1,006.** The filter missed near doubles among long texts (Python's comparison skips common letters in texts over 200 characters); 20 are left out now. The same gap was in the vote test: see its file.
 - **Unequal practice.** In round 1 K gets 162 pairs (223,000 tokens) and V 114 (128,000). Decision 3 compares equal problems, not equal training; V could also practise on more problems for free. This will be said next to any "yes".
 - The engine check now allows a difference of 0.01 instead of 0.05 in log-probs, because short practice moves them by only 0.026. Each step is tried twice, and the job waits until the card's memory is free.
+
+## Result (2026-12-27, 20:33): practice in rounds breaks the model
+1,004 new problems, one greedy answer each; `results/rounds/verdict.json`.
+
+| | Right | Cut off | Against plain |
+|---|---|---|---|
+| A, plain | 62.4 | 6.7 | |
+| **C, the shift adapter** | **69.5** | 6.8 | +7.2 [4.7, 9.7] |
+| K1 / V1, one round | 65.4 / 65.5 | 5.8 / 6.0 | +3.1 [0.6, 5.6] / +3.2 [0.9, 5.6] |
+| K3 / V3, three rounds | 63.0 / 66.1 | 8.2 / 6.1 | +0.7 [-2.0, 3.4] / +3.8 [1.3, 6.3] |
+| K6 / V6, six rounds | 49.9 / 56.8 | 31.1 / 13.7 | -12.5 [-15.4, -9.5] / -5.6 [-8.5, -2.7] |
+
+- **1, practice in rounds works:** not shown for K and V; both end below the plain model. By the rule I stop with this cheap practice.
+- **2, it climbs:** not shown. K6 is 15.5 points below K1.
+- **3, the key is worth carrying:** the rule prints "no". I do not lean on it: the training broke, so round 6 says nothing about keys. The only fair comparison is round 1, where both arms mark the same answers: K1 - V1 = -0.1 [-2.2, 2.0], so after one round a key is worth less than about 2 points.
+- **4:** not shown. After the fact: the shift adapter beats every round of practice, V3 by 3.4 [1.1, 5.7]. So the RL change does hold about 3 points that this self-practice does not find.
+
+Why it broke (Neon's analysis of the files, main numbers recounted by me): too much training. Up to about 60 steps helped (24 steps 64.5 on the earlier problems, 33 steps 65.4, 60 steps 66.1), 78 slipped (63.0), 126 to 153 fell to 50-57. In K6, 294 of 312 cut-off answers repeat themselves without reaching a box. K falls faster because it trains on more pairs (774 against 606). Steps and rounds rose together, so this is the likely cause, not a proven one.
