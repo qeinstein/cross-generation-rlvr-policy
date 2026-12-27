@@ -35,7 +35,7 @@ for k in ("none", "shift"):
     print(k, "has", os.listdir(f"{W}/{k}")); assert not AFTER or os.listdir(f"{W}/{k}"), f"no files of {AFTER} for {k}"
 if TRIAL:
     P = json.load(open("problems.json")); json.dump([p for p in P if p["n"] < 224 or 1024 <= p["n"] < 1040], open("problems.json", "w"))
-sh("pip install -q uv && uv venv -q /tmp/venv --python 3.12 && uv pip install -q --python /tmp/venv/bin/python vllm==0.35.0 datasets sympy psutil && uv pip install -q --python /tmp/venv/bin/python --no-deps accelerate==1.16.0")
+sh("pip install -q uv && uv venv -q /tmp/venv --python 3.12 && uv pip install -q --python /tmp/venv/bin/python vllm==0.35.0 datasets sympy psutil && uv pip install -q --python /tmp/venv/bin/python --no-deps accelerate==1.16.0 liger-kernel==0.8.7")
 E = {**os.environ, "PYTHONPATH": ".", "HF_HOME": "/tmp/hf", "HF_HUB_DISABLE_TELEMETRY": "1", "VLLM_RAISE_ON_LOGIT_NANS": "1", "TOKENIZERS_PARALLELISM": "false", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "PATH": "/tmp/venv/bin:" + os.environ["PATH"], **({"VOTES_SMALL": "16"} if TRIAL else {})}
 subprocess.run(["python", "-c", "from huggingface_hub import snapshot_download as d; d('Qwen/Qwen3-1.7B-Base', allow_patterns=['*.json', '*.safetensors', '*.txt'])"], env=E, check=True)
 print("ready after", int(time.time() - T0), "s", flush=True); ps = {}
@@ -61,7 +61,7 @@ while any(p.poll() is None for p in ps.values()):
 for g, p in ps.items():
     print("gpu", g, "exit", p.poll())
     for l in open(f"{W}/gpu{g}.log", errors="replace").read().replace("\r", "\n").split("\n"):
-        if l.startswith(("GREEDY", "VOTES", "CHECK", "TRAINED", "WRITE", "TRAINEND", "JUDGE", "out of memory")): print(l[:900])
+        if l.startswith(("GREEDY", "VOTES", "CHECK", "TRAINED", "[liger", "[fit]", "gradient not", "WRITE", "TRAINEND", "JUDGE", "out of memory")): print(l[:900])
     print("\n".join(tail(g, 40))[-5000:], flush=True)
 json.dump({"exit_codes": {g: p.poll() for g, p in ps.items()}, "stopped_by_time": stopped, "seconds": int(time.time() - T0)}, open(W + "/status.json", "w"))
 sh(f"find {W} -type f | xargs ls -la")
