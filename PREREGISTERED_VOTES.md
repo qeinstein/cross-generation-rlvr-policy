@@ -41,3 +41,9 @@ An auditor (Opus 5.6) found no label leak and no wrong engine, but two ways to p
 - **D keeps C as it is.** Training on from C's own numbers at a rate meant for a fresh start could wipe C out. Instead C stays fixed and a second rank-1 adapter learns the votes beside it. So D has twice the numbers of B; that favours the file.
 - **Answers for training end 32 tokens after the first box** (unless a later box holds the voted answer) and endless repeats are cut, as for C and for the earlier SFT and DPO runs. Sampling uses top-p 0.95.
 - Judged problems 2106 and 2139 are left out: their text (nearly) equals fit problems 421 and 365. **1,021 problems** are judged.
+
+## Small trial (2026-12-27, 10:05-10:32, one RTX 4060 Ti, about $0.05; `results/votes/trial/`)
+32 fit problems and 16 practice problems, both folders, every step. No judged problem was opened, and nothing in the test was changed because of it.
+- Trainer and engine agree on every adapter: mean difference of log-probs at most 0.0014, while the adapters move them by 0.007 to 0.072.
+- No overflow at loss scale 1024, no training batch out of memory, C stayed fixed under D (one fixed rank).
+- The practice scores of the trial (16 problems) are too few to say anything about the question and are not used.

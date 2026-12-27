@@ -1,0 +1,9 @@
+NVIDIA GeForce RTX 4060 Ti, 16380 MiB, 620.85.02
+09:09:16 174s ready
+09:15:01 519s none write done
+09:18:51 749s none train done
+09:21:38 916s none judge done
+09:24:52 1110s shift write done
+09:28:19 1317s shift train done
+09:31:16 1494s shift judge done
+09:31:16 1494s TRIALEND

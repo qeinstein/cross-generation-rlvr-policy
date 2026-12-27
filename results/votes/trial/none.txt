@@ -1,0 +1,22 @@
+GREEDY greedy__start.json.gz {'practice': '56.2% right, 563 tokens, cut off 6.2%'} 31s
+VOTES votes_small.json.gz: 16 problems, 83592 tokens in 58s, 1437/s
+VOTES votes_rest0.json.gz: 16 problems, 87277 tokens in 55s, 1590/s
+CHECK trainer against engine, mean difference of log-probs: {'plain': 0.0012697840837623312}
+[fit] 1.92 MiB of activations per token, 12.2 GiB free: 5535 tokens fit without checkpointing
+VOTES small {"problems": 16, "problems with a vote": 10, "good answers": 20, "pairs": 18, "one answer is right": 51.6, "the vote is right": 100.0, "dropped_short": 0, "loops_cut": 2, "loop_tokens_cut": 2250}
+TRAINED sft small 13s {'epoch_nlls': [0.09985, 0.0885, 0.08935], 'fit_sec': 12.35, 'loss_scale': 1024.0, 'fixed_ranks': 0}
+VOTES small {"problems": 16, "problems with a vote": 10, "good answers": 20, "pairs": 18, "one answer is right": 51.6, "the vote is right": 100.0, "dropped_short": 0, "loops_cut": 2, "loop_tokens_cut": 2250}
+TRAINED dpo small 25s {'epoch_losses': [0.69575, 0.53354, 0.5128], 'epoch_margins': [-0.00511, 0.35757, 0.40596], 'fit_sec': 23.91, 'loss_scale': 1024.0, 'fixed_ranks': 0}
+VOTES full {"problems": 32, "problems with a vote": 21, "good answers": 42, "pairs": 28, "one answer is right": 58.6, "the vote is right": 100.0, "dropped_short": 0, "loops_cut": 3, "loop_tokens_cut": 4047}
+TRAINED sft full 21s {'epoch_nlls': [0.09957, 0.08058, 0.07427], 'fit_sec': 20.22, 'loss_scale': 1024.0, 'fixed_ranks': 0}
+VOTES full {"problems": 32, "problems with a vote": 21, "good answers": 42, "pairs": 28, "one answer is right": 58.6, "the vote is right": 100.0, "dropped_short": 0, "loops_cut": 3, "loop_tokens_cut": 4047}
+TRAINED dpo full 34s {'epoch_losses': [0.68917, 0.57558, 0.49778], 'epoch_margins': [0.00818, 0.25622, 0.45373], 'fit_sec': 33.68, 'loss_scale': 1024.0, 'fixed_ranks': 0}
+CHECK sft_full engine against trainer 0.0012, the adapter moves log-probs by 0.0656
+GREEDY greedy__sft_full.json.gz {'practice': '62.5% right, 595 tokens, cut off 6.2%'} 31s
+CHECK dpo_full engine against trainer 0.0013, the adapter moves log-probs by 0.0100
+GREEDY greedy__dpo_full.json.gz {'practice': '62.5% right, 567 tokens, cut off 6.2%'} 31s
+CHECK sft_small engine against trainer 0.0013, the adapter moves log-probs by 0.0620
+GREEDY greedy__sft_small.json.gz {'practice': '50.0% right, 694 tokens, cut off 6.2%'} 32s
+CHECK dpo_small engine against trainer 0.0014, the adapter moves log-probs by 0.0073
+GREEDY greedy__dpo_small.json.gz {'practice': '56.2% right, 550 tokens, cut off 6.2%'} 31s
+JUDGEEND
