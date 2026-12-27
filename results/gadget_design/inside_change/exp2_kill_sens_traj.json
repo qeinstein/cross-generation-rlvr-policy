@@ -1,0 +1,179 @@
+{
+  "Part1_SensLaw_KillTest": {
+    "source_pair": "SmolLM2-135M -> SmolLM2-135M-Instruct",
+    "n_fit": 24,
+    "n_choice": 24,
+    "n_diag_params": 46350,
+    "n_lora_r1_params": 69120,
+    "oracle_diag_fit_kl_closed": 65.36,
+    "oracle_diag_choice_kl_closed": 12.58,
+    "lora_r1_fit_kl_closed": 64.25,
+    "lora_r1_choice_kl_closed": 18.28,
+    "corr_prompt_sens_vs_true_dW_rel": {
+      "all": 0.1757,
+      "within_layer_mean": 0.1585
+    },
+    "corr_fork_sens_vs_true_dW_rel": {
+      "all": 0.0289,
+      "within_layer_mean": 0.016
+    },
+    "corr_oracle_g_vs_sens": {
+      "abs_prompt": 0.0164,
+      "signed_prompt": -0.0143,
+      "abs_fork": 0.0215,
+      "signed_fork": 0.0053
+    }
+  },
+  "Part2_TrajLaw_KillTest": {
+    "smol_base_tele": {
+      "H_by_depth": [
+        1.2008,
+        1.0576,
+        0.7704,
+        0.9355,
+        2.8449
+      ],
+      "KL_to_final_by_depth": [
+        29.5759,
+        29.8119,
+        29.0776,
+        17.6297
+      ],
+      "vel_by_depth": [
+        0.6538,
+        0.9629,
+        1.9892,
+        0.9938
+      ],
+      "recurrence_70": 0.7583
+    },
+    "smol_inst_tele": {
+      "H_by_depth": [
+        1.2436,
+        1.0697,
+        0.8143,
+        0.8884,
+        2.1722
+      ],
+      "KL_to_final_by_depth": [
+        34.7917,
+        35.6835,
+        33.3581,
+        20.4432
+      ],
+      "vel_by_depth": [
+        0.6694,
+        0.9773,
+        1.9458,
+        0.9927
+      ],
+      "recurrence_70": 0.7493
+    },
+    "runs": {
+      "0.5": {
+        "losses": [
+          7.8611,
+          4.1108,
+          4.4751,
+          3.9494
+        ],
+        "H_before": [
+          1.1789,
+          1.1497,
+          0.9289,
+          0.5624,
+          8.1076
+        ],
+        "H_after": [
+          1.1622,
+          1.068,
+          0.9036,
+          0.5137,
+          7.5376
+        ],
+        "H_target": [
+          1.2217,
+          1.1618,
+          0.9728,
+          0.5153,
+          7.4349
+        ],
+        "KLd_before": [
+          22.6212,
+          22.1252,
+          21.4425,
+          23.3947
+        ],
+        "KLd_after": [
+          27.3168,
+          28.4637,
+          26.2878,
+          26.7411
+        ],
+        "KLd_target": [
+          27.837,
+          27.9968,
+          25.723,
+          26.2082
+        ],
+        "Rec_before": 0.684,
+        "Rec_after": 0.6666,
+        "Rec_target": 0.675,
+        "choice_drift_kl": 0.4257,
+        "real_7b_rl_kl_closed": -114.27
+      },
+      "0.05": {
+        "losses": [
+          6.4066,
+          2.429,
+          1.8961,
+          2.327
+        ],
+        "H_before": [
+          1.1789,
+          1.1497,
+          0.9289,
+          0.5624,
+          8.1076
+        ],
+        "H_after": [
+          1.0844,
+          1.0436,
+          0.8478,
+          0.4658,
+          7.7813
+        ],
+        "H_target": [
+          1.2217,
+          1.1618,
+          0.9728,
+          0.5153,
+          7.4349
+        ],
+        "KLd_before": [
+          22.6212,
+          22.1252,
+          21.4425,
+          23.3947
+        ],
+        "KLd_after": [
+          27.2912,
+          27.5752,
+          25.8961,
+          26.6706
+        ],
+        "KLd_target": [
+          27.837,
+          27.9968,
+          25.723,
+          26.2082
+        ],
+        "Rec_before": 0.684,
+        "Rec_after": 0.662,
+        "Rec_target": 0.675,
+        "choice_drift_kl": 0.1961,
+        "real_7b_rl_kl_closed": -50.59
+      }
+    }
+  }
+}
