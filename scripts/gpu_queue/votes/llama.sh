@@ -13,4 +13,4 @@ while pgrep -f '[v]otes/(run|key|unstick|rounds)[.]sh|[s]cripts/(votes|unstick|r
 one(){ python -u scripts/other_family.py $1 problems_llama.json $R "${@:2}" >> $O/log/llama 2>&1; }
 go(){ one "$@" || { say "$1 $2 once more"; sleep 20; one "$@"; } || die "$*: $(grep -E 'Error|does not run|about other' $O/log/llama | tail -n 1 | cut -c1-300)"; say "$1 $2 done"; }
 go judge files --dir .; wait $twin || die "download of the RL twin"; go judge twin
-python scripts/other_family.py verdict $R > $O/verdict_llama.json.tmp 2> $O/log/verdict_llama || die verdict; mv $O/verdict_llama.json.tmp $O/verdict_llama.json; say LLAMAEND
+python scripts/other_family.py verdict problems_llama.json $R > $O/verdict_llama.json.tmp 2> $O/log/verdict_llama || die verdict; mv $O/verdict_llama.json.tmp $O/verdict_llama.json; say LLAMAEND

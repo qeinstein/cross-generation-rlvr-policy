@@ -34,7 +34,7 @@ def test_steps(tmp_path, monkeypatch):
     for what in ("files", "twin", "files"):
         of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "o"), what=what, dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1))
     assert [c for c in Fake.calls if c[2] == 40] == [(of.HOST, "S", 40), (of.HOST, "P", 40), (of.HOST, None, 40), (of.TWIN, None, 40)]
-    r = of.verdict(N(out=str(tmp_path / "o"))); assert {k: v["judged"] for k, v in r["right"].items()} == {"A": 0, "S": 100, "P": 0, "R": 100} and r["right"]["P"]["cut off"] == 100
+    r = of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "o")))["as written in the rule"]; assert {k: v["judged"] for k, v in r["right"].items()} == {"A": 0, "S": 100, "P": 0, "R": 100} and r["right"]["P"]["cut off"] == 100
     assert r["1. normal RL helps here"] == "yes" and r["2. a file carries across families"] == ["S"] == r["3. as good as normal RL"] and r["4. our method is what does it"] == "not shown"
     (tmp_path / "o" / "judged_S.json.gz").unlink(); monkeypatch.setitem(Fake.cost, "S", 1.0)
     with pytest.raises(SystemExit, match="S: the engine"):
@@ -44,8 +44,15 @@ def test_steps(tmp_path, monkeypatch):
 def test_rule(tmp_path):
     def say(**right):
         for k in "ASPR":
-            of.save(tmp_path / f"judged_{k}.json.gz", [{"id": str(i), "samples": [{"right": i < right[k], "finish": "stop", "text": ""}]} for i in range(1000)])
-        r = of.verdict(N(out=str(tmp_path))); return [r[k] for k in r if k[0] in "1234"]
+            of.save(tmp_path / f"judged_{k}.json.gz", [{"id": str(i), "samples": [{"right": i < right[k], "finish": "stop", "text": f"\\boxed{{{7 if i < right[k] else 8}}}"}]} for i in range(1000)])
+        of.save(tmp_path / "P.json", {"problems": [{"id": str(i), "gold": "7"} for i in range(1000)]}); r = of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path))); assert r["holds under both"] == {k: v for k, v in r["as written in the rule"].items() if k[0] in "1234"}; return list(r["holds under both"].values())
     assert say(A=100, S=300, P=400, R=300) == ["yes", ["S", "P"], ["S", "P"], "yes"]
     assert say(A=100, S=200, P=110, R=300) == ["yes", ["S"], "not shown", "not shown"]
-    assert say(A=290, S=400, P=300, R=300)[0] == "no yardstick" and say(A=290, S=400, P=300, R=300)[2] == "not shown"
+    assert say(A=290, S=400, P=300, R=300) == ["no yardstick", "not shown", "not shown", "not shown"]
+
+
+def test_kinder_marking():
+    k = of.kinder
+    assert k("so we get 25/4 at last\nAnswer: C", "\\frac{25}{4}", "stop") and not k("the count is 12", "12", "length") and k("The answer is 12. And so on", "12", "length")
+    assert k("Then $x = \\frac{2}{3}$.", "\\frac{2}{3}", "stop") and k("x = - 6.25", "-6.25", "stop") and k("the point (3, 4)", "(3,4)", "stop") and k("Answer: C", "C", "stop")
+    assert not k("first 12, then 13 and 14\nso it is 15", "12", "stop") and not k("\\boxed{5} and 7", "7", "stop")

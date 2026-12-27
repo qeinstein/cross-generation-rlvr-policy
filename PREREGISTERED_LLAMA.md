@@ -27,3 +27,10 @@ Same prompt for all four, the one R was trained with; greedy, at most 2,048 toke
 What a stranger would download is the adapter for Llama, or the 1,024 answers to train on in a few minutes; the second is what works for "any model".
 
 **My guess before the run:** A 8, S 32, P 8, R 28. Chance of 2 for S 85%, for P 25%. Of 3 for S 60%. Of 4: 5%. A note in `scripts/compile_v2.py` from the day P was made expects it to forget how to stop, because the two prompts differ.
+
+## Changes after the code audit (2026-12-27, 20:51; no score of any arm had been opened)
+Neon (high) found the adapter code, prompts, start token, stops and problem overlap in order. It found one unfairness and one gap. These replace the lines above where they differ.
+- **Two markings.** Three arms mostly write no box, and then the last number counts as the answer. That misses some right answers of R and A ("so x = 2/3" without a box) and gives some for nothing (an answer that was cut off while repeating a number). S writes boxes and has neither problem, so S - R looks up to about 2 points too good. A second marking accepts, for answers without a box, any fraction, formula or number in the last two lines, ignores an invented "Answer: C", and gives nothing for the last number of a cut-off answer. **A statement counts only if it holds under both markings.** Both are reported.
+- **Statements 2 to 4 need statement 1**, and all limits are tested on unrounded numbers.
+- **Control B, only if S passes statement 2:** the same file made from Qwen2.5-7B **before** its RL: its own 1,024 answers to the same problems, same settings, same 9 minutes of training. S - B is what the RL in the teacher added. Without S at least 3 above B, interval above zero, nothing here shows that *RL* was carried, only that a stronger model taught a weaker one. My guess: B 5 points below S.
+- **Check of the engine:** after the run the same adapters are loaded in the training code, and the cost of the Qwen model's answers must agree with the engine's to 0.02 a token for A, S and P.

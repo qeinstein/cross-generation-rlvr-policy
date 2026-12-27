@@ -41,6 +41,8 @@ PAIRS = {
     # Each model reads the answer after the prompt that suits it, in its own tokens.
     "7b_llama8b": {"student": "llama_8b", "rl": "teacher_7b", "base": "teacher_7b_base",
                    "prompts": ("abel", "simplerl")},
+    # Control: the same teacher before its RL, to tell "RL was carried" from "a stronger model taught a weaker one".
+    "7b_llama8b_base": {"student": "llama_8b", "rl": "teacher_7b_base", "base": "teacher_7b_base", "prompts": ("abel", "simplerl")},
     # The same with one prompt for all three models. After "simplerl", which asks for a box, the RL teacher forbids ending
     # without one; the student's own prompt never asks for it, and the port then teaches it not to stop.
     "7b_llama8b_same": {"student": "llama_8b", "rl": "teacher_7b", "base": "teacher_7b_base", "prompts": ("abel", "abel")},
