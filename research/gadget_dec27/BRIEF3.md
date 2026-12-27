@@ -10,6 +10,21 @@ And what the owner said about all the work before you:
 
 Take that seriously. The agents before you took known methods and joined them in a new order. That is not wanted again, however neat it is.
 
+## Added at 13:10: the owner's newest words. Where they differ from anything below, they win
+
+> I dknt care if they have to invent new file formats to do it, I just need something that'll work, honestly, and is shareable and can match actual normal RL
+>
+> Or what they are storing in the file is what needs to change.. idk.. think
+
+What this changes:
+
+- **What is stored is open.** So is the file format. The old bans on what the file may hold (problems, answers, texts, labels) and "a few minutes" for the install are lifted if the idea needs it; say what it holds and how long the install takes. Small enough to share easily: about 4.5 MB stays the aim.
+- **The bar is normal RL:** the new model must end up about as good as if somebody had run normal RL on that same model, for clearly less work. Say what "less work" is in GPU hours.
+- Still fixed: one file from one RL run, any family, installs by itself, the change ends up INSIDE the new model, which then runs alone. And it must be new.
+
+A fact to build on or to beat (measured today): the only things an RL run gets from outside the model are its problems and its answer key. 1,983 maths problems with answers pack into **125 KB**. So a whole RL training set fits in under 1 MB, and any model that runs normal RL on it matches normal RL by definition, at full price and with nothing new.
+**That zip is the floor. Whatever your file holds must save real work over it.** Ask what work of an RL run one model can do ONCE for all models, and what each model has to do for itself.
+
 ## What "this adapter" is
 
 One RL run on one model, then **one small file (about 4.5 MB or less)**. Anyone plugs the same file into **any** model family, also one nobody here has seen, and it works.
