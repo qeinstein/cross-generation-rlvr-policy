@@ -42,7 +42,7 @@ An auditor (Opus 5.6) touched nothing but found a rival that was too weak, clues
 - **"Solution" is a copying check,** not a ceiling for hints.
 - **Reported beside the decision:** only problems the 7B solves at least 4 times in 16; numbers without problems whose answer is one step from two shown numbers; clue against own clue where both exist.
 
-## Hints read by eye (2026-12-27, 18:05; the host was still answering, no result had been seen)
+## Hints read by eye (2026-12-27, 18:03; the host was still answering, no result had been seen)
 Of the 144 stuck problems the 7B solves 85 (60 of them at least 4 times in 16). 84 have a clue, 79 have numbers. I read all of them. Three give the answer away and count as missing:
 - **clue of 443:** "Show that f > 1 and f < 2"; the answer is the interval (1, 2).
 - **numbers of 268:** -5/2 and 5/2, the two entries of the answer.
@@ -50,3 +50,26 @@ Of the 144 stuck problems the 7B solves 85 (60 of them at least 4 times in 16). 
 
 Kept, because one step is still missing: numbers one subtraction, halving or turning-over from the answer (355: 256 for 255; 368: 3027 for 3028; 923: 4032 for 2016; 1018: 4/25 for 25/4). The verdict already reports "numbers" without problems whose answer is one step from two shown numbers.
 Seen while reading: many clues are general advice ("consider different cases"), and some are wrong (245, 566, 774, 909). The host's own clues will be read the same way, before the scores are opened.
+
+The host's own clues were read at 18:21, before the scores were opened. None gives the answer away; none was removed.
+
+## Result (2026-12-27, 18:25): decision 1 fails
+85 problems on which the plain host got 0 of 8 before; 16 new tries each; `results/unstick/verdict.json`.
+
+| Shown to the host | Solved at least once in 8 | Right answers |
+|---|---|---|
+| nothing | 31.6 | 5.7 |
+| **numbers** (from the 7B) | 31.8 | 5.9 |
+| **clue** (from the 7B) | 39.3 | 10.4 |
+| its own clue | 27.4 | 6.5 |
+| another problem's numbers | 26.5 | 5.1 |
+| another problem's clue | 18.9 | 3.3 |
+| the whole solution (copying check) | 100.0 | 83.8 |
+
+- **Numbers: stop.** 0.3 points above nothing [-8.7, 9.2] (97.5%); 15 were needed.
+- **Clue: not shown.** 7.7 above nothing [-1.5, 16.8]; 15 were needed. It is clearly better than another problem's clue (20.3 [11.5, 29.5]) and better than the host's own clue (11.9 [2.3, 21.3]), and the share of right answers nearly doubles (4.8 [1.9, 7.9]). But most of the lead over the controls comes from the controls doing harm, and 9 in 10 answers stay wrong.
+- **Decision 2** needs decision 1, so it is not passed either.
+- Leaving out the three hints that gave the answer away changes nothing (clue 39.8 with them).
+
+What it means: a carried one-sentence clue does something real but small, in one host of the same family, while it is shown. It does not open the problems a model is stuck on, which the three plans in `research/gadget_dec27/` need. As a file of tiny hints, this does not carry RL.
+My guess was numbers 32, clue 38, own clue 30, nothing 20. The hints came out as guessed; the plain model did better on new tries than I thought.

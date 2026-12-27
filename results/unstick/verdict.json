@@ -1,0 +1,252 @@
+{
+ "problems": 85,
+ "hints there": {
+  "none": 85,
+  "numbers": 77,
+  "clue": 83,
+  "own clue": 85,
+  "other numbers": 79,
+  "other clue": 84,
+  "solution": 85
+ },
+ "solved at least once in 8": {
+  "none": 31.6,
+  "numbers": 31.8,
+  "clue": 39.3,
+  "own clue": 27.4,
+  "other numbers": 26.5,
+  "other clue": 18.9,
+  "solution": 100.0
+ },
+ "right answers": {
+  "none": 5.7,
+  "numbers": 5.9,
+  "clue": 10.4,
+  "own clue": 6.5,
+  "other numbers": 5.1,
+  "other clue": 3.3,
+  "solution": 83.8
+ },
+ "differences, solved at least once": {
+  "numbers - none": {
+   "points": 0.3,
+   "ci": [
+    -8.7,
+    9.2
+   ],
+   "n": 85
+  },
+  "numbers - other numbers": {
+   "points": 5.3,
+   "ci": [
+    -4.3,
+    15.0
+   ],
+   "n": 85
+  },
+  "numbers - own clue": {
+   "points": 4.4,
+   "ci": [
+    -4.9,
+    13.7
+   ],
+   "n": 85
+  },
+  "clue - none": {
+   "points": 7.7,
+   "ci": [
+    -1.5,
+    16.8
+   ],
+   "n": 85
+  },
+  "clue - other clue": {
+   "points": 20.3,
+   "ci": [
+    11.5,
+    29.5
+   ],
+   "n": 85
+  },
+  "clue - own clue": {
+   "points": 11.9,
+   "ci": [
+    2.3,
+    21.3
+   ],
+   "n": 85
+  },
+  "own clue - none": {
+   "points": -4.2,
+   "ci": [
+    -11.9,
+    3.6
+   ],
+   "n": 85
+  },
+  "solution - none": {
+   "points": 68.4,
+   "ci": [
+    59.5,
+    77.1
+   ],
+   "n": 85
+  }
+ },
+ "differences, right answers": {
+  "numbers - none": {
+   "points": 0.2,
+   "ci": [
+    -1.8,
+    2.3
+   ],
+   "n": 85
+  },
+  "numbers - other numbers": {
+   "points": 0.8,
+   "ci": [
+    -1.2,
+    2.7
+   ],
+   "n": 85
+  },
+  "numbers - own clue": {
+   "points": -0.6,
+   "ci": [
+    -3.4,
+    1.9
+   ],
+   "n": 85
+  },
+  "clue - none": {
+   "points": 4.8,
+   "ci": [
+    1.9,
+    7.9
+   ],
+   "n": 85
+  },
+  "clue - other clue": {
+   "points": 7.1,
+   "ci": [
+    4.1,
+    10.5
+   ],
+   "n": 85
+  },
+  "clue - own clue": {
+   "points": 4.0,
+   "ci": [
+    0.5,
+    7.6
+   ],
+   "n": 85
+  },
+  "own clue - none": {
+   "points": 0.8,
+   "ci": [
+    -1.6,
+    3.6
+   ],
+   "n": 85
+  },
+  "solution - none": {
+   "points": 78.2,
+   "ci": [
+    74.7,
+    81.4
+   ],
+   "n": 85
+  }
+ },
+ "1. a carried hint works": "no",
+ "2. carrying it beats a hint the host writes itself": "no",
+ "where 1 fails": {
+  "numbers": "stop",
+  "clue": "not shown"
+ },
+ "beside it": {
+  "the 7B is right at least 4 times in 16": {
+   "numbers - none": {
+    "points": 1.0,
+    "ci": [
+     -10.5,
+     12.8
+    ],
+    "n": 60
+   },
+   "numbers - other numbers": {
+    "points": 7.0,
+    "ci": [
+     -5.5,
+     19.9
+    ],
+    "n": 60
+   },
+   "numbers - own clue": {
+    "points": 3.4,
+    "ci": [
+     -9.3,
+     16.1
+    ],
+    "n": 60
+   },
+   "clue - none": {
+    "points": 7.0,
+    "ci": [
+     -5.0,
+     19.0
+    ],
+    "n": 60
+   },
+   "clue - other clue": {
+    "points": 19.0,
+    "ci": [
+     8.4,
+     29.6
+    ],
+    "n": 60
+   },
+   "clue - own clue": {
+    "points": 9.5,
+    "ci": [
+     -2.7,
+     21.4
+    ],
+    "n": 60
+   },
+   "own clue - none": {
+    "points": -2.4,
+    "ci": [
+     -12.2,
+     7.5
+    ],
+    "n": 60
+   },
+   "solution - none": {
+    "points": 65.0,
+    "ci": [
+     54.2,
+     75.7
+    ],
+    "n": 60
+   }
+  },
+  "numbers - none, without problems whose numbers leave one last sum": {
+   "points": 0.3,
+   "ci": [
+    -9.0,
+    9.6
+   ],
+   "n": 77
+  },
+  "clue - own clue, where both exist": {
+   "points": 12.5,
+   "ci": [
+    2.9,
+    22.2
+   ],
+   "n": 83
+  }
+ }
+}
