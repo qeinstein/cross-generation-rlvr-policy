@@ -36,7 +36,7 @@ def problems(a: argparse.Namespace) -> None:
     ps, train, out, drop = cv.calibration_problems(SEED, JUDGED[1]), load_dataset("SevenAIGmbH/MATH-lighteval", "default", split="train"), [], []; old = [(norm(p["problem"]), set(norm(p["problem"]).split())) for p in ps[:SEEN]]
     for n in (*range(FIRST, FIRST + SIZE * ROUNDS), *range(*JUDGED)):
         p = ps[n]; r = train[int(p["id"].split("_")[-1])]; assert r["problem"] == p["problem"]; t = norm(p["problem"]); w = set(t.split()); gold = extract_boxed(r["solution"])
-        if n >= JUDGED[0] and (not gold or any(len(w & fw) >= 0.7 * len(w | fw) and difflib.SequenceMatcher(None, t, f).ratio() >= 0.9 for f, fw in old)):
+        if n >= JUDGED[0] and (not gold or any(len(w & fw) >= 0.7 * len(w | fw) and difflib.SequenceMatcher(None, t, f, autojunk=False).ratio() >= 0.9 for f, fw in old)):
             drop.append(n); continue
         out.append({"n": n, "id": p["id"], "gold": gold, "prompt": cv.audit.build_prompt(p["problem"], "simplerl")})
     assert len({p["id"] for p in out}) == len(out); save(Path(a.out), out); print(len(out), "problems,", sum(p["n"] >= JUDGED[0] for p in out), "judged; left out as near doubles of used ones:", drop)
@@ -136,10 +136,10 @@ def verdict(a: argparse.Namespace) -> dict:
         rows = load(Path(a.out) / f"judged_{k}.json.gz"); now = [r["id"] for r in rows]; ids = ids or now; assert now == ids and len(set(ids)) == len(ids)
         v[k] = 100 * np.array([float(r["samples"][0]["right"]) for r in rows]); cut[k] = round(100 * float(np.mean([r["samples"][0]["finish"] == "length" for r in rows])), 1)
     draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids))); q = lambda x: np.quantile(x[draw].mean(1), (0.025, 0.975)).round(1).tolist()  # noqa: E731
-    d = {f"{x} - {y}": {"points": round(float((v[x] - v[y]).mean()), 2), "ci": q(v[x] - v[y])} for x, y in (("K6", "A"), ("K6", "V6"), ("K6", "K1"), ("K6", "C"), ("V6", "A"), ("V6", "V1"), ("V6", "C"), ("K1", "V1"), ("K3", "K1"), ("K3", "V3"), ("C", "A"))}; ok = lambda k, need: d[k]["points"] >= need and d[k]["ci"][0] > 0  # noqa: E731
+    d = {f"{x} - {y}": {"points": round(float((v[x] - v[y]).mean()), 2), "ci": q(v[x] - v[y])} for x, y in (("K6", "A"), ("K6", "V6"), ("K6", "K1"), ("K6", "C"), ("K6", "V3"), ("K6", "V1"), ("V6", "A"), ("V3", "A"), ("V1", "A"), ("K1", "A"), ("V6", "V1"), ("V6", "C"), ("K1", "V1"), ("K3", "K1"), ("K3", "V3"), ("C", "A"))}; ok = lambda k, need: d[k]["points"] >= need and d[k]["ci"][0] > 0; works, free = ok("K6 - A", 5), [f"K6 - V{r}" for r in SHOWN]  # noqa: E731
     work = {arm: {"tokens written": sum(load(answers(Path(a.out), arm, r))["tokens"] for r in range(1, ROUNDS + 1)), "seconds writing": sum(load(answers(Path(a.out), arm, r))["seconds"] for r in range(1, ROUNDS + 1)), "seconds training": sum(load(Path(a.out) / f"{arm}{r}.json")["seconds"] for r in range(1, ROUNDS + 1)), "rounds": [load(Path(a.out) / f"{arm}{r}.json")["answers"] for r in range(1, ROUNDS + 1)]} for arm in ARMS}
-    res = {"problems": len(ids), "right": {k: {"judged": round(float(x.mean()), 1), "ci": q(x), "cut off": cut[k]} for k, x in v.items()}, "minus": d, "1. practice in rounds works": {"K": "yes" if ok("K6 - A", 5) else "not shown", "V": "yes" if ok("V6 - A", 5) else "not shown"},
-           "2. it climbs with the rounds": "yes" if ok("K6 - K1", 3) else "not shown", "3. the key is worth carrying": "yes" if ok("K6 - A", 5) and ok("K6 - V6", 3) else "not shown", "4. the workout beats the muscle": "yes" if ok("K6 - C", 0) else "not shown", "work": work}
+    res = {"problems": len(ids), "right": {k: {"judged": round(float(x.mean()), 1), "ci": q(x), "cut off": cut[k]} for k, x in v.items()}, "minus": d, "1. practice in rounds works": {"K": "yes" if works else "not shown", "V": "yes" if ok("V6 - A", 5) else "not shown"},
+           "2. it climbs with the rounds": "yes" if works and ok("K6 - K1", 3) else "not shown", "3. the key is worth carrying": "yes" if works and all(ok(k, 3) for k in free) else "no" if any(d[k]["ci"][1] < 3 for k in free) else "undecided", "4. the workout beats the muscle": "yes" if works and ok("K6 - C", 0) else "not shown", "work": work}
     print(json.dumps(res, indent=1)); return res
 
 
@@ -148,7 +148,7 @@ if __name__ == "__main__":
     p = sub.add_parser("problems"); p.set_defaults(run=problems); p.add_argument("out")
     for name, f in (("write", write), ("train", train), ("judge", judge)):
         p = sub.add_parser(name); p.set_defaults(run=f); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dtype", default="float16"); p.add_argument("--repo", default=REPO); p.add_argument("--memory", type=float, default=0.88); p.add_argument("--max-seqs", type=int, default=160)
-        p.add_argument("--tolerance", type=float, default=0.05); p.add_argument("--loss-scale", type=float, default=1024.0)
+        p.add_argument("--tolerance", type=float, default=0.01); p.add_argument("--loss-scale", type=float, default=1024.0)
         if name == "judge":
             p.add_argument("--shift", required=True); p.add_argument("--shift-check", required=True)
         else:

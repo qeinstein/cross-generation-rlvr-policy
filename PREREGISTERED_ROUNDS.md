@@ -36,3 +36,13 @@ Round 1 marks the same answers in both arms: those the plain model wrote for the
 **My guess before the run:** A 60, C 67, V6 66, K6 69. Chance of 1 for K: 70%. Of 2: 45%. Of 3: 35%. Of 4: 35%.
 
 **Limits known in advance.** One seed, one model, one subject. K learns from more and harder problems than V (one right answer is enough); that is part of what a key gives. C may gain a little on these problems, because its RL model was trained on MATH's training set, and they come from there.
+
+## Changes after the code audit (2026-12-27, 16:35, still before any answer of round 2 or any judged answer)
+An auditor (Opus 5.6) found no label leak, no wrong adapter chain and no numbering error, but a rule that could say "yes" for the wrong reason. These replace the lines above where they differ.
+- **Decision 2** also needs decision 1 for K. Otherwise a round 1 that does harm, followed by a recovery, would count as climbing. **Decision 4** needs decision 1 for K too.
+- **Decision 3:** K6 at least 5 above A and at least 3 above **each** of V1, V3 and V6, every interval above zero. If self-practice peaks early and then does harm, the key must beat its best round, not its damaged last one.
+- **"No" to decision 3** is said only when some round of V is shown to be less than 3 points behind K6 (upper end of the interval below 3). Then a file of answers saves nothing. Anything else is **undecided**.
+- **Cases the list left open:** 1 for K but not for V, with 3 undecided: the key helps here, but how much it adds is open. 1 for V but not for K: answers in the file do not help this kind of practice.
+- **Judged problems: 1,004, not 1,006.** The filter missed near doubles among long texts (Python's comparison skips common letters in texts over 200 characters); 20 are left out now. The same gap was in the vote test: see its file.
+- **Unequal practice.** In round 1 K gets 162 pairs (223,000 tokens) and V 114 (128,000). Decision 3 compares equal problems, not equal training; V could also practise on more problems for free. This will be said next to any "yes".
+- The engine check now allows a difference of 0.01 instead of 0.05 in log-probs, because short practice moves them by only 0.026. Each step is tried twice, and the job waits until the card's memory is free.

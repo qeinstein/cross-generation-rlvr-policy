@@ -19,6 +19,7 @@ exactly:
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Callable, Sequence
 
 import torch
@@ -47,8 +48,10 @@ def _byte_decoder() -> dict[str, int]:
     return {chr(b): b for b in keep} | {chr(256 + i): b for i, b in enumerate(rest)}
 
 
+@lru_cache(maxsize=8)
 def token_bytes(tok) -> list[bytes | None]:
-    """The bytes of every token id; None for special and added tokens (Falcon3 adds newline and tab, which are ordinary text)."""
+    """The bytes of every token id; None for special and added tokens (Falcon3 adds newline and tab, which are ordinary text).
+    Kept per tokenizer, because reading a vocabulary takes half a second and this is asked for every answer: do not change the list."""
     dec, added = _byte_decoder(), set(tok.added_tokens_decoder)
     out: list[bytes | None] = [None] * (max(tok.get_vocab().values()) + 1)
     for s, i in tok.get_vocab().items():

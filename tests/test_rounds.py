@@ -54,5 +54,6 @@ def test_the_rule(tmp_path):
         for r in range(1, 7):
             vt.save(tmp_path / f"{k}{r}.json", {"answers": {}, "seconds": 1}); vt.save(tmp_path / f"answers_{k}{r}.json.gz", {"tokens": 1, "seconds": 1})
     assert put(K6=690, V6=650, K1=640, C=660) == {"1": {"K": "yes", "V": "yes"}, "2": "yes", "3": "yes", "4": "yes"}
-    assert put(K6=690, V6=670, K1=670, C=695) == {"1": {"K": "yes", "V": "yes"}, "2": "not shown", "3": "not shown", "4": "not shown"}
-    assert put(K6=600, V6=500, K1=500) == {"1": {"K": "not shown", "V": "not shown"}, "2": "yes", "3": "not shown", "4": "not shown"}  # less harm than votes is not a gain
+    assert put(K6=690, V6=665, K1=670, C=695) == {"1": {"K": "yes", "V": "yes"}, "2": "not shown", "3": "undecided", "4": "not shown"}
+    assert put(K6=600, V1=500, V3=500, V6=500, K1=500) == {"1": {"K": "not shown", "V": "not shown"}, "2": "not shown", "3": "undecided", "4": "not shown"}  # less harm than votes is not a gain
+    assert put(K6=660, V1=660, V6=600)["3"] == "no"  # one free round reaches the same: the key only beat a damaged rival

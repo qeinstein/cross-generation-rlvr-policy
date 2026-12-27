@@ -68,3 +68,5 @@ What can be said:
 - **More problems made it worse.** With 740 pairs the DPO way ran on without end (33% of its answers cut off, 7% before). SFT with 1,142 own answers lost a little. The settings were chosen for the teacher's answers and are too long for a model's own.
 - Votes added nothing clear on top of C: D - C = 0.5 [-1.7, 2.6].
 - My guess was A 58, C 71, b 61, B 66, D 73.
+
+**Correction, 2026-12-27, 16:40.** The search for near doubles missed 15 judged problems with long texts (1215, 1323, 1468, 1512, 1612, 1650, 1665, 1720, 1801, 1878, 1879, 1936, 1961, 2008, 2042), each nearly equal to a fit problem. Without them (1,006 problems) nothing changes: A 60.2, C 66.5, C - A 6.3 [3.6, 8.9], C - best short self-practice 2.3 [-0.1, 4.7], long self-practice 59.2 and 55.0. The verdict stays "not decided". The numbers above are the ones with all 1,021.
