@@ -6,7 +6,7 @@ So a host may be able to collect the same gain by training itself on its own vot
 **The most favourable case for a file.** Qwen3-1.7B-Base, the home host; and not a carried file but the adapter trained directly on the real shift of Qwen2.5-7B over 1,006 of the host's own answers (`p4_n1024_e3_s42.pt`, 4.5 MB, closes about 37%).
 Our best carried rule closes 16% there. What the real shift cannot do here, a carried copy of it will not do in another family.
 
-**Where.** Kaggle, two T4s, free. Everything in float16, all arms in the same engine; never compared with bf16 scores.
+**Where.** Kaggle, two T4s, free; or one Colab L4 or A100 if that comes first (the whole test on one kind of card). Everything in float16, all arms in the same engine; never compared with bf16 scores.
 
 | Arm | How it is made |
 |---|---|
