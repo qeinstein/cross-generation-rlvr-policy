@@ -35,3 +35,27 @@ Same 1,004 problems, greedy, at most 2,048 tokens, bfloat16, Colab L4, both mark
 **Rule.** Both readings are reported. "About as good as normal RL" is said for a family only if it holds in **both**: in the sampled reading the kinder marking's S - R, corrected by the hand marks' error rates, must be above -3 and its interval must reach zero or more. For 2, 5 and 6 the greedy reading decides, as fixed before, and the sampled one is printed beside it; if it disagrees, the claim is made only "for greedy answers".
 **Known when writing this:** the greedy scores under the original marking for Mistral (A 5.9, S 17.9, B 12.7, R 12.3, F 12.7), and for Llama all arms.
 **My guess (original marking):** Mistral R 15, S 14, A 3, B 9, F 8, G 8; Llama R 20, S 23, A 5, B 17, F 13, G 12.
+
+## Result in Mistral-7B-v0.1, greedy (2026-12-28, 08:42)
+Share right on the 1,004 problems. Files: `results/families/mistral/`. Engine and training code agree to 0.001 a token.
+
+| Arm | Original marking | Kinder marking | Cut off | My guess |
+|---|---|---|---|---|
+| A plain Mistral | 5.9 | 6.1 | 66.3% | 6 |
+| **S** file after Qwen's RL | **17.9** | **17.4** | 16.0% | 19 |
+| B file before Qwen's RL | 12.7 | 12.5 | 9.6% | 15 |
+| R Mistral after its own normal RL | 12.3 | 11.2 | 69.9% | 17 (21) |
+| F four of the file's answers in the prompt | 12.7 | 12.1 | 23.0% | 13 |
+| G the four published examples | 12.0 | 11.4 | 23.2% | 12 |
+
+| Difference | Original | Kinder |
+|---|---|---|
+| S - A | +12.1 [9.3, 14.7] | +11.4 [8.6, 14.1] |
+| S - F | +5.2 [2.4, 8.0] | +5.4 [2.7, 8.1] |
+| S - G | +6.0 [3.0, 9.1] | +6.1 [3.2, 9.1] |
+| S - B | +5.2 [2.3, 8.0] | +5.0 [2.1, 7.9] |
+| S - R | +5.7 [2.8, 8.6] | +6.3 [3.4, 9.2] |
+| R - A | +6.4 [4.0, 8.9] | +5.1 [2.6, 7.6] |
+
+**Under both markings: 1 yes, 2 yes, 5 yes (just: 5.2 where 5 was needed), 6 yes.** The file works in a second family.
+3 is open: it waits for the marking by hand and for the second reading. S - R must not be quoted before that, because R loses many answers to endless repeating.
