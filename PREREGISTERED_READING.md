@@ -39,3 +39,15 @@ An agent (Neon High) checked the test on the built files: no example is among th
 ## An L4 after all (20:35, still before any answer)
 
 Colab gave an L4 at 20:27, before the second Kaggle job was sent. The L4 reads Llama's pages first, in bf16, and they are compared with the finished F, as first planned. **The run that first has J, K and N complete decides**; the other one is a repeat and is reported beside it. Which one that is depends on the cards, not on any score.
+
+## Result in Llama, L4, bf16 (2026-12-28 22:51; J and K complete, N and H still running)
+
+| page | right (original / kinder) | minus F, 97.5% interval | cut off |
+|---|---|---|---|
+| F, 4 known examples | 19.9 / 19.4 | | 12.1% |
+| J, 14 of the RL model | 19.5 / 19.0 | -0.4 [-3.4, 2.5] / -0.4 [-3.3, 2.5] | 18.9% |
+| K, 42 of the RL model | 20.3 / 19.9 | +0.4 [-2.6, 3.3] / +0.5 [-2.4, 3.4] | 17.2% |
+| R, Llama's own normal RL | 16.9 / 25.5 (by hand 26 to 27) | | 15.8% |
+| S, the trained file | 27.5 / 27.2 | | 18.6% |
+
+**1 fails: neither page beats four examples. 2 fails: the best page has 19.9, the mark was 23.5.** By the rule this route stops: an adapter that only keeps what the model has read in a page like these cannot match normal RL in Llama. N can only answer 3 and changes nothing about that. The Kaggle run goes on as the repeat.
