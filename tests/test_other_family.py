@@ -72,9 +72,9 @@ def test_pages_of_examples(tmp_path, monkeypatch):
 
     P = of.load(tmp_path / "P.json"); P["shots"] |= {k: f"page {k}\n\n" for k in "HJKN"}; P["room"] = {"llama": {"H": 10, "J": 20, "K": 9000, "N": 30}}; of.save(tmp_path / "R.json", P); seen.clear(); room = []
     monkeypatch.setattr(native_adapter, "build_llm", lambda *x, **kw: room.append(kw["max_model_len"]) or Shots(*x, **kw))
-    for only in ("HJN", "K"):
+    for only in ("HJN", "K", "F"):
         of.judge(N(problems=str(tmp_path / "R.json"), out=str(tmp_path / "new"), what="reads", dir=None, dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=only))
-    assert [x[1] for x in seen if x[1] != "check"] == [f"page {k}\n\nq" for k in "JNHK"] and room == [2048 + 4096, 2048 + 9008]
+    assert [x[1] for x in seen if x[1] != "check"] == [f"page {k}\n\nq" for k in "JNHK"] + ["four of ours\n\nq"] and room == [2048 + 4096, 2048 + 9008, 2048 + 4096]
 
     def say(**right):
         for k, n in right.items():

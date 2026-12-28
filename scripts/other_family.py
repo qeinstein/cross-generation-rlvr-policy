@@ -7,7 +7,7 @@
   python scripts/other_family.py shots P.json SHOTS.json            # laptop: P.json with the two sets of four examples
   python scripts/other_family.py judge SHOTS.json OUT shots         # GPU, vLLM: F and G, plain Llama that sees four examples first
   python scripts/other_family.py reads SHOTS.json FILE.json.gz READS.json  # laptop: four more pages, up to 56 examples
-  python scripts/other_family.py judge READS.json OUT reads         # GPU, vLLM: H, J, N and K, plain Llama that sees them first
+  python scripts/other_family.py judge READS.json OUT reads         # GPU, vLLM: H, J, N and K, plain Llama that sees them first, and F again (--only JKNH without it)
   python scripts/other_family.py reading READS.json OLD NEW         # anywhere: these against the finished arms, and the rule (--host mistral)
   python scripts/other_family.py verdict P.json OUT                 # anywhere
 
@@ -330,11 +330,11 @@ def judge(a: argparse.Namespace) -> None:
     from step1_teacher_eval_audit import MODELS, stop_rules
     from vllm import SamplingParams
 
-    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"], "reads": ["J", "K", "N", "H"]}[a.what]; arms = [k for k in arms if k in (a.only or arms)]; few = D["shots"] if a.what in ("shots", "reads") else {}
+    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"], "reads": ["F", "J", "K", "N", "H"]}[a.what]; arms = [k for k in arms if k in (a.only or arms)]; few = D["shots"] if a.what in ("shots", "reads") else {}
     if all([there(out / f"judged_{k}.json.gz", ps) for k in arms]):
         return print("JUDGED BEFORE")
     files = {} if twin or few else {k: str(Path(a.dir) / f) for k, f in (WITHOUT if a.what == "without" else FILES).items() if k in arms}
-    e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs or (128 if ps[0]["id"].startswith("gsm8k") else 32 if a.what == "reads" and a.host == "llama" else 64), max_model_len=CAP + (max([SHOT_ROOM, *(D["room"][a.host][k] + 8 for k in arms if a.what == "reads")]) if few else 2048), enable_prefix_caching=True, seed=0)
+    e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs or (128 if ps[0]["id"].startswith("gsm8k") else 32 if a.what == "reads" and a.host == "llama" else 64), max_model_len=CAP + (max([SHOT_ROOM, *(D["room"][a.host][k] + 8 for k in arms if a.what == "reads" and k != "F")]) if few else 2048), enable_prefix_caching=True, seed=0, **({"tensor_parallel_size": a.cards} if getattr(a, "cards", 1) > 1 else {}))
 
     def nll(arm: str | None) -> float:
         o = e.generate([{"prompt_token_ids": q["ids"]} for q in D["check"]], SamplingParams(temperature=0, max_tokens=1, prompt_logprobs=0), lora_request=arm)
@@ -427,7 +427,7 @@ if __name__ == "__main__":
     p = sub.add_parser("install"); p.set_defaults(run=install); p.add_argument("file"); p.add_argument("host", choices=HOSTS)
     p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
     p = sub.add_parser("gsm"); p.set_defaults(run=gsm); p.add_argument("problems", help="a file whose check answers are in this family's tokens"); p.add_argument("out")
-    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots", "reads")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, help="usually 64, 128 for the short answers of GSM8K, 32 for the long pages in Llama")
+    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots", "reads")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--cards", type=int, default=1, help="split the model over so many cards (plain models only)"); p.add_argument("--max-seqs", type=int, help="usually 64, 128 for the short answers of GSM8K, 32 for the long pages in Llama")
     p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out")
     x = ap.parse_args(); x.run(x)

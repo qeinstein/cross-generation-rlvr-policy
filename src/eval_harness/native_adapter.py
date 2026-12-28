@@ -104,6 +104,10 @@ class OneAdapterAtATime:
 def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool = False, llama: bool = False, **kw) -> OneAdapterAtATime:
     os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"  # the class below exists in this process only
     from vllm import LLM, ModelRegistry
+    if kw.get("tensor_parallel_size", 1) > 1:  # split over several cards, each with its own process, which would not know the class below
+        if paths or host_embed:
+            raise ValueError("an adapter cannot be added to a model that is split over several cards")
+        return OneAdapterAtATime(LLM(model=model, compilation_config={**kw.pop("compilation_config", {}), "mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}, **kw), paths, rank)
     if llama:  # the same layer names inside
         from vllm.model_executor.models.llama import LlamaForCausalLM as Base
     else:

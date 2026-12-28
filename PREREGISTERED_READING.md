@@ -27,3 +27,10 @@ An agent (Neon High) checked the test on the built files: no example is among th
 - Answers cut short by a lost card are only continued with exactly the same page.
 - A results file with a problem twice, or in another order, is no longer mistaken.
 - J and K run first, because they decide. In Llama 32 answers are written side by side instead of 64, because of the long pages. Neither changes what is asked.
+
+## On Kaggle, because Colab has had no card since 14:00 (18:53, still before any answer)
+
+- The Llama part runs on Kaggle's two free T4s, the model split over both (`scripts/kaggle_reads.py`). T4s have no bf16, so everything there is float16, and **F is read again there**: the new pages are only compared with that F, never with the one from Colab.
+- Before any answer the job checks that plain Llama gives a fixed set of stored answers the same chance as on Colab (0.555 a token, at most 0.01 away). If not, it stops.
+- The rule is unchanged. The mark of 23.5 in 2 comes from bf16 runs. If the new F differs from the old one (19.9 / 19.4) by 2 points or more under either marking, normal RL (R) is run in float16 too, and the mark becomes that R under the kinder marking plus 1 (what hand marking added) minus 3.
+- This run decides. The same pages come once more in bf16 at the end of the Colab queue; that is a repeat and does not replace it. Mistral stays on Colab.
