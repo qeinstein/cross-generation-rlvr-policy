@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # What was left when Colab ended the card after 24 hours (2026-12-28, 11:08), on a fresh card: the rest of sampled.sh and all of gsm.sh, the comparisons with normal RL first (PREREGISTERED_FAMILIES.md).
-# Runs in /content/rest (scripts/ src/ problems and gsm files, {mistral,llama}/q4_sft{,base}_s42.pt), writes /content/vt/out/{mistral,llama}_{t1,gsm,gsm_t1}; answers that are there already are kept. Started again it goes on where it was.
+# Runs in /content/rest (scripts/ src/ problems and gsm files, {mistral,llama}/q4_sft{,base}_s42.pt), writes /content/vt/out/{mistral,llama}_{t1,gsm,gsm_t1}; answers that are there already are kept, also those of an arm that was cut short (judged_X.part.json.gz, written every two minutes). Started again it goes on where it was.
 cd /content/rest || exit 1; O=/content/vt/out; mkdir -p $O/log; exec 9>.lock_rest; flock -n 9 || { echo "already running"; exit 0; }
 [ ! -e $O/progress_rest ] || mv $O/progress_rest $O/progress_rest.$(date +%s)
 T=$(date +%s); say(){ echo "$(date +%T) $(( $(date +%s)-T ))s $*" | tee -a $O/progress_rest; }; die(){ say "FAILED $*"; exit 1; }
-for f in mistral llama; do for x in gsm_$f.json problems_$f.json $f/q4_sft_s42.pt $f/q4_sftbase_s42.pt $O/${f}_t1/judged_R.json.gz; do [ -s $x ] || die "$x is missing"; done; done
+for f in mistral llama; do for x in gsm_$f.json problems_$f.json $f/q4_sft_s42.pt $f/q4_sftbase_s42.pt $O/${f}_t1/judged_R.json.gz; do [ -s $x ] || die "$x is missing"; done; done; for k in S A; do [ -s $O/mistral_t1/judged_$k.json.gz ] || die "mistral_t1 $k is missing"; done
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | tee -a $O/progress_rest
 for i in $(seq 60); do u=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits); [ "${u:-0}" -lt 1500 ] && break; [ $i -lt 60 ] || die "the card is not free: $u MiB"; sleep 3; done
 [ -e .env_ok ] || { which uv >/dev/null || pip install -q uv; uv venv -q --allow-existing /content/v --python 3.12 && uv pip install -q --python /content/v/bin/python vllm==0.35.0 --torch-backend=auto datasets sympy psutil && uv pip install -q --python /content/v/bin/python --no-deps accelerate==1.16.0 liger-kernel==0.8.7 && touch .env_ok; } > $O/log/env 2>&1 || die install

@@ -95,7 +95,7 @@ def test_another_family(tmp_path, monkeypatch):
         def generate(self, prompts, params, lora_request=None):
             if isinstance(prompts[0], dict):
                 return super().generate(prompts, params, lora_request)
-            assert (params["temperature"], params.get("top_p")) == ((1.0, 0.95) if self.model.endswith("Zoo") else (0, None))
+            assert [(q["temperature"], q.get("top_p"), q.get("seed")) for q in params] == [(1.0, 0.95, 4224 + i) if self.model.endswith("Zoo") else (0, None, None) for i in range(100)]
             return [N(prompt_token_ids=[1, 5], outputs=[N(text="\\boxed{7}" if lora_request == "S" or self.model.endswith("Zoo") and i % 2 else "\\boxed{8}", token_ids=[1], finish_reason="stop")]) for i, _ in enumerate(prompts)]
     monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=lambda **k: k)); monkeypatch.setattr(native_adapter, "build_llm", Two)
     of.save(tmp_path / "P.json", {"problems": [{"id": str(i), "n": 4224 + i, "gold": "7", "prompt": "q"} for i in range(100)], "check": [{"ids": [1, 1, 2, 3], "p_len": 2}], "shots": {"F": "f", "G": "g"}})
@@ -115,13 +115,57 @@ def test_another_family(tmp_path, monkeypatch):
 def test_home_ground(tmp_path):
     n = of.number_said
     for text, want in {"The answer is $18 ($9 x 2).": 18, "The answer is $18.\nEach egg is $2, and 3 eggs cost $6.": 18, "The answer is $5 + $13 = $18.": 18, "so \\boxed{\\text{18 eggs}}": 18, "It is 18.\nAnswer: C": 18, "First 18\nThen 18+5=23": 23,
-                       "\\boxed{\\$1,200.00}": 1200, "\\boxed{1{,}200}": 1200, "\\boxed{\\frac{7}{2}}": 3.5, "#### 18\n\nProblem 2: Tom has 5\n#### 5": 18, "5+13=18 eggs left after 3 days.": 18, "He pays 10-3": 3, "the answer is -$10": -10, "So:\n- 18 eggs": 18, "18 = x": 18}.items():
+                       "\\boxed{\\$1,200.00}": 1200, "\\boxed{1{,}200}": 1200, "\\boxed{\\frac{7}{2}}": 3.5, "#### 18\n\nProblem 2: Tom has 5\n#### 5": 18, "5+13=18 eggs left after 3 days.": 18, "the answer is -$10": -10, "So:\n- 18 eggs": 18, "18 = x": 18,
+                       # the second audit: headings, side remarks, units, boxes that are empty or not closed, "Answer:" over a whole solution, odd numbers
+                       "#### Step 3: Total\n5 + 13 = 18.\nThe answer is 18.": 18, "5 + 13 = 18\n#### Final Answer\nThe answer is 18.": 18, "The value of $p$ when $q=15$ is $10$.": 10, "The answer is 18 eggs (since 1 dozen = 12 eggs, plus 6).": 18,
+                       "Since 1 dozen = 12, he has 24 eggs.": 24, "The area is 36 m^2.": 36, "He finishes at 2:00 PM.": 2, "He has 18 eggs left after 3 days.": 18, "x = 18, which is 3 more than 15": 18, "Answer:\nTom has 3 apples.\nHe buys 15 more.\nSo he has 18 apples.": 18,
+                       "The answer is: After 3 days, she earns $18.": 18, "The answer is 18. This answer is 100% right.": 18, "Put it in \\boxed{}. 5 + 13 = 18. The answer is 18.": 18, "So \\boxed{18}. Again: \\boxed{18": 18, "\\boxed{1\\,200}": 1200,
+                       "The answer is 36/1.5.": 24, "\\boxed{1\\frac{1}{2}}": 1.5, "\\boxed{\\frac{-36}{2}}": -18, "So x = - 5.": -5, "18 in all.\n\nAnother problem: Tom has 5. The answer is 5.": 18, "It is 18, so \\boxed{\\infty}": None, "Total is -$-5": None}.items():
         assert n(text, "stop") == want, text
-    assert n("5+5=10 and", "length") is None and n("The answer is 10. The", "length") == 10 and n("no digits", "stop") is None and of.number_right("so 1,200", "1200", "stop")
+    assert n("#### Case 21: ABBB", "length") is None and n("5+5=10 and", "length") is None and n("The answer is 10. The", "length") == 10 and n("no digits", "stop") is None and of.number_right("so 1,200", "1200", "stop")
     of.save(tmp_path / "P.json", {"problems": [{"id": f"gsm8k_test_{i}", "gold": "7"} for i in range(1000)]})
 
     def say(**right):
         for k, m in right.items():
             of.save(tmp_path / f"judged_{k}.json.gz", [{"id": f"gsm8k_test_{i}", "samples": [{"right": 0, "finish": "stop", "text": f"it is {7 if i < m else 8}"}]} for i in range(1000)])
         return list(of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), host="mistral"))["the number it ends on"]["statements, before the marks by hand"].values())
-    assert say(A=100, S=300, R=600) == [True, True, False] and say(R=305) == [True, True, True] and say(R=120) == [False, True, False] and say(R=305, B=200) == [True, True, True, True] and say(B=290) == [True, True, True, False]
+    no = "arm B is missing"
+    assert say(A=100, S=300, R=600) == [True, True, False, no] and say(R=305) == [True, True, True, no] and say(R=120) == [False, True, "no yardstick", no] and say(R=305, B=200) == [True, True, True, True] and say(B=290) == [True, True, True, False]
+
+
+def test_a_lost_card_costs_minutes(tmp_path):
+    class Engine:
+        def __init__(self, dies_after=None):
+            self.queue, self.asked, self.dies_after = [], [], dies_after
+
+        def add_request(self, request_id, prompt, params):
+            self.queue.append((request_id, prompt, params)); self.asked.append(prompt); return request_id + "-inside"
+
+        def step(self):  # the last one asked finishes first, one unfinished answer comes along
+            if self.dies_after == 0:
+                raise RuntimeError("the card is gone")
+            self.dies_after = self.dies_after and self.dies_after - 1; i, prompt, params = self.queue.pop()
+            return [N(request_id=i, finished=True, prompt_token_ids=[1, 5], outputs=[N(text=f"{prompt} {params}", token_ids=[1, 2], finish_reason="stop")]), N(request_id="99", finished=False)]
+
+    class LLM:
+        def __init__(self, count, **kw):
+            self.llm_engine, self.count = Engine(**kw), count  # other requests came before these
+
+        def generate(self, prompts, params, lora_request=None):
+            assert lora_request == "S"; out = []
+            for p, q in zip(prompts, params):
+                self.llm_engine.add_request(str(self.count), p, q); self.count += 1
+            while self.llm_engine.queue:
+                out += [o for o in self.llm_engine.step() if o.finished]
+            return sorted(out, key=lambda o: int(o.request_id))
+    ps = [{"id": f"p{i}", "n": i, "gold": "7"} for i in range(12)]; prompts, how, part = [f"q{i}" for i in range(12)], [f"seed {i}" for i in range(12)], tmp_path / "judged_S.part.json.gz"
+    whole = of.answers(LLM(8), "S", prompts, how, ps, tmp_path / "none.json.gz", 1)
+    assert [x["text"] for x in whole] == [f"q{i} seed {i}" for i in range(12)] and [x["n"] for x in whole] == list(range(12)) and not (tmp_path / "none.json.gz").exists()
+    first = LLM(95, dies_after=5); step = first.llm_engine.step
+    with pytest.raises(RuntimeError):
+        of.answers(first, "S", prompts, how, ps, part, 1, every=-1)
+    assert {x["id"] for x in of.load(part)} == {f"p{i}" for i in range(7, 12)} and first.llm_engine.step == step
+    again = LLM(3); assert of.answers(again, "S", prompts, how, ps, part, 1) == whole and again.llm_engine.asked == prompts[:7]
+    with pytest.raises(AssertionError):
+        of.answers(LLM(0), "S", prompts[:5], how[:5], ps[:5], part, 1)
+    assert of.rows(ps, whole)[3]["samples"][0] | {"right": 0} == {"text": "q3 seed 3", "n_tokens": 2, "finish": "stop", "right": 0}

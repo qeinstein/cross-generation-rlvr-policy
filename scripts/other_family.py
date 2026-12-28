@@ -19,6 +19,7 @@ import json
 import re
 import signal
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -128,10 +129,10 @@ def gsm(a: argparse.Namespace) -> None:
     float_ok = [float(p["gold"]) for p in out]; assert len(out) == 1319 == len(float_ok); save(Path(a.out), {"problems": out, "check": load(Path(a.problems))["check"]}); print(len(out), "problems")
 
 
-def rows(ps: list[dict], outs: list) -> list[dict]:
+def rows(ps: list[dict], outs: list[dict]) -> list[dict]:
     from analyze_v2 import grade
 
-    return [{"id": p["id"], "n": p["n"], "samples": [{"text": c.text, "n_tokens": len(c.token_ids), "finish": c.finish_reason, "right": grade(c.text, p["gold"], "abel")} for c in o.outputs]} for p, o in zip(ps, outs, strict=True)]
+    return [{"id": p["id"], "n": p["n"], "samples": [{"text": o["text"], "n_tokens": o["n_tokens"], "finish": o["finish"], "right": grade(o["text"], p["gold"], "abel")}]} for p, o in zip(ps, outs, strict=True)]
 
 
 def kinder(text: str, gold: str, finish: str) -> int:
@@ -167,38 +168,61 @@ def kinder(text: str, gold: str, finish: str) -> int:
     return 0
 
 
-NEXT = r"\n\W*(?:Problem|Question|Exercise|Example|Q)\s*\d*\s*[:.]"  # the model invents another problem after its answer
+NEXT = r"(?:\n\s*\n\W*(?:Another\s+)?(?:Problem|Question|Exercise|Example|Q)|\n\W*(?:Another\s+)?(?:Problem|Question|Exercise|Example(?=\s*\d)))\s*\d*\s*[:.]"  # the model invents another problem after its answer
 LETTER = r"(?im)(?:^|(?<=[.!?]\s))\W*(?:(?:hence|therefore|so|thus)\W+)?(?:the )?(?:correct |final )*(?:answer|option|choice)\s*(?:is|:)*\s*(?:option )?\(?[A-E]\)?\W*$"  # an invented multiple choice
-NUMBER = r"(?:(?<![\w)\]}%.$])-)?(?:\$\s?-?)?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:\s?/\s?\d+(?![\d,]*\.?\d*\s?/))?"
+PLAIN = r"(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?|\.\d+"
+NUMBER = rf"(?:(?<![\w)\]}}%.$])-)?(?:\$\s?-?)?(?:{PLAIN})(?:\s?/\s?(?:{PLAIN})(?![\d,]*\.?\d*\s?/))?"
+VERB = r"\b(?<!which )(?:is|are|was|were|be|has|have|had|equals?|gets?|got|pays?|paid|costs?|earns?|earned|makes?|made|needs?|takes?|took|spends?|spent|saves?|saved|sells?|sold|buys?|bought|reads?|eats?|ate|uses?|used|receives?|received|gives?|gave|owes?|weighs?|walks?|runs?|drives?)\b"
+SAID = r"answer is|answer\s*:"
 
 
 def number_said(text: str, finish: str) -> float | None:
-    """The one number an answer to a GSM8K problem ends on: in the last box, else after the last "####", else after the last "answer is" or
-    "answer:", else in the last line that has a number. In a calculation it is what stands after the last "=". A cut-off answer without a box,
-    "####" or "answer is" says nothing. The same steps for every arm; money signs, units and invented further problems do not matter."""
+    """The one number an answer to a GSM8K problem ends on: in the last box that is filled and closed, else after the last "#### 18", else after the last
+    "answer is" or "answer:", else in the last line that has a number. In a calculation it is what stands after the last "="; in a sentence, what
+    follows the last verb that a number follows. A cut-off answer without a box, "####" or "answer is" says nothing. The same steps for every arm;
+    money signs, units, brackets with side remarks and invented further problems do not matter."""
     from src.eval_harness.math_grader_v2 import extract_boxed
 
     t = text.replace("\u2212", "-").replace("\\!", "").replace("{,}", ",").replace("\\$", "$").replace("**", "").replace("\\%", "%")
-    t = re.sub(r"\\[dt]?frac\s*\{\s*([\d,.]+)\s*\}\s*\{\s*([\d,.]+)\s*\}", r"\1/\2", t); first, *_ = re.split(NEXT, t, flags=re.I); t = re.sub(LETTER, "", first if re.search(r"\d", first) else t)
+    t = re.sub(r"(?<=\d)\\[, ](?=\d{3}(?!\d))", ",", t); t = re.sub(r"(?<=\d):00\b", "", t); t = re.sub(r"([=:{(]|\bis)[ \t]*-[ \t]+(?=[$\d.])", r"\1 -", t)
+    t = re.sub(r"\b(cm|mm|km|m|ft|in|yd|mi|inches|feet|meters|miles|yards|units)\s*\}?\s*\^\s*\{?[23]\}?", r"\1", t)
+    t = re.sub(r"(\d*)\s*\\[dt]?frac\s*(?:\{\s*(-?)\s*\$?([\d,.]+)\s*\}\s*\{\s*([\d,.]+)\s*\}|()(\d)(\d))", lambda m: (lambda sign, x, y: f"{float(m[1]) + float(x) / float(y):.9g}" if m[1] and re.fullmatch(r"\d+", x + y) and float(y) else f"{m[1]} {sign}{x}/{y}")(m[2] or "", m[3] or m[6], m[4] or m[7]), t)
+    parts = re.search(NEXT, t, re.I); first = t[: parts.start()] if parts else t; t = re.sub(LETTER, "", first if re.search(r"\d", first) else t)
 
-    def last(part: str, whole_line: bool = False) -> float | None:
-        def value(x: str) -> float | None:
-            a, _, b = re.sub(r"[$,\s]", "", x).partition("/")
-            return float(a) / float(b) if b and float(b) else None if b else float(a)
-        after = part.rsplit("=", 1)[-1] if "=" in part else ""; found = re.findall(NUMBER, after); pick = found[0] if found else None
-        if pick is None:
-            found = re.findall(NUMBER, part); pick = (found[-1] if whole_line else found[0]) if found else None
-        return None if pick is None else value(pick)
-    if "\\boxed" in t:
-        return last(extract_boxed(t) or "")
-    if "####" in t:
-        return last(t.rsplit("####", 1)[1].strip().split("\n")[0])
-    for m in reversed(list(re.finditer(r"answer is|answer\s*:", t, re.I))):
-        for sentence in re.split(r"(?<=[.!?])\s+|\n", re.split(r"\n\s*\n", t[m.end():].lstrip(" :*\n"), maxsplit=1)[0]):
+    def value(x: str) -> float | None:
+        a, _, b = re.sub(r"[$,\s]", "", x).partition("/")
+        try:
+            return float(a) / float(b) if b else float(a)
+        except (ValueError, ZeroDivisionError):
+            return None
+
+    def last(part: str) -> float | None:
+        part = re.sub(r"\\[()\[\]]", " ", part); bare = re.sub(r"\([^()]*\)", " ", part); part = bare if re.search(NUMBER, bare) else part
+        after = part.rsplit("=", 1)[-1] if "=" in part else ""; after = after if re.search(NUMBER, after) else ""; use = after or part; found = re.findall(NUMBER, use)
+        told = [m for v in re.finditer(VERB, use, re.I) if (m := re.search(NUMBER, use[v.end():]))]
+        return value(told[-1][0]) if told else value(found[0 if after else -1]) if found else None
+
+    def stated(rest: str) -> float | None:
+        """After "answer is": a number that stands right there, unless a calculation follows; else as in any sentence."""
+        if re.match(r"\s*\n", rest) and len([x for x in rest.splitlines() if re.search(r"\d", x)]) > 1 and not re.match(rf"[\s:*$\\(\[]*{NUMBER}[^\w\n]*(?:\n|$)", rest):
+            return last([x for x in rest.splitlines() if re.search(r"\d", x)][-1]) if finish != "length" else None  # "Answer:" as a heading over the whole solution
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", re.split(r"\n\s*\n", rest.lstrip(" :*\n"), maxsplit=1)[0]):
             if re.search(r"\d", sentence):
-                return last(sentence)
+                bare = re.sub(r"\([^()]*\)", " ", re.sub(r"\\[()\[\]]", " ", sentence)); m = re.match(rf"[\s:*$]*?({NUMBER})", bare)
+                return value(m[1]) if m and "=" not in bare else last(sentence)
+        return None
+    boxes = [m.start() for m in re.finditer(r"\\boxed", t)]
+    for i, j in reversed(list(zip(boxes, [*boxes[1:], len(t)]))):
+        inside = extract_boxed(t[i:j]) or next(iter(re.findall(rf"^\\boxed\s+({NUMBER})", t[i:j])), "")
+        if inside.strip():
+            m = re.findall(NUMBER, inside.rsplit("=", 1)[-1]) or re.findall(NUMBER, inside); return value(m[0]) if m else None
+    if m := re.findall(rf"(?m)(?<!#)####(?!#)[ \t]*({NUMBER})(?![.):]\s+\w)", t):
+        return value(m[-1])
+    for m in reversed(list(re.finditer(SAID, t, re.I))):
+        if not re.match(r"\s*(?:100\s*%\s*)?(?:correct|right|verified)", t[m.end():], re.I) and (x := stated(t[m.end():])) is not None:
+            return x
     lines = [x for x in t.splitlines() if re.search(r"\d", x)]
-    return None if finish == "length" or not lines else last(lines[-1], True)
+    return None if finish == "length" or not lines else last(lines[-1])
 
 
 def number_right(text: str, gold: str, finish: str) -> int:
@@ -207,6 +231,38 @@ def number_right(text: str, gold: str, finish: str) -> int:
 
 def files_of(host: str) -> dict[str, str]:
     return FILES if host == "llama" else {"S": FILES["S"], **WITHOUT}  # P needs a byte-level tokenizer and did not work in Llama
+
+
+def answers(e, arm: str | None, prompts: list[str], params: list, ps: list[dict], part: Path, start: int, every: float = 120) -> list[dict]:
+    """generate(), but what is finished is written to `part` every two minutes and is not asked again: a lost card costs minutes, not the arm."""
+    have = {x["id"]: x for x in load(part)} if part.exists() else {}; assert set(have) <= {p["id"] for p in ps}, f"{part} is about other problems"
+    left = [i for i, p in enumerate(ps) if p["id"] not in have]; engine = getattr(e, "llm_engine", None); order: dict[str, int] = {}; t = [time.time()]; print(f"{part.name}: {len(have)} answers are there, {len(left)} to go", flush=True)
+
+    def raw(p: dict, o) -> dict:
+        assert o.prompt_token_ids[0] == start != o.prompt_token_ids[1]; c, = o.outputs  # one start token, as in training
+        return {"id": p["id"], "n": p["n"], "text": c.text, "n_tokens": len(c.token_ids), "finish": c.finish_reason}
+    if engine is not None:
+        add, step = engine.add_request, engine.step
+
+        def adding(request_id, *x, **kw):
+            order[str(request_id)] = left[len(order)]; return add(request_id, *x, **kw)
+
+        def stepping():
+            done = step()
+            for o in done:
+                if o.finished:
+                    p = ps[order[str(o.request_id)]]; have[p["id"]] = raw(p, o)
+            if time.time() - t[0] > every:
+                save(part, list(have.values())); t[0] = time.time()
+            return done
+        engine.add_request, engine.step = adding, stepping
+    try:
+        outs = e.generate([prompts[i] for i in left], [params[i] for i in left], lora_request=arm) if left else []
+    finally:
+        if engine is not None:
+            engine.add_request, engine.step = add, step
+    new = {ps[i]["id"]: raw(ps[i], o) for i, o in zip(left, outs, strict=True)}; assert all(have.get(k, x) == x for k, x in new.items()), "answers were filed under the wrong problem"
+    have.update(new); return [have[p["id"]] for p in ps]
 
 
 def judge(a: argparse.Namespace) -> None:
@@ -218,7 +274,7 @@ def judge(a: argparse.Namespace) -> None:
     if all([there(out / f"judged_{k}.json.gz", ps) for k in arms]):
         return print("JUDGED BEFORE")
     files = {} if twin or few else {k: str(Path(a.dir) / f) for k, f in (WITHOUT if a.what == "without" else FILES).items() if k in arms}
-    e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs, max_model_len=CAP + (SHOT_ROOM if few else 2048), enable_prefix_caching=True, seed=0)
+    e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs or (128 if ps[0]["id"].startswith("gsm8k") else 64), max_model_len=CAP + (SHOT_ROOM if few else 2048), enable_prefix_caching=True, seed=0)
 
     def nll(arm: str | None) -> float:
         o = e.generate([{"prompt_token_ids": q["ids"]} for q in D["check"]], SamplingParams(temperature=0, max_tokens=1, prompt_logprobs=0), lora_request=arm)
@@ -229,7 +285,8 @@ def judge(a: argparse.Namespace) -> None:
         if k in "SB" and now > 0.8 * base or k == "P" and abs(now - base) < 1e-3:
             raise SystemExit(f"{k}: the engine does not run this adapter")
         if not there(out / f"judged_{k}.json.gz", ps):
-            r = e.generate([few.get(k, "") + p["prompt"] for p in ps], SamplingParams(**({"temperature": 1.0, "top_p": 0.95} if a.sampled else {"temperature": 0}), max_tokens=CAP, **stop_rules("abel", rl if twin else host)), lora_request=arm); start = D["check"][0]["ids"][0]; assert all(o.prompt_token_ids[0] == start != o.prompt_token_ids[1] for o in r); save(out / f"judged_{k}.json.gz", rows(ps, r))  # one start token, as in training
+            part = out / f"judged_{k}.part.json.gz"; how = [SamplingParams(**({"temperature": 1.0, "top_p": 0.95, "seed": p["n"]} if a.sampled else {"temperature": 0}), max_tokens=CAP, **stop_rules("abel", rl if twin else host)) for p in ps]  # an answer that is asked again after a lost card gets the same random numbers
+            save(out / f"judged_{k}.json.gz", rows(ps, answers(e, arm, [few.get(k, "") + p["prompt"] for p in ps], how, ps, part, D["check"][0]["ids"][0]))); part.unlink(missing_ok=True)
         s = [x["samples"][0] for x in load(out / f"judged_{k}.json.gz")]; print(f"JUDGED {k}: {100 * np.mean([x['right'] for x in s]):.1f}% right, {np.mean([x['n_tokens'] for x in s]):.0f} tokens, cut off {100 * np.mean([x['finish'] == 'length' for x in s]):.1f}%", flush=True)
     print("JUDGEEND", flush=True)
 
@@ -268,20 +325,25 @@ def verdict(a: argparse.Namespace) -> dict:
 
 def home_ground(a: argparse.Namespace, gold: dict[str, str]) -> dict:
     """GSM8K: one marking decides, made for answers that are whole numbers; the two older ones are printed for information only."""
-    def table(mark) -> dict:
-        return {k: v for k, v in decide(a, mark).items() if not k[0].isdigit()}
-    new = table(lambda x, i: number_right(x["text"], gold[i], x["finish"])); d = new["minus"]; ok = lambda k, need: d[k]["points"] >= need and d[k]["ci"][0] > 0  # noqa: E731
-    new["statements, before the marks by hand"] = {"normal RL helps here": ok("R - A", 5), "the file helps with easy maths": ok("S - A", 5), "as good as normal RL here too": ok("R - A", 5) and ok("S - A", 5) and d["S - R"]["ci"][0] > -3, **({"part of it comes from the RL": ok("S - B", 3)} if "S - B" in d else {})}
+    exact: dict = {}
+
+    def table(mark, keep=None) -> dict:
+        return {k: v for k, v in decide(a, mark, keep).items() if not k[0].isdigit()}
+    new = table(lambda x, i: number_right(x["text"], gold[i], x["finish"]), exact); ok = lambda k, need: exact[k][0] >= need and exact[k][1] > 0  # noqa: E731
+    new["statements, before the marks by hand"] = {"normal RL helps here": ok("R - A", 5), "the file helps with easy maths": ok("S - A", 5), "as good as normal RL here too": ok("S - A", 5) and exact["S - R"][1] > -3 if ok("R - A", 5) else "no yardstick", "part of it comes from the RL": ok("S - B", 3) if "S - B" in exact else "arm B is missing"}
     res = {"the number it ends on": new, "for information": {"original": table(lambda x, i: x["right"]), "kinder": table(lambda x, i: kinder(x["text"], gold[i], x["finish"]))}}; print(json.dumps(res, indent=1)); return res
 
 
-def decide(a: argparse.Namespace, mark) -> dict:
+def decide(a: argparse.Namespace, mark, keep: dict | None = None) -> dict:
+    """`keep` gets every difference and the lower end of its interval, not rounded."""
     v, cut, box, ids = {}, {}, {}, None; arms = "".join(k for k in "ASPRBFG" if k in "ASR" or (Path(a.out) / f"judged_{k}.json.gz").exists()); page = {"F", "G"} <= set(arms)
     for k in arms:
         r = load(Path(a.out) / f"judged_{k}.json.gz"); now = [x["id"] for x in r]; ids = ids or now; assert now == ids and len(set(ids)) == len(ids); s = [x["samples"][0] for x in r]
         v[k], cut[k], box[k] = 100 * np.array([float(mark(x, i)) for x, i in zip(s, ids)]), round(100 * float(np.mean([x["finish"] == "length" for x in s])), 1), round(100 * float(np.mean([bool(re.search(r"\\boxed", x["text"])) for x in s])), 1)
     draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids))); exact = lambda x: np.quantile(x[draw].mean(1), (0.0125, 0.9875)); q = lambda x: exact(x).round(1).tolist(); low = lambda k: exact(v[k[0]] - v[k[-1]])[0]  # noqa: E731
     d = {f"{x} - {y}": {"points": round(float((v[x] - v[y]).mean()), 2), "ci": q(v[x] - v[y])} for x, y in ("RA", "SA", "PA", "SR", "PR", "PS", "BA", "SB", "BR", *(("FA", "GA", "SF", "SG", "PF", "PG", "RF", "RG") if page else ())) if x in arms and y in arms}; ok = lambda k, need: float((v[k[0]] - v[k[-1]]).mean()) >= need and low(k) > 0  # noqa: E731
+    if keep is not None:
+        keep.update({k: (float((v[k[0]] - v[k[-1]]).mean()), float(low(k))) for k in d})
     rl = ok("R - A", 5); new = getattr(a, "host", "llama") != "llama"; works = {k: (rl or new) and ok(f"{k} - A", 5) for k in "SP" if k in arms}  # in the later families 2, 5 and 6 are read even without a yardstick
     res = {"problems": len(ids), "right": {k: {"judged": round(float(x.mean()), 1), "ci": q(x), "cut off": cut[k], "with a box": box[k]} for k, x in v.items()}, "minus": d, "1. normal RL helps here": "yes" if rl else "no yardstick",
            "2. a file carries across families": [k for k in works if works[k]] or "not shown", "3. as good as normal RL": [k for k in works if rl and works[k] and low(f"{k} - R") > -3] or "not shown", "4. our method is what does it": "yes" if works.get("P") and ok("P - S", 3) else "not shown"}
@@ -302,7 +364,7 @@ if __name__ == "__main__":
     p = sub.add_parser("install"); p.set_defaults(run=install); p.add_argument("file"); p.add_argument("host", choices=HOSTS)
     p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
     p = sub.add_parser("gsm"); p.set_defaults(run=gsm); p.add_argument("problems", help="a file whose check answers are in this family's tokens"); p.add_argument("out")
-    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, default=64)
+    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, help="usually 64, and 128 for the short answers of GSM8K")
     p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out")
     x = ap.parse_args(); x.run(x)
