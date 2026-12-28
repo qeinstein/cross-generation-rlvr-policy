@@ -77,7 +77,7 @@ Neon (high) read R's and S's answers to 150 random problems and every one of R's
 S - R = +3.4 [0.5, 6.4] and +3.9 [1.0, 6.8]. Corrected by the hand marks' error rates from the greedy reading (R +2.2, S +0.7) the kinder difference is about **+2.4**, above -3.
 **So the endless repeating is a habit of the published RL model and not of our settings, and statement 3 holds in both readings: in Mistral the file is about as good as normal RL.** B, F and G follow.
 
-## RL's home ground: GSM8K (written 2026-12-28, 10:58, before any GSM8K answer)
+## RL's home ground: GSM8K (written 2026-12-28, 10:43, before any GSM8K answer)
 **Why.** The makers' paper (2503.18892, appendix B.1, read) says the RL versions of Llama-3.1-8B, Mistral-7B and DeepSeek-Math-7B were trained on the *easy* set: GSM8K and MATH level 1. The judged problems here are MATH levels 2 to 5, and the file holds answers to MATH problems of those levels. So the comparison with normal RL was held on the file's home ground. That must be said wherever "as good as normal RL" is said, and tested the other way round. (The same paper reports that harder training data made Mistral's RL collapse, so the easy set was the makers' best choice for it. It also describes that model's high share of cut-off, incoherent answers.)
 **What.** All 1,319 test problems of GSM8K, same prompt, arms A, S and R of both families, greedy and with the makers' settings, both markings, paired 97.5% intervals. The file is unchanged and holds no GSM8K problem. Script `gsm.sh`, results in `results/families/{mistral,llama}_gsm{,_t1}`. This runs before a third family.
 **Rule.** Per family, in both readings and under both markings:
