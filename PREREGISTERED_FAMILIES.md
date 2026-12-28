@@ -85,3 +85,12 @@ S - R = +3.4 [0.5, 6.4] and +3.9 [1.0, 6.8]. Corrected by the hand marks' error 
 - Lower end of S - R above -3: "as good as normal RL" may be said without a limit for that family.
 - Otherwise it is said only with the limit "on competition problems like those in the file", and the GSM8K gap is given in the same sentence.
 **My guess (original marking, greedy):** Mistral A 15, S 45, R 70; Llama A 25, S 62, R 75. Chance that the file keeps up with RL here: 10% for each family. If so, the cure to test is a file with answers to both kinds of problems.
+
+### Changes to this rule after an audit (2026-12-28, 11:00, still before any GSM8K answer; the second reading is running, `gsm.sh` waits behind it)
+Neon (high) audited the marking, the job and this rule. I checked its claims on the code: they are right. The two markings made for MATH would have treated the arms unequally here: "The answer is $18 ($9 x 2)." and `\boxed{18 eggs}` count as wrong, an invented "Answer: C" hides a right answer in the original marking, and the kinder one accepts a number from the line before the last. No GSM8K problem or near copy is in the file.
+- **Marking.** One marking decides, `number_right` in `scripts/other_family.py`, made for whole-number answers: the one number the answer ends on (last box, else "####", else "answer is", else the last line with a number), the same steps for every arm. Against the 380 hand marks of R and S on MATH problems with a whole-number result it errs 5 times, each time against R. The two older markings are printed for information only.
+- **Marks by hand, always.** R and S on 150 random problems per family and reading (seed 0), and every cut-off answer of R, S and A that contains the right number. The numbers are corrected the way Mistral's greedy ones were. The corrected numbers decide.
+- **"As good as normal RL" without a limit** also needs a yardstick: R - A at least 5 and S - A at least 5, both with intervals above zero. Without it nothing is said about RL here.
+- **Which gap is given with the limit:** S - R in both readings, corrected, never one alone.
+- **Arm B is added** (the same file from Qwen before its RL). S - B at least 3 with its interval above zero in both readings: part of what the file gives on easy maths comes from the RL.
+- An exact tie can fail the -3 line with 1,319 problems. That is strict against the file and stays.

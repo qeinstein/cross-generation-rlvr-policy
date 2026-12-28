@@ -11,7 +11,7 @@
 Another family than Llama (--host mistral with judge and check):
   python scripts/other_family.py texts OUT.json.gz                  # laptop: THE FILE. Questions and answers as plain text, after RL (S) and before (B)
   python scripts/other_family.py install FILE.json.gz mistral       # anywhere: the same texts in the new model's own tokens, for compile_v2.py fit
-  python scripts/other_family.py gsm P.json OUT.json                # laptop: GSM8K's test problems instead
+  python scripts/other_family.py gsm P.json OUT.json                # laptop: GSM8K's test problems instead (verdict then uses a marking made for whole numbers)
   python scripts/other_family.py problems_for P.json mistral OUT    # anywhere: the judged problems, with the check answers in its tokens
 """
 import argparse
@@ -167,6 +167,44 @@ def kinder(text: str, gold: str, finish: str) -> int:
     return 0
 
 
+NEXT = r"\n\W*(?:Problem|Question|Exercise|Example|Q)\s*\d*\s*[:.]"  # the model invents another problem after its answer
+LETTER = r"(?im)(?:^|(?<=[.!?]\s))\W*(?:(?:hence|therefore|so|thus)\W+)?(?:the )?(?:correct |final )*(?:answer|option|choice)\s*(?:is|:)*\s*(?:option )?\(?[A-E]\)?\W*$"  # an invented multiple choice
+NUMBER = r"(?:(?<![\w)\]}%.$])-)?(?:\$\s?-?)?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:\s?/\s?\d+(?![\d,]*\.?\d*\s?/))?"
+
+
+def number_said(text: str, finish: str) -> float | None:
+    """The one number an answer to a GSM8K problem ends on: in the last box, else after the last "####", else after the last "answer is" or
+    "answer:", else in the last line that has a number. In a calculation it is what stands after the last "=". A cut-off answer without a box,
+    "####" or "answer is" says nothing. The same steps for every arm; money signs, units and invented further problems do not matter."""
+    from src.eval_harness.math_grader_v2 import extract_boxed
+
+    t = text.replace("\u2212", "-").replace("\\!", "").replace("{,}", ",").replace("\\$", "$").replace("**", "").replace("\\%", "%")
+    t = re.sub(r"\\[dt]?frac\s*\{\s*([\d,.]+)\s*\}\s*\{\s*([\d,.]+)\s*\}", r"\1/\2", t); first, *_ = re.split(NEXT, t, flags=re.I); t = re.sub(LETTER, "", first if re.search(r"\d", first) else t)
+
+    def last(part: str, whole_line: bool = False) -> float | None:
+        def value(x: str) -> float | None:
+            a, _, b = re.sub(r"[$,\s]", "", x).partition("/")
+            return float(a) / float(b) if b and float(b) else None if b else float(a)
+        after = part.rsplit("=", 1)[-1] if "=" in part else ""; found = re.findall(NUMBER, after); pick = found[0] if found else None
+        if pick is None:
+            found = re.findall(NUMBER, part); pick = (found[-1] if whole_line else found[0]) if found else None
+        return None if pick is None else value(pick)
+    if "\\boxed" in t:
+        return last(extract_boxed(t) or "")
+    if "####" in t:
+        return last(t.rsplit("####", 1)[1].strip().split("\n")[0])
+    for m in reversed(list(re.finditer(r"answer is|answer\s*:", t, re.I))):
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", re.split(r"\n\s*\n", t[m.end():].lstrip(" :*\n"), maxsplit=1)[0]):
+            if re.search(r"\d", sentence):
+                return last(sentence)
+    lines = [x for x in t.splitlines() if re.search(r"\d", x)]
+    return None if finish == "length" or not lines else last(lines[-1], True)
+
+
+def number_right(text: str, gold: str, finish: str) -> int:
+    x = number_said(text, finish); return int(x is not None and abs(x - float(gold.replace(",", ""))) < 1e-6)
+
+
 def files_of(host: str) -> dict[str, str]:
     return FILES if host == "llama" else {"S": FILES["S"], **WITHOUT}  # P needs a byte-level tokenizer and did not work in Llama
 
@@ -220,9 +258,21 @@ def check(a: argparse.Namespace) -> None:
 
 def verdict(a: argparse.Namespace) -> dict:
     """Both markings. A statement counts only if it holds under both."""
-    gold = {p["id"]: p["gold"] for p in load(Path(a.problems))["problems"]}; both = {"as written in the rule": decide(a, lambda x, i: x["right"]), "kinder to answers without a box": decide(a, lambda x, i: kinder(x["text"], gold[i], x["finish"]))}; one, two = both.values()
+    gold = {p["id"]: p["gold"] for p in load(Path(a.problems))["problems"]}
+    if all(i.startswith("gsm8k_test_") for i in gold):
+        return home_ground(a, gold)
+    both = {"as written in the rule": decide(a, lambda x, i: x["right"]), "kinder to answers without a box": decide(a, lambda x, i: kinder(x["text"], gold[i], x["finish"]))}; one, two = both.values()
     res = both | {"holds under both": {k: one[k] if one[k] == two[k] else [x for x in one[k] if x in two[k]] or "not shown" if isinstance(one[k], list) and isinstance(two[k], list) else "not shown" for k in one if k[0] in "123456"}}
     print(json.dumps(res, indent=1)); return res
+
+
+def home_ground(a: argparse.Namespace, gold: dict[str, str]) -> dict:
+    """GSM8K: one marking decides, made for answers that are whole numbers; the two older ones are printed for information only."""
+    def table(mark) -> dict:
+        return {k: v for k, v in decide(a, mark).items() if not k[0].isdigit()}
+    new = table(lambda x, i: number_right(x["text"], gold[i], x["finish"])); d = new["minus"]; ok = lambda k, need: d[k]["points"] >= need and d[k]["ci"][0] > 0  # noqa: E731
+    new["statements, before the marks by hand"] = {"normal RL helps here": ok("R - A", 5), "the file helps with easy maths": ok("S - A", 5), "as good as normal RL here too": ok("R - A", 5) and ok("S - A", 5) and d["S - R"]["ci"][0] > -3, **({"part of it comes from the RL": ok("S - B", 3)} if "S - B" in d else {})}
+    res = {"the number it ends on": new, "for information": {"original": table(lambda x, i: x["right"]), "kinder": table(lambda x, i: kinder(x["text"], gold[i], x["finish"]))}}; print(json.dumps(res, indent=1)); return res
 
 
 def decide(a: argparse.Namespace, mark) -> dict:

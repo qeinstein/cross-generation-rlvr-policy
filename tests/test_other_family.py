@@ -110,3 +110,18 @@ def test_another_family(tmp_path, monkeypatch):
     assert rule() == {"1. normal RL helps here": "yes", "2. a file carries across families": ["S"], "3. as good as normal RL": "decided after marking 150 answers by hand", "5. more than a page of examples": ["S"], "6. part of it comes from the RL": "yes"}
     of.save(tmp_path / "judged_R.json.gz", of.load(tmp_path / "judged_A.json.gz")); r = rule()  # normal RL did nothing: no yardstick, but the file is still judged
     assert r["1. normal RL helps here"] == "no yardstick" == r["3. as good as normal RL"] and r["2. a file carries across families"] == ["S"] == r["5. more than a page of examples"] and r["6. part of it comes from the RL"] == "yes"
+
+
+def test_home_ground(tmp_path):
+    n = of.number_said
+    for text, want in {"The answer is $18 ($9 x 2).": 18, "The answer is $18.\nEach egg is $2, and 3 eggs cost $6.": 18, "The answer is $5 + $13 = $18.": 18, "so \\boxed{\\text{18 eggs}}": 18, "It is 18.\nAnswer: C": 18, "First 18\nThen 18+5=23": 23,
+                       "\\boxed{\\$1,200.00}": 1200, "\\boxed{1{,}200}": 1200, "\\boxed{\\frac{7}{2}}": 3.5, "#### 18\n\nProblem 2: Tom has 5\n#### 5": 18, "5+13=18 eggs left after 3 days.": 18, "He pays 10-3": 3, "the answer is -$10": -10, "So:\n- 18 eggs": 18, "18 = x": 18}.items():
+        assert n(text, "stop") == want, text
+    assert n("5+5=10 and", "length") is None and n("The answer is 10. The", "length") == 10 and n("no digits", "stop") is None and of.number_right("so 1,200", "1200", "stop")
+    of.save(tmp_path / "P.json", {"problems": [{"id": f"gsm8k_test_{i}", "gold": "7"} for i in range(1000)]})
+
+    def say(**right):
+        for k, m in right.items():
+            of.save(tmp_path / f"judged_{k}.json.gz", [{"id": f"gsm8k_test_{i}", "samples": [{"right": 0, "finish": "stop", "text": f"it is {7 if i < m else 8}"}]} for i in range(1000)])
+        return list(of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), host="mistral"))["the number it ends on"]["statements, before the marks by hand"].values())
+    assert say(A=100, S=300, R=600) == [True, True, False] and say(R=305) == [True, True, True] and say(R=120) == [False, True, False] and say(R=305, B=200) == [True, True, True, True] and say(B=290) == [True, True, True, False]
