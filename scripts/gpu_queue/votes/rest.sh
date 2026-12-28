@@ -16,7 +16,7 @@ get NousResearch/Meta-Llama-3.1-8B || die "download of Llama"; say ready
 j(){ local f=$1 kind=$2 t="" p=problems_$1.json; case $kind in gsm*) p=gsm_$f.json;; reads) p=reads_$f.json;; esac; case $kind in *t1) t=--sampled;; esac; local d=$O/${f}_$kind name="$f $kind $3 ${4:-}"; mkdir -p $d
   set -- python -u scripts/other_family.py judge $p $d $3 --host $f --dir $f ${4:+--only $4} $t
   "$@" >> $O/log/rest 2>&1 || { say "$name once more"; sleep 20; "$@" >> $O/log/rest 2>&1; } || die "$name: $(grep -E 'Error|does not run|about other' $O/log/rest | tail -n 1 | cut -c1-300)"; say "$name done"; }
-j llama reads reads HJN; j llama reads reads K; j llama t1 files SA; wait $more || die "download of the other models"; j mistral reads reads HJN
+j llama reads reads; j llama t1 files SA; wait $more || die "download of the other models"; j mistral reads reads JNH
 for k in gsm gsm_t1; do for f in mistral llama; do j $f $k twin; j $f $k files SA; done; done
 for k in gsm gsm_t1 t1; do j mistral $k files B; j llama $k without; done; j mistral t1 shots; j llama t1 shots
 for f in mistral llama; do for k in t1 gsm gsm_t1; do p=gsm_$f.json; [ $k = t1 ] && p=problems_$f.json; d=$O/${f}_$k; python scripts/other_family.py verdict $p $d --host $f > $d/verdict.json.tmp 2>> $O/log/rest || die "verdict $f $k"; mv $d/verdict.json.tmp $d/verdict.json; done; done; say RESTEND

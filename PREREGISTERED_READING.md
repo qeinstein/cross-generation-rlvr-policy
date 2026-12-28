@@ -19,3 +19,11 @@
 - If only 2 fails, one better page may be made on MATH training problems outside the 1,004, and tested once.
 
 **My guesses:** Llama H 20, J 21, K 22, N 19; Mistral H 12.5, J 12, N 11. Chance of 1 in Llama 25%, of 2 in Llama 12%, of 3 15%.
+
+## After an audit of the code (17:31, still before any answer)
+
+An agent (Neon High) checked the test on the built files: no example is among the 1,004 problems, all answers in the pages are right, J and N hold the same questions, the format is the one of F, and everything fits. It found three gaps, now closed; the rule itself is unchanged.
+- The verdict now works out the three rules by itself, from exact numbers (`reading --host llama|mistral`). Two readings are fixed where the text was open: in 1 it must be the same page under both markings, and in Mistral "at least 3" or "at least 13.4" in 2 must hold under both markings.
+- Answers cut short by a lost card are only continued with exactly the same page.
+- A results file with a problem twice, or in another order, is no longer mistaken.
+- J and K run first, because they decide. In Llama 32 answers are written side by side instead of 64, because of the long pages. Neither changes what is asked.

@@ -8,7 +8,7 @@
   python scripts/other_family.py judge SHOTS.json OUT shots         # GPU, vLLM: F and G, plain Llama that sees four examples first
   python scripts/other_family.py reads SHOTS.json FILE.json.gz READS.json  # laptop: four more pages, up to 56 examples
   python scripts/other_family.py judge READS.json OUT reads         # GPU, vLLM: H, J, N and K, plain Llama that sees them first
-  python scripts/other_family.py reading READS.json OLD NEW         # anywhere: these against the finished arms
+  python scripts/other_family.py reading READS.json OLD NEW         # anywhere: these against the finished arms, and the rule (--host mistral)
   python scripts/other_family.py verdict P.json OUT                 # anywhere
 
 Another family than Llama (--host mistral with judge and check):
@@ -18,6 +18,7 @@ Another family than Llama (--host mistral with judge and check):
   python scripts/other_family.py problems_for P.json mistral OUT    # anywhere: the judged problems, with the check answers in its tokens
 """
 import argparse
+import hashlib
 import json
 import re
 import signal
@@ -95,20 +96,32 @@ def reads(a: argparse.Namespace) -> None:
         return [by[t][i] for i in range(each) for t in kinds]
     J = pick(both, 2); H = [J[kinds.index(t)] for t in ("Algebra", "Counting & Probability", "Geometry", "Number Theory")]
     new = {k: "\n\n".join([*(x["prompt"] + x["answer"].strip() for x in v), ""]) for k, v in {"H": H, "J": J, "K": pick(mine, 6), "N": [B[x["id"]] for x in J]}.items()}; most = [max(len(t(p["prompt"]).input_ids) for p in D["problems"]) for t in toks]
-    room = {k: max(len(t(v).input_ids) + m for t, m in zip(toks, most)) + 16 for k, v in new.items()}
+    room = {h: {k: len(t(v).input_ids) + m + 16 for k, v in new.items()} for h, t, m in zip(("llama", "mistral"), toks, most)}
     save(Path(a.out), D | {"shots": D["shots"] | new, "room": room}); print("tokens of the pages (Llama, Mistral):", {k: [len(t(v).input_ids) for t in toks] for k, v in new.items()}, "room:", room)
 
 
 def reading(a: argparse.Namespace) -> dict:
-    """The verdict of PREREGISTERED_READING.md: the new pages (folder NEW) beside the finished arms (folder OLD), both markings."""
-    gold = {p["id"]: p["gold"] for p in load(Path(a.problems))["problems"]}; ids = list(gold); arms = {k: Path(d) / f"judged_{k}.json.gz" for d, ks in ((a.old, "AFRSB"), (a.new, "HJNK")) for k in ks if (Path(d) / f"judged_{k}.json.gz").exists()}; res = {}; draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids)))
-    raw = {k: {x["id"]: x["samples"][0] for x in load(f)} for k, f in arms.items()}; assert all(list(v) == ids for v in raw.values())
+    """The verdict of PREREGISTERED_READING.md: the new pages (folder NEW) beside the finished arms (folder OLD), both markings. The rules use the exact numbers; what is printed is rounded."""
+    gold = {p["id"]: p["gold"] for p in load(Path(a.problems))["problems"]}; ids = list(gold); arms = {k: Path(d) / f"judged_{k}.json.gz" for d, ks in ((a.old, "AFRSB"), (a.new, "HJNK")) for k in ks if (Path(d) / f"judged_{k}.json.gz").exists()}; res, exact, share = {}, {}, {}; draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids)))
+    raw = {}
+    for k, f in arms.items():
+        r = load(f); raw[k] = {x["id"]: x["samples"][0] for x in r}; assert len(r) == len(ids) and set(raw[k]) == set(ids), f"{f} is not about these problems, each once"
     for name, mark in (("original", lambda x, i: x["right"]), ("kinder", lambda x, i: kinder(x["text"], gold[i], x["finish"]))):
         v = {k: 100 * np.array([float(mark(x[i], i)) for i in ids]) for k, x in raw.items()}; d = {}
         for x, y in ("HF", "JF", "KF", "JN", "JH", "KJ", "JR", "KR", "JS", "KS", "JA"):
             if x in v and y in v:
-                z = v[x] - v[y]; d[f"{x} - {y}"] = [round(float(z.mean()), 2), *np.quantile(z[draw].mean(1), (0.0125, 0.9875)).round(2).tolist()]
-        res[name] = {"right": {k: round(float(x.mean()), 1) for k, x in v.items()}, "cut off": {k: round(100 * float(np.mean([x["finish"] == "length" for x in raw[k].values()])), 1) for k in v}, "minus": d}
+                z = v[x] - v[y]; d[x + y] = [float(z.mean()), *map(float, np.quantile(z[draw].mean(1), (0.0125, 0.9875)))]
+        exact[name] = d; share[name] = {k: float(x.mean()) for k, x in v.items()}
+        res[name] = {"right": {k: round(x, 1) for k, x in share[name].items()}, "cut off": {k: round(100 * float(np.mean([x["finish"] == "length" for x in raw[k].values()])), 1) for k in v}, "minus": {f"{x[0]} - {x[1]}": [round(y, 2) for y in z] for x, z in d.items()}}
+
+    pages = [k for k in ("JK" if a.host == "llama" else "J") if k in raw]; every = len(pages) == (2 if a.host == "llama" else 1); say = lambda yes, known: "yes" if yes else "no" if known else "open"  # noqa: E731
+    clear = lambda pair: all(pair in d and d[pair][0] >= 3 - 1e-9 and d[pair][1] > 0 for d in exact.values())  # by 3 or more, interval above zero, the same page under both markings  # noqa: E731
+    one = [k for k in pages if clear(k + "F")]
+    near = any(share["kinder"][k] >= 23.5 for k in pages) if a.host == "llama" else bool(pages) and (all(d["JF"][0] >= 3 - 1e-9 for d in exact.values()) or all(s["J"] >= 13.4 for s in share.values()))
+    r1, r2, r3 = say(one, every), say(near, every), say(clear("JN"), "J" in raw and "N" in raw)
+    res["rule"] = {"1. reading gets further than four examples": r1, "pages that do": one, "2. reading comes near normal RL": r2, "3. what is carried comes from the RL": r3}
+    if a.host == "llama":
+        res["rule"]["so"] = "wait for the other page" if "open" in (r1, r2) and not (r1 == r2 == "yes") else "this route stops" if r1 == "no" else "build the adapter that only reads" if r2 == "yes" else "one better page may be made, on other problems, and tested once"
     print(json.dumps(res, indent=1)); return res
 
 
@@ -317,11 +330,11 @@ def judge(a: argparse.Namespace) -> None:
     from step1_teacher_eval_audit import MODELS, stop_rules
     from vllm import SamplingParams
 
-    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"], "reads": ["H", "J", "N", "K"]}[a.what]; arms = [k for k in arms if k in (a.only or arms)]; few = D["shots"] if a.what in ("shots", "reads") else {}
+    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"], "reads": ["J", "K", "N", "H"]}[a.what]; arms = [k for k in arms if k in (a.only or arms)]; few = D["shots"] if a.what in ("shots", "reads") else {}
     if all([there(out / f"judged_{k}.json.gz", ps) for k in arms]):
         return print("JUDGED BEFORE")
     files = {} if twin or few else {k: str(Path(a.dir) / f) for k, f in (WITHOUT if a.what == "without" else FILES).items() if k in arms}
-    e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs or (128 if ps[0]["id"].startswith("gsm8k") else 64), max_model_len=CAP + (max([SHOT_ROOM, *(D["room"][k] + 8 for k in arms if a.what == "reads")]) if few else 2048), enable_prefix_caching=True, seed=0)
+    e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs or (128 if ps[0]["id"].startswith("gsm8k") else 32 if a.what == "reads" and a.host == "llama" else 64), max_model_len=CAP + (max([SHOT_ROOM, *(D["room"][a.host][k] + 8 for k in arms if a.what == "reads")]) if few else 2048), enable_prefix_caching=True, seed=0)
 
     def nll(arm: str | None) -> float:
         o = e.generate([{"prompt_token_ids": q["ids"]} for q in D["check"]], SamplingParams(temperature=0, max_tokens=1, prompt_logprobs=0), lora_request=arm)
@@ -332,8 +345,9 @@ def judge(a: argparse.Namespace) -> None:
         if k in "SB" and now > 0.8 * base or k == "P" and abs(now - base) < 1e-3:
             raise SystemExit(f"{k}: the engine does not run this adapter")
         if not there(out / f"judged_{k}.json.gz", ps):
-            part = out / f"judged_{k}.part.json.gz"; how = [SamplingParams(**({"temperature": 1.0, "top_p": 0.95, "seed": p["n"]} if a.sampled else {"temperature": 0}), max_tokens=CAP, **stop_rules("abel", rl if twin else host)) for p in ps]  # an answer that is asked again after a lost card gets the same random numbers
-            save(out / f"judged_{k}.json.gz", rows(ps, answers(e, arm, [few.get(k, "") + p["prompt"] for p in ps], how, ps, part, D["check"][0]["ids"][0], f"{MODELS[rl if twin else host]} {files.get(k, 'plain')} {'sampled' if a.sampled else 'greedy'} {a.dtype} {CAP}"))); part.unlink(missing_ok=True)
+            rules = stop_rules("abel", rl if twin else host); made_from = hashlib.sha256((few.get(k, "") + repr(sorted(rules.items()))).encode() + (Path(files[k]).read_bytes() if k in files and Path(files[k]).exists() else b"")).hexdigest()[:16]
+            part = out / f"judged_{k}.part.json.gz"; how = [SamplingParams(**({"temperature": 1.0, "top_p": 0.95, "seed": p["n"]} if a.sampled else {"temperature": 0}), max_tokens=CAP, **rules) for p in ps]  # an answer that is asked again after a lost card gets the same random numbers
+            save(out / f"judged_{k}.json.gz", rows(ps, answers(e, arm, [few.get(k, "") + p["prompt"] for p in ps], how, ps, part, D["check"][0]["ids"][0], f"{MODELS[rl if twin else host]} {files.get(k, 'plain')} {'sampled' if a.sampled else 'greedy'} {a.dtype} {CAP} {made_from}"))); part.unlink(missing_ok=True)
         s = [x["samples"][0] for x in load(out / f"judged_{k}.json.gz")]; print(f"JUDGED {k}: {100 * np.mean([x['right'] for x in s]):.1f}% right, {np.mean([x['n_tokens'] for x in s]):.0f} tokens, cut off {100 * np.mean([x['finish'] == 'length' for x in s]):.1f}%", flush=True)
     print("JUDGEEND", flush=True)
 
@@ -408,12 +422,12 @@ if __name__ == "__main__":
     p = sub.add_parser("problems"); p.set_defaults(run=problems); p.add_argument("rounds"); p.add_argument("out")
     p = sub.add_parser("shots"); p.set_defaults(run=shots); p.add_argument("problems"); p.add_argument("out")
     p = sub.add_parser("reads"); p.set_defaults(run=reads); p.add_argument("problems", help="with the two pages F and G"); p.add_argument("file"); p.add_argument("out")
-    p = sub.add_parser("reading"); p.set_defaults(run=reading); p.add_argument("problems"); p.add_argument("old"); p.add_argument("new")
+    p = sub.add_parser("reading"); p.set_defaults(run=reading); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("old"); p.add_argument("new")
     p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out")
     p = sub.add_parser("install"); p.set_defaults(run=install); p.add_argument("file"); p.add_argument("host", choices=HOSTS)
     p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
     p = sub.add_parser("gsm"); p.set_defaults(run=gsm); p.add_argument("problems", help="a file whose check answers are in this family's tokens"); p.add_argument("out")
-    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots", "reads")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, help="usually 64, and 128 for the short answers of GSM8K")
+    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots", "reads")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, help="usually 64, 128 for the short answers of GSM8K, 32 for the long pages in Llama")
     p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out")
     x = ap.parse_args(); x.run(x)

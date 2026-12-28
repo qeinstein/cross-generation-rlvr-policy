@@ -70,20 +70,38 @@ def test_pages_of_examples(tmp_path, monkeypatch):
     of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), what="shots", dir=None, dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=None))
     assert [x for x in seen if x[1] != "check"] == [(None, "four of ours\n\nq"), (None, "four known\n\nq")] and (tmp_path / "judged_F.json.gz").exists() and (tmp_path / "judged_G.json.gz").exists()
 
-    P = of.load(tmp_path / "P.json"); P["shots"] |= {k: f"page {k}\n\n" for k in "HJKN"}; P["room"] = {"H": 10, "J": 20, "K": 9000, "N": 30}; of.save(tmp_path / "R.json", P); seen.clear(); room = []
+    P = of.load(tmp_path / "P.json"); P["shots"] |= {k: f"page {k}\n\n" for k in "HJKN"}; P["room"] = {"llama": {"H": 10, "J": 20, "K": 9000, "N": 30}}; of.save(tmp_path / "R.json", P); seen.clear(); room = []
     monkeypatch.setattr(native_adapter, "build_llm", lambda *x, **kw: room.append(kw["max_model_len"]) or Shots(*x, **kw))
     for only in ("HJN", "K"):
         of.judge(N(problems=str(tmp_path / "R.json"), out=str(tmp_path / "new"), what="reads", dir=None, dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=only))
-    assert [x[1] for x in seen if x[1] != "check"] == [f"page {k}\n\nq" for k in "HJNK"] and room == [2048 + 4096, 2048 + 9008]
+    assert [x[1] for x in seen if x[1] != "check"] == [f"page {k}\n\nq" for k in "JNHK"] and room == [2048 + 4096, 2048 + 9008]
 
     def say(**right):
         for k, n in right.items():
             of.save(tmp_path / f"judged_{k}.json.gz", [{"id": str(i), "samples": [{"right": i < n, "finish": "stop", "text": f"\\boxed{{{7 if i < n else 8}}}"}]} for i in range(1000)])
         return of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path)))["holds under both"]["5. more than a page of examples"]
     assert say(A=100, S=300, P=100, R=250, F=200, G=220) == ["S"] and say(G=260) == "not shown" and say(F=300, G=100) == "not shown" and say(F=100, S=130) == "not shown"
-    for k, n in dict(H=150, J=300, K=100, N=200).items():
-        of.save(tmp_path / "new" / f"judged_{k}.json.gz", [{"id": str(i), "samples": [{"right": i < n, "finish": "stop", "text": f"\\boxed{{{7 if i < n else 8}}}"}]} for i in range(1000)])
-    v = of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new")))["kinder"]; assert v["right"]["J"] == 30 and v["minus"]["J - N"][0] == 10 and v["minus"]["J - F"][0] == 20 and v["minus"]["K - F"][0] == 0 and 7 < v["minus"]["J - N"][1] < 9
+
+    def pages(host="llama", turn=False, **right):
+        """`right` of 1,000, one after another; a pair (from, to) puts them elsewhere."""
+        for f in (tmp_path / "new").glob("judged_*"):
+            f.unlink()
+        for k, n in right.items():
+            lo, hi = n if isinstance(n, tuple) else (0, n); xs = [{"id": str(i), "samples": [{"right": lo <= i < hi, "finish": "stop", "text": f"\\boxed{{{7 if lo <= i < hi else 8}}}"}]} for i in range(1000)]
+            of.save((tmp_path if k in "AFRS" else tmp_path / "new") / f"judged_{k}.json.gz", xs[::-1] if turn else xs)
+        return of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new"), host=host))
+    r = pages(H=150, J=300, K=100, N=200, F=100); v = r["kinder"]; assert v["right"]["J"] == 30 and v["minus"]["J - N"][0] == 10 and v["minus"]["J - F"][0] == 20 and v["minus"]["K - F"][0] == 0 and 7 < v["minus"]["J - N"][1] < 9
+    rule = lambda r: list(r["rule"].values())  # noqa: E731
+    assert rule(r) == ["yes", ["J"], "yes", "yes", "build the adapter that only reads"] and rule(pages(J=300, K=100, N=200, turn=True)) == rule(r)
+    assert rule(pages(J=120, K=229, N=100, F=200)) == ["no", [], "no", "no", "this route stops"]
+    assert rule(pages(J=120, K=234, N=100, F=200)) == ["yes", ["K"], "no", "no", "one better page may be made, on other problems, and tested once"]
+    assert rule(pages(J=120, K=235, N=90)) == ["yes", ["K"], "yes", "yes", "build the adapter that only reads"]
+    assert rule(pages(J=210)) == ["open", [], "open", "open", "wait for the other page"] and rule(pages(J=234)) == ["yes", ["J"], "open", "open", "wait for the other page"]
+    assert rule(pages(J=(400, 640), K=100, N=235))[:3] == ["no", [], "yes"]  # 4 more, but on other problems: the interval holds zero
+    assert rule(pages("mistral", J=134, N=130, F=127)) == ["no", [], "yes", "no"] and rule(pages("mistral", J=133, N=100, F=127)) == ["no", [], "no", "yes"] and rule(pages("mistral", J=130, N=130, F=100)) == ["yes", ["J"], "yes", "no"]
+    xs = of.load(tmp_path / "new" / "judged_J.json.gz"); of.save(tmp_path / "new" / "judged_J.json.gz", [*xs, xs[0]])
+    with pytest.raises(AssertionError, match="each once"):
+        of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new"), host="mistral"))
 
 
 def test_another_family(tmp_path, monkeypatch):
