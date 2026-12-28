@@ -6,3 +6,10 @@ CHECK A: the Qwen model's answers cost 0.555 a token, 0.555 without a file
 JUDGED A: 9.2% right, 1068 tokens, cut off 46.6%
 CHECK R: the Qwen model's answers cost 0.764 a token, 0.764 without a file
 JUDGED R: 16.9% right, 512 tokens, cut off 15.8%
+CHECK F: the Qwen model's answers cost 0.555 a token, 0.555 without a file
+JUDGED F: 19.9% right, 669 tokens, cut off 12.1%
+CHECK G: the Qwen model's answers cost 0.555 a token, 0.555 without a file
+JUDGED G: 16.9% right, 463 tokens, cut off 14.6%
+TRAINER A: 0.555, the engine said 0.555
+TRAINER S: 0.144, the engine said 0.144
+TRAINER P: 0.479, the engine said 0.479

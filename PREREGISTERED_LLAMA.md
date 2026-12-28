@@ -78,3 +78,14 @@ Neon (high) read R's and S's answers to 150 random problems (`research/gadget_de
 - Carried over to all 1,004: S about 27, R about 26 to 27. **They are level.** My "near 23" for R was wrong.
 - The rule's statement 3 holds under both automatic markings, as written. After this correction the interval of S - R reaches about -5, below the allowed -3. So the honest sentence is **"about as good as normal RL", not "at least as good", and not "better"**.
 - They win on different problems (kinder marking, 1,004): both right 153, only S 120, only R 103, neither 628.
+
+## Statement 5: more than a page of examples (2026-12-28, 01:20)
+| Arm | Original marking | Kinder marking | Cut off | My guess |
+|---|---|---|---|---|
+| F four of the file's own answers in the prompt | 19.9 | 19.4 | 12.1% | 19 |
+| G the four published examples | 16.9 | 17.4 | 14.6% | 17 |
+
+S - F = **+7.6 [4.2, 11.0]** (original) and **+7.8 [4.4, 11.2]** (kinder); S - G = +10.6 [7.2, 13.9] and +9.8 [6.4, 13.1]. **5 holds for S under both markings.**
+- Four examples alone lift plain Llama from 9.2 / 14.1 to about 19.5. So 5 to 11 points of S's gain are manners (order, a box, stopping), and 7 to 8 points come on top of that, only by training on the file.
+- Llama's own normal RL beats the page by 6.1 [2.9, 9.3] under the kinder marking and not under the original one (-3.0 [-6.2, 0.2]).
+- Not tried: more than four examples, or the page and the file together.
