@@ -168,11 +168,12 @@ def kinder(text: str, gold: str, finish: str) -> int:
     return 0
 
 
-NEXT = r"(?:\n\s*\n\W*(?:Another\s+)?(?:Problem|Question|Exercise|Example|Q)|\n\W*(?:Another\s+)?(?:Problem|Question|Exercise|Example(?=\s*\d)))\s*\d*\s*[:.]"  # the model invents another problem after its answer
+NEXT = r"(?:\n\s*\n\W*(?:Another\s+)?(?:Problem|Question|Exercise|Example(?=\s*\d)|Q)|\n\W*(?:Another\s+)?(?:Problem|Question|Exercise|Example(?=\s*\d)))\s*\d*\s*[:.]"  # the model invents another problem after its answer
 LETTER = r"(?im)(?:^|(?<=[.!?]\s))\W*(?:(?:hence|therefore|so|thus)\W+)?(?:the )?(?:correct |final )*(?:answer|option|choice)\s*(?:is|:)*\s*(?:option )?\(?[A-E]\)?\W*$"  # an invented multiple choice
 PLAIN = r"(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?|\.\d+"
 NUMBER = rf"(?:(?<![\w)\]}}%.$])-)?(?:\$\s?-?)?(?:{PLAIN})(?:\s?/\s?(?:{PLAIN})(?![\d,]*\.?\d*\s?/))?"
-VERB = r"\b(?<!which )(?:is|are|was|were|be|has|have|had|equals?|gets?|got|pays?|paid|costs?|earns?|earned|makes?|made|needs?|takes?|took|spends?|spent|saves?|saved|sells?|sold|buys?|bought|reads?|eats?|ate|uses?|used|receives?|received|gives?|gave|owes?|weighs?|walks?|runs?|drives?)\b"
+VERB = r"\b(?<!which )(?<!to )(?:is|are|was|were|be|has|have|had|equals?|gets?|got|pays?|paid|costs?|earns?|earned|makes?|made|needs?|takes?|took|spends?|spent|saves?|saved|sells?|sold|buys?|bought|reads?|eats?|ate|uses?|used|receives?|received|gives?|gave|owes?|weighs?|walks?|runs?|drives?|needed|baked|collected|travels?|travell?ed|won|wins?|worked|works?|holds?|walked|ran|drove|weighed|owed|finish(?:es|ed))\b"
+LINK = r"(?:\brounds?(?: up| down| off)? to\b|\b(?<!which )(?:is|are|was|were|equals?)\b(?=\W+(?:[a-z]+\W+){0,2}\d)|,[^\d,]*" + VERB + ")"  # after "= 12" only these start a new statement: "when q = 15 is 10", "1 dozen = 12, so he has 24"
 SAID = r"answer is|answer\s*:"
 
 
@@ -183,10 +184,11 @@ def number_said(text: str, finish: str) -> float | None:
     money signs, units, brackets with side remarks and invented further problems do not matter."""
     from src.eval_harness.math_grader_v2 import extract_boxed
 
-    t = text.replace("\u2212", "-").replace("\\!", "").replace("{,}", ",").replace("\\$", "$").replace("**", "").replace("\\%", "%")
-    t = re.sub(r"(?<=\d)\\[, ](?=\d{3}(?!\d))", ",", t); t = re.sub(r"(?<=\d):00\b", "", t); t = re.sub(r"([=:{(]|\bis)[ \t]*-[ \t]+(?=[$\d.])", r"\1 -", t)
+    t = text.replace("\u2212", "-").replace("\\!", "").replace("{,}", ",").replace("\\$", "$").replace("**", "").replace("\\%", "%"); t = re.sub(r"\\boxed\s+\{", r"\\boxed{", t)
+    t = re.sub(r"(?<=\d)\\[, ](?=\d{3}(?!\d))", ",", t); t = re.sub(r"(?<=\d):00\b", "", t); t = re.sub(r"([=:{(#]|\bis)[ \t]*-[ \t]+(?=[$\d.])", r"\1 -", t)
     t = re.sub(r"\b(cm|mm|km|m|ft|in|yd|mi|inches|feet|meters|miles|yards|units)\s*\}?\s*\^\s*\{?[23]\}?", r"\1", t)
-    t = re.sub(r"(\d*)\s*\\[dt]?frac\s*(?:\{\s*(-?)\s*\$?([\d,.]+)\s*\}\s*\{\s*([\d,.]+)\s*\}|()(\d)(\d))", lambda m: (lambda sign, x, y: f"{float(m[1]) + float(x) / float(y):.9g}" if m[1] and re.fullmatch(r"\d+", x + y) and float(y) else f"{m[1]} {sign}{x}/{y}")(m[2] or "", m[3] or m[6], m[4] or m[7]), t)
+    t = re.sub(r"(\d*)\s*\\[dt]?frac\s*(?:\{\s*(-?)\s*\$?([\d,.]+)\s*\}\s*\{\s*([\d,.]+)\s*\}|()(\d)(\d))", lambda m: (lambda sign, x, y: f"{float(m[1]) + float(x) / float(y):.9g}" if m[1] and re.fullmatch(r"\d+", x + y) and float(y) else f"{m[1]} {sign}{x}/{y}" if m[1] else f"{sign}{x}/{y}")(m[2] or "", m[3] or m[6], m[4] or m[7]), t)
+    t = re.sub(r"(?<![\d/.])(\d+) (\d)/(\d)(?![\d/])", lambda m: f"{int(m[1]) + int(m[2]) / int(m[3]):.9g}" if 0 < int(m[2]) < int(m[3]) else m[0], t); t = re.sub(r"(?:\$|= ?)\d{1,3}(?: \d{3})+(?!\d)", lambda m: m[0].replace(" ", ""), t)
     parts = re.search(NEXT, t, re.I); first = t[: parts.start()] if parts else t; t = re.sub(LETTER, "", first if re.search(r"\d", first) else t)
 
     def value(x: str) -> float | None:
@@ -199,24 +201,25 @@ def number_said(text: str, finish: str) -> float | None:
     def last(part: str) -> float | None:
         part = re.sub(r"\\[()\[\]]", " ", part); bare = re.sub(r"\([^()]*\)", " ", part); part = bare if re.search(NUMBER, bare) else part
         after = part.rsplit("=", 1)[-1] if "=" in part else ""; after = after if re.search(NUMBER, after) else ""; use = after or part; found = re.findall(NUMBER, use)
-        told = [m for v in re.finditer(VERB, use, re.I) if (m := re.search(NUMBER, use[v.end():]))]
+        told = [m for v in re.finditer(LINK if after else VERB, use, re.I) if (m := re.search(NUMBER, use[v.end():]))]
         return value(told[-1][0]) if told else value(found[0 if after else -1]) if found else None
 
     def stated(rest: str) -> float | None:
         """After "answer is": a number that stands right there, unless a calculation follows; else as in any sentence."""
-        if re.match(r"\s*\n", rest) and len([x for x in rest.splitlines() if re.search(r"\d", x)]) > 1 and not re.match(rf"[\s:*$\\(\[]*{NUMBER}[^\w\n]*(?:\n|$)", rest):
-            return last([x for x in rest.splitlines() if re.search(r"\d", x)][-1]) if finish != "length" else None  # "Answer:" as a heading over the whole solution
+        head, *more = rest.lstrip(" :*").split("\n"); numbered = [x for x in more if re.search(r"\d", x)]
+        if not re.search(r"\d", head) and len(numbered) > 1 and not re.match(rf"[\s*$\\(\[]*{NUMBER}(?:\W*[a-zA-Z]+)?\W*$", numbered[0]):
+            return last(numbered[-1]) if finish != "length" else None  # "Answer:" as a heading over the whole solution
         for sentence in re.split(r"(?<=[.!?])\s+|\n", re.split(r"\n\s*\n", rest.lstrip(" :*\n"), maxsplit=1)[0]):
             if re.search(r"\d", sentence):
                 bare = re.sub(r"\([^()]*\)", " ", re.sub(r"\\[()\[\]]", " ", sentence)); m = re.match(rf"[\s:*$]*?({NUMBER})", bare)
-                return value(m[1]) if m and "=" not in bare else last(sentence)
+                return value(m[1]) if m and not re.match(r"[^,;.=]*(?:=|\\times|[+*/\u00d7\u00f7-]\s*\$?\d)", bare[m.end():]) else last(sentence)
         return None
     boxes = [m.start() for m in re.finditer(r"\\boxed", t)]
     for i, j in reversed(list(zip(boxes, [*boxes[1:], len(t)]))):
         inside = extract_boxed(t[i:j]) or next(iter(re.findall(rf"^\\boxed\s+({NUMBER})", t[i:j])), "")
         if inside.strip():
             m = re.findall(NUMBER, inside.rsplit("=", 1)[-1]) or re.findall(NUMBER, inside); return value(m[0]) if m else None
-    if m := re.findall(rf"(?m)(?<!#)####(?!#)[ \t]*({NUMBER})(?![.):]\s+\w)", t):
+    if m := re.findall(rf"(?m)(?<!#)####(?!#)[ \t]*({NUMBER})(?![\d,.]*\d)(?![.):][ \t]+\w)", t):
         return value(m[-1])
     for m in reversed(list(re.finditer(SAID, t, re.I))):
         if not re.match(r"\s*(?:100\s*%\s*)?(?:correct|right|verified)", t[m.end():], re.I) and (x := stated(t[m.end():])) is not None:
@@ -233,9 +236,11 @@ def files_of(host: str) -> dict[str, str]:
     return FILES if host == "llama" else {"S": FILES["S"], **WITHOUT}  # P needs a byte-level tokenizer and did not work in Llama
 
 
-def answers(e, arm: str | None, prompts: list[str], params: list, ps: list[dict], part: Path, start: int, every: float = 120) -> list[dict]:
-    """generate(), but what is finished is written to `part` every two minutes and is not asked again: a lost card costs minutes, not the arm."""
-    have = {x["id"]: x for x in load(part)} if part.exists() else {}; assert set(have) <= {p["id"] for p in ps}, f"{part} is about other problems"
+def answers(e, arm: str | None, prompts: list[str], params: list, ps: list[dict], part: Path, start: int, how: str, every: float = 120, block: int = 32) -> list[dict]:
+    """generate(), but finished answers are written to `part` every two minutes and are not asked again: a lost card costs minutes, not the arm.
+    Only whole blocks of neighbouring problems are kept. Kept one by one, the short answers would stay and the long ones would be drawn again."""
+    old = load(part) if part.exists() else {"how": how, "rows": []}; assert old["how"] == how, f"{part} was made with other settings: {old['how']}, now {how}"
+    have = {x["id"]: x for x in old["rows"]}; assert set(have) <= {p["id"] for p in ps}, f"{part} is about other problems"
     left = [i for i, p in enumerate(ps) if p["id"] not in have]; engine = getattr(e, "llm_engine", None); order: dict[str, int] = {}; t = [time.time()]; print(f"{part.name}: {len(have)} answers are there, {len(left)} to go", flush=True)
 
     def raw(p: dict, o) -> dict:
@@ -253,7 +258,7 @@ def answers(e, arm: str | None, prompts: list[str], params: list, ps: list[dict]
                 if o.finished:
                     p = ps[order[str(o.request_id)]]; have[p["id"]] = raw(p, o)
             if time.time() - t[0] > every:
-                save(part, list(have.values())); t[0] = time.time()
+                whole = [b for b in (ps[i:i + block] for i in range(0, len(ps), block)) if all(p["id"] in have for p in b)]; save(part, {"how": how, "rows": [have[p["id"]] for b in whole for p in b]}); t[0] = time.time()
             return done
         engine.add_request, engine.step = adding, stepping
     try:
@@ -286,7 +291,7 @@ def judge(a: argparse.Namespace) -> None:
             raise SystemExit(f"{k}: the engine does not run this adapter")
         if not there(out / f"judged_{k}.json.gz", ps):
             part = out / f"judged_{k}.part.json.gz"; how = [SamplingParams(**({"temperature": 1.0, "top_p": 0.95, "seed": p["n"]} if a.sampled else {"temperature": 0}), max_tokens=CAP, **stop_rules("abel", rl if twin else host)) for p in ps]  # an answer that is asked again after a lost card gets the same random numbers
-            save(out / f"judged_{k}.json.gz", rows(ps, answers(e, arm, [few.get(k, "") + p["prompt"] for p in ps], how, ps, part, D["check"][0]["ids"][0]))); part.unlink(missing_ok=True)
+            save(out / f"judged_{k}.json.gz", rows(ps, answers(e, arm, [few.get(k, "") + p["prompt"] for p in ps], how, ps, part, D["check"][0]["ids"][0], f"{MODELS[rl if twin else host]} {files.get(k, 'plain')} {'sampled' if a.sampled else 'greedy'} {a.dtype} {CAP}"))); part.unlink(missing_ok=True)
         s = [x["samples"][0] for x in load(out / f"judged_{k}.json.gz")]; print(f"JUDGED {k}: {100 * np.mean([x['right'] for x in s]):.1f}% right, {np.mean([x['n_tokens'] for x in s]):.0f} tokens, cut off {100 * np.mean([x['finish'] == 'length' for x in s]):.1f}%", flush=True)
     print("JUDGEEND", flush=True)
 
@@ -344,7 +349,7 @@ def decide(a: argparse.Namespace, mark, keep: dict | None = None) -> dict:
     d = {f"{x} - {y}": {"points": round(float((v[x] - v[y]).mean()), 2), "ci": q(v[x] - v[y])} for x, y in ("RA", "SA", "PA", "SR", "PR", "PS", "BA", "SB", "BR", *(("FA", "GA", "SF", "SG", "PF", "PG", "RF", "RG") if page else ())) if x in arms and y in arms}; ok = lambda k, need: float((v[k[0]] - v[k[-1]]).mean()) >= need and low(k) > 0  # noqa: E731
     if keep is not None:
         keep.update({k: (float((v[k[0]] - v[k[-1]]).mean()), float(low(k))) for k in d})
-    rl = ok("R - A", 5); new = getattr(a, "host", "llama") != "llama"; works = {k: (rl or new) and ok(f"{k} - A", 5) for k in "SP" if k in arms}  # in the later families 2, 5 and 6 are read even without a yardstick
+    rl = ok("R - A", 5); new = getattr(a, "host", "llama") != "llama" or "P" not in arms; works = {k: (rl or new) and ok(f"{k} - A", 5) for k in "SP" if k in arms}  # in the later families 2, 5 and 6 are read even without a yardstick
     res = {"problems": len(ids), "right": {k: {"judged": round(float(x.mean()), 1), "ci": q(x), "cut off": cut[k], "with a box": box[k]} for k, x in v.items()}, "minus": d, "1. normal RL helps here": "yes" if rl else "no yardstick",
            "2. a file carries across families": [k for k in works if works[k]] or "not shown", "3. as good as normal RL": [k for k in works if rl and works[k] and low(f"{k} - R") > -3] or "not shown", "4. our method is what does it": "yes" if works.get("P") and ok("P - S", 3) else "not shown"}
     if page:

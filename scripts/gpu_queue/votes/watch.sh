@@ -11,8 +11,8 @@ while :; do
   while read -r m f; do
     t=$O/${f#out/}; [ "$(md5sum < $t 2>/dev/null | cut -c1-32)" = $m ] && continue
     mkdir -p "$(dirname $t)"; rm -f $D/wt_$END/now; timeout 200 colab download -s $S /content/vt/$f $D/wt_$END/now </dev/null >/dev/null 2>&1; [ -e $D/wt_$END/now ] || { bad=$((bad+1)); continue; }
-    case $f in out/log/*|out/progress*) mv -f $D/wt_$END/now $t;; *.part.json.gz) gzip -t $D/wt_$END/now 2>/dev/null && mv -f $D/wt_$END/now $t;; *) [ "$(md5sum < $D/wt_$END/now | cut -c1-32)" = $m ] && mv -f $D/wt_$END/now $t || bad=$((bad+1));; esac
+    case $f in out/log/*|out/progress*) mv -f $D/wt_$END/now $t;; *.part.json.gz) gzip -t $D/wt_$END/now 2>/dev/null && mv -f $D/wt_$END/now $t || bad=$((bad+1));; *) [ "$(md5sum < $D/wt_$END/now | cut -c1-32)" = $m ] && mv -f $D/wt_$END/now $t || bad=$((bad+1));; esac
   done < <(grep -E '^[0-9a-f]{32}  out/' <<<"$o")
   n=$(sed -n '/^---/,$p' <<<"$o" | grep -E " done|ready" | tail -1); [ -n "$n" ] && [ "$n" != "$last" ] && { echo "$n"; last=$n; }
-  grep -qE "(^|[0-9]s )($END|FAILED)" <<<"$o" && [ $bad = 0 ] && { cat $D/last_$END.txt; grep -qE "(^|[0-9]s )FAILED" <<<"$o" && exit 1; break; }; sleep 90
+  grep -qE "^([0-9:]+ [0-9]+s )?($END|FAILED)" <<<"$o" && [ $bad = 0 ] && { cat $D/last_$END.txt; grep -qE "^([0-9:]+ [0-9]+s )?FAILED" <<<"$o" && exit 1; break; }; sleep 90
 done

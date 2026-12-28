@@ -120,7 +120,11 @@ def test_home_ground(tmp_path):
                        "#### Step 3: Total\n5 + 13 = 18.\nThe answer is 18.": 18, "5 + 13 = 18\n#### Final Answer\nThe answer is 18.": 18, "The value of $p$ when $q=15$ is $10$.": 10, "The answer is 18 eggs (since 1 dozen = 12 eggs, plus 6).": 18,
                        "Since 1 dozen = 12, he has 24 eggs.": 24, "The area is 36 m^2.": 36, "He finishes at 2:00 PM.": 2, "He has 18 eggs left after 3 days.": 18, "x = 18, which is 3 more than 15": 18, "Answer:\nTom has 3 apples.\nHe buys 15 more.\nSo he has 18 apples.": 18,
                        "The answer is: After 3 days, she earns $18.": 18, "The answer is 18. This answer is 100% right.": 18, "Put it in \\boxed{}. 5 + 13 = 18. The answer is 18.": 18, "So \\boxed{18}. Again: \\boxed{18": 18, "\\boxed{1\\,200}": 1200,
-                       "The answer is 36/1.5.": 24, "\\boxed{1\\frac{1}{2}}": 1.5, "\\boxed{\\frac{-36}{2}}": -18, "So x = - 5.": -5, "18 in all.\n\nAnother problem: Tom has 5. The answer is 5.": 18, "It is 18, so \\boxed{\\infty}": None, "Total is -$-5": None}.items():
+                       "The answer is 36/1.5.": 24, "\\boxed{1\\frac{1}{2}}": 1.5, "\\boxed{\\frac{-36}{2}}": -18, "So x = - 5.": -5, "18 in all.\n\nAnother problem: Tom has 5. The answer is 5.": 18, "It is 18, so \\boxed{\\infty}": None, "Total is -$-5": None,
+                       # the third: found on GSM8K's own worked solutions, which must be marked right without their last line
+                       "#### 18.\nHope this helps!": 18, "#### 10. Step 1: Add\n5 + 13 = 18.\nThe answer is 18.": 18, "It will take her 120/24 = 5 hours to read 120 pages.": 5, "42 - 24 = 18 coconuts after he sold 24 of them.": 18, "18 eggs are 350 - 332 = 18 eggs sold on the 4th day.": 18,
+                       "She needed 18 spoons to make 16 muffins.": 18, "Answer: Let's think.\n3 + 5 = 8.\n8 + 10 = 18.": 18, "Answer:\n18 eggs\nCheck: 18 / 2 = 9.": 18, "The answer is 18, since 18 / 2 = 9.": 18, "\\boxed{-\\frac{36}{2}}": -18, "Step 1: Try.\n\nExample: For n = 2, we get 4.\n\nSo it is 18.": 18,
+                       "It is $400 000 - $282 000 = $118 000.": 118000, "It is 1 1/2.": 1.5, "So \\boxed {18}.\nCheck: 18 / 2 = 9.": 18, "32/96*100% = 33.3%, which rounds down to 33%": 33}.items():
         assert n(text, "stop") == want, text
     assert n("#### Case 21: ABBB", "length") is None and n("5+5=10 and", "length") is None and n("The answer is 10. The", "length") == 10 and n("no digits", "stop") is None and of.number_right("so 1,200", "1200", "stop")
     of.save(tmp_path / "P.json", {"problems": [{"id": f"gsm8k_test_{i}", "gold": "7"} for i in range(1000)]})
@@ -159,13 +163,15 @@ def test_a_lost_card_costs_minutes(tmp_path):
                 out += [o for o in self.llm_engine.step() if o.finished]
             return sorted(out, key=lambda o: int(o.request_id))
     ps = [{"id": f"p{i}", "n": i, "gold": "7"} for i in range(12)]; prompts, how, part = [f"q{i}" for i in range(12)], [f"seed {i}" for i in range(12)], tmp_path / "judged_S.part.json.gz"
-    whole = of.answers(LLM(8), "S", prompts, how, ps, tmp_path / "none.json.gz", 1)
+    whole = of.answers(LLM(8), "S", prompts, how, ps, tmp_path / "none.json.gz", 1, "greedy")
     assert [x["text"] for x in whole] == [f"q{i} seed {i}" for i in range(12)] and [x["n"] for x in whole] == list(range(12)) and not (tmp_path / "none.json.gz").exists()
     first = LLM(95, dies_after=5); step = first.llm_engine.step
     with pytest.raises(RuntimeError):
-        of.answers(first, "S", prompts, how, ps, part, 1, every=-1)
-    assert {x["id"] for x in of.load(part)} == {f"p{i}" for i in range(7, 12)} and first.llm_engine.step == step
-    again = LLM(3); assert of.answers(again, "S", prompts, how, ps, part, 1) == whole and again.llm_engine.asked == prompts[:7]
+        of.answers(first, "S", prompts, how, ps, part, 1, "greedy", every=-1, block=2)
+    assert [x["id"] for x in of.load(part)["rows"]] == [f"p{i}" for i in range(8, 12)] and first.llm_engine.step == step
+    again = LLM(3); assert of.answers(again, "S", prompts, how, ps, part, 1, "greedy") == whole and again.llm_engine.asked == prompts[:8]
     with pytest.raises(AssertionError):
-        of.answers(LLM(0), "S", prompts[:5], how[:5], ps[:5], part, 1)
+        of.answers(LLM(0), "S", prompts[:5], how[:5], ps[:5], part, 1, "greedy")
+    with pytest.raises(AssertionError, match="other settings"):
+        of.answers(LLM(0), "S", prompts, how, ps, part, 1, "sampled")
     assert of.rows(ps, whole)[3]["samples"][0] | {"right": 0} == {"text": "q3 seed 3", "n_tokens": 2, "finish": "stop", "right": 0}
