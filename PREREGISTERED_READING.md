@@ -55,3 +55,5 @@ Colab gave an L4 at 20:27, before the second Kaggle job was sent. The L4 reads L
 **N is in (23:36), so this run decides.** N, the same 14 problems answered by the model before its RL: 19.2 / 19.0, cut off 17.8%. J - N = +0.3 [-2.5, 3.1] / 0.0 [-2.7, 2.7]: **3 fails too.** From a page, nothing of the RL gets across that could be measured. All three parts fail; the read-only route is closed.
 
 The L4 goes on with GSM8K first (it was last), because that now says most about the trained file. The pages for Mistral come at the end.
+
+**H (4 of J), 2026-12-29 00:10:** 20.2 / 19.7, H - F = +0.3 [-2.6, 3.2]: it does not matter which four examples are shown. All numbers: `results/llama_reads/verdict.json`.
