@@ -70,11 +70,20 @@ def test_pages_of_examples(tmp_path, monkeypatch):
     of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), what="shots", dir=None, dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=None))
     assert [x for x in seen if x[1] != "check"] == [(None, "four of ours\n\nq"), (None, "four known\n\nq")] and (tmp_path / "judged_F.json.gz").exists() and (tmp_path / "judged_G.json.gz").exists()
 
+    P = of.load(tmp_path / "P.json"); P["shots"] |= {k: f"page {k}\n\n" for k in "HJKN"}; P["room"] = {"H": 10, "J": 20, "K": 9000, "N": 30}; of.save(tmp_path / "R.json", P); seen.clear(); room = []
+    monkeypatch.setattr(native_adapter, "build_llm", lambda *x, **kw: room.append(kw["max_model_len"]) or Shots(*x, **kw))
+    for only in ("HJN", "K"):
+        of.judge(N(problems=str(tmp_path / "R.json"), out=str(tmp_path / "new"), what="reads", dir=None, dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=only))
+    assert [x[1] for x in seen if x[1] != "check"] == [f"page {k}\n\nq" for k in "HJNK"] and room == [2048 + 4096, 2048 + 9008]
+
     def say(**right):
         for k, n in right.items():
             of.save(tmp_path / f"judged_{k}.json.gz", [{"id": str(i), "samples": [{"right": i < n, "finish": "stop", "text": f"\\boxed{{{7 if i < n else 8}}}"}]} for i in range(1000)])
         return of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path)))["holds under both"]["5. more than a page of examples"]
     assert say(A=100, S=300, P=100, R=250, F=200, G=220) == ["S"] and say(G=260) == "not shown" and say(F=300, G=100) == "not shown" and say(F=100, S=130) == "not shown"
+    for k, n in dict(H=150, J=300, K=100, N=200).items():
+        of.save(tmp_path / "new" / f"judged_{k}.json.gz", [{"id": str(i), "samples": [{"right": i < n, "finish": "stop", "text": f"\\boxed{{{7 if i < n else 8}}}"}]} for i in range(1000)])
+    v = of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new")))["kinder"]; assert v["right"]["J"] == 30 and v["minus"]["J - N"][0] == 10 and v["minus"]["J - F"][0] == 20 and v["minus"]["K - F"][0] == 0 and 7 < v["minus"]["J - N"][1] < 9
 
 
 def test_another_family(tmp_path, monkeypatch):
