@@ -112,7 +112,8 @@ def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool 
     class BuiltInAdapter(Base):
         def load_weights(self, weights):
             loaded = super().load_weights(weights)
-            attach(self, rank)
+            if paths:  # without files there is nothing to add
+                attach(self, rank)
             if host_embed:
                 from src.eval_harness.rast_vllm import embeddings_to_host
 

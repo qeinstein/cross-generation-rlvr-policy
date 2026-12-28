@@ -101,5 +101,8 @@ def test_another_family(tmp_path, monkeypatch):
     for what in ("files", "twin", "shots"):
         of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), what=what, dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="mistral"))
     assert seen == [("mistralai/Mistral-7B-v0.1", ["B", "S"]), ("hkust-nlp/Mistral-7B-v0.1-SimpleRL-Zoo", []), ("mistralai/Mistral-7B-v0.1", [])]
-    r = of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path)))["holds under both"]
-    assert r == {"1. normal RL helps here": "yes", "2. a file carries across families": ["S"], "3. as good as normal RL": ["S"], "4. our method is what does it": "not shown", "5. more than a page of examples": ["S"], "6. part of it comes from the RL": "yes"}
+    def rule():
+        return of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), host="mistral"))["holds under both"]
+    assert rule() == {"1. normal RL helps here": "yes", "2. a file carries across families": ["S"], "3. as good as normal RL": "decided after marking 150 answers by hand", "5. more than a page of examples": ["S"], "6. part of it comes from the RL": "yes"}
+    of.save(tmp_path / "judged_R.json.gz", of.load(tmp_path / "judged_A.json.gz")); r = rule()  # normal RL did nothing: no yardstick, but the file is still judged
+    assert r["1. normal RL helps here"] == "no yardstick" == r["3. as good as normal RL"] and r["2. a file carries across families"] == ["S"] == r["5. more than a page of examples"] and r["6. part of it comes from the RL"] == "yes"

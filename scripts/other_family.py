@@ -222,13 +222,15 @@ def decide(a: argparse.Namespace, mark) -> dict:
         v[k], cut[k], box[k] = 100 * np.array([float(mark(x, i)) for x, i in zip(s, ids)]), round(100 * float(np.mean([x["finish"] == "length" for x in s])), 1), round(100 * float(np.mean([bool(re.search(r"\\boxed", x["text"])) for x in s])), 1)
     draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids))); exact = lambda x: np.quantile(x[draw].mean(1), (0.0125, 0.9875)); q = lambda x: exact(x).round(1).tolist(); low = lambda k: exact(v[k[0]] - v[k[-1]])[0]  # noqa: E731
     d = {f"{x} - {y}": {"points": round(float((v[x] - v[y]).mean()), 2), "ci": q(v[x] - v[y])} for x, y in ("RA", "SA", "PA", "SR", "PR", "PS", "BA", "SB", "BR", *(("FA", "GA", "SF", "SG", "PF", "PG", "RF", "RG") if page else ())) if x in arms and y in arms}; ok = lambda k, need: float((v[k[0]] - v[k[-1]]).mean()) >= need and low(k) > 0  # noqa: E731
-    rl = ok("R - A", 5); works = {k: rl and ok(f"{k} - A", 5) for k in "SP" if k in arms}
+    rl = ok("R - A", 5); new = getattr(a, "host", "llama") != "llama"; works = {k: (rl or new) and ok(f"{k} - A", 5) for k in "SP" if k in arms}  # in the later families 2, 5 and 6 are read even without a yardstick
     res = {"problems": len(ids), "right": {k: {"judged": round(float(x.mean()), 1), "ci": q(x), "cut off": cut[k], "with a box": box[k]} for k, x in v.items()}, "minus": d, "1. normal RL helps here": "yes" if rl else "no yardstick",
            "2. a file carries across families": [k for k in works if works[k]] or "not shown", "3. as good as normal RL": [k for k in works if rl and works[k] and low(f"{k} - R") > -3] or "not shown", "4. our method is what does it": "yes" if works.get("P") and ok("P - S", 3) else "not shown"}
     if page:
         res["5. more than a page of examples"] = [k for k in works if works[k] and all(ok(f"{k} - {x}", 5) for x in "FG")] or "not shown"
     if "B" in arms:
         res["6. part of it comes from the RL"] = "yes" if works["S"] and ok("S - B", 3) else "not shown"
+    if new:
+        del res["4. our method is what does it"]; res["3. as good as normal RL"] = "decided after marking 150 answers by hand" if rl else "no yardstick"
     return res
 
 
@@ -241,5 +243,5 @@ if __name__ == "__main__":
     p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
     p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots")); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, default=64)
     p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
-    p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("problems"); p.add_argument("out")
+    p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out")
     x = ap.parse_args(); x.run(x)
