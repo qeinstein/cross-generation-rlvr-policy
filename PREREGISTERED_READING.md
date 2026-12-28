@@ -35,3 +35,7 @@ An agent (Neon High) checked the test on the built files: no example is among th
 - The rule is unchanged. The mark of 23.5 in 2 comes from bf16 runs. If the new F differs from the old one (19.9 / 19.4) by 2 points or more under either marking, normal RL (R) is run in float16 too, and the mark becomes that R under the kinder marking plus 1 (what hand marking added) minus 3.
 - This run decides. The same pages come once more in bf16 at the end of the Colab queue; that is a repeat and does not replace it. Mistral stays on Colab.
 - The first Kaggle job (20:30) crashed while the engine warmed up, before any answer: the engine's own way of adding numbers over two T4s fails there. The next job uses NCCL for that and the engine's own Llama code, as on Colab. If the engine does not get to the check, the job tries it without prepared graphs, then with the Transformers code. All five pages are always read by the same one.
+
+## An L4 after all (20:35, still before any answer)
+
+Colab gave an L4 at 20:27, before the second Kaggle job was sent. The L4 reads Llama's pages first, in bf16, and they are compared with the finished F, as first planned. **The run that first has J, K and N complete decides**; the other one is a repeat and is reported beside it. Which one that is depends on the cards, not on any score.
