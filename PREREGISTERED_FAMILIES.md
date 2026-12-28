@@ -59,3 +59,10 @@ Share right on the 1,004 problems. Files: `results/families/mistral/`. Engine an
 
 **Under both markings: 1 yes, 2 yes, 5 yes (just: 5.2 where 5 was needed), 6 yes.** The file works in a second family.
 3 is open: it waits for the marking by hand and for the second reading. S - R must not be quoted before that, because R loses many answers to endless repeating.
+
+### Marked by hand, greedy (2026-12-28, 08:56)
+Neon (high) read R's and S's answers to 150 random problems and every one of R's, S's and A's cut-off answers in which the right result might stand (`research/gadget_dec27/10_neon_mistral_check.md`). I read all disputed ones on the 150 and agree; two decimal answers of R were counted right in its favour.
+- On the 150: R 16.7%, S 23.3%, S - R = +6.7 [-1.3, 14.7] (95%).
+- Right although cut off, all 1,004: R 28 of 702, S 0 of 161, A 8 of 666. R mostly gets stuck on the way or repeats a wrong result.
+- Best estimate for all 1,004: **R 13.4, S 18.1, A 6.9; S - R = +4.7 [1.3, 8.4]** (97.5%).
+**Statement 3 holds in the greedy reading, even with S ahead.** It is said only if the second reading, with the makers' settings, agrees.

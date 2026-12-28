@@ -1,0 +1,1064 @@
+[
+  {
+    "id": "math_train_6896",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_2767",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_86",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_341",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3854",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7416",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5918",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6692",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2412",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5521",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6464",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4850",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2792",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false,
+    "reason": "R: orig missed unboxed ordered pair (2, -2); kinder right"
+  },
+  {
+    "id": "math_train_6997",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5010",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7169",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6476",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6043",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false,
+    "reason": "R: cut off after stating and repeating final 'the mean is 10.'; orig right, kinder missed cut-off"
+  },
+  {
+    "id": "math_train_1632",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1048",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3089",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_152",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4668",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2807",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1848",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_419",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3728",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5911",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5648",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_6013",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2928",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3856",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7280",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5719",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7299",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_690",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4566",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_5564",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3217",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_6507",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false,
+    "reason": "R: cut off after stating and repeating '2.4 pounds' (= 12/5); orig hit truncated '2.', kinder missed cut-off"
+  },
+  {
+    "id": "math_train_520",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5361",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5492",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1208",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6815",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_3425",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5078",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5513",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4660",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2718",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5038",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false,
+    "reason": "R: kinder FP matched intermediate 0.00818181... on penultimate line while final stated result is 1; orig right"
+  },
+  {
+    "id": "math_train_619",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1769",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2611",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_537",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4082",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5349",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3910",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6091",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_6886",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_4390",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6018",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6503",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false,
+    "reason": "R: orig grabbed trailing '6' in 'It has 6 divisors.' after stating final answer 12; kinder right"
+  },
+  {
+    "id": "math_train_6458",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2266",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3284",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4910",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4197",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1176",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_752",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1335",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6856",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3576",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_6762",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4726",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3445",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6686",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1898",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7301",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3541",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6699",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6622",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6179",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_730",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1824",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4658",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true,
+    "reason": "S: orig FP grabbed truncated denominator 3 inside cut-off loop; kinder right"
+  },
+  {
+    "id": "math_train_6720",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2898",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_773",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6223",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1440",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5699",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_6126",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_587",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2688",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2576",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5947",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1690",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7137",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_721",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_3159",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5974",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_747",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false,
+    "reason": "S: both missed valid inverse f^{-1}(y) = -y/5 + 4/5 written in y instead of x"
+  },
+  {
+    "id": "math_train_4008",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_192",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_172",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5485",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7292",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true,
+    "reason": "R: cut off after reaching 2\\pi and repeating 6.283185307179586; orig right, kinder missed cut-off"
+  },
+  {
+    "id": "math_train_6657",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5457",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5206",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_662",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3707",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_57",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false,
+    "reason": "R: orig FP grabbed 1 from cut-off equation loop '$x-7 = x+1...$'; kinder right"
+  },
+  {
+    "id": "math_train_3161",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2514",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_5144",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_5099",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false,
+    "reason": "R: cut off after stating and repeating 'So, the remainder is 1.'; orig right, kinder missed cut-off"
+  },
+  {
+    "id": "math_train_4421",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5295",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3273",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5151",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1251",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false,
+    "reason": "R: orig missed unboxed ordered pair (1, 7); kinder right"
+  },
+  {
+    "id": "math_train_638",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3959",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_5049",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_3960",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5872",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4857",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1421",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_5565",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4498",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3925",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_295",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4774",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2092",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7340",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4369",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4818",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_490",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": true,
+    "S_cut_off": false,
+    "reason": "R: cut off after reaching x = 20/3 and repeating '(6.666666666666666, 0)'; both missed cut-off"
+  },
+  {
+    "id": "math_train_144",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7189",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1947",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_1178",
+    "R": 1,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_2056",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_310",
+    "R": 0,
+    "S": 1,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_3769",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": true
+  },
+  {
+    "id": "math_train_6674",
+    "R": 1,
+    "S": 0,
+    "R_cut_off": false,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_4947",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  },
+  {
+    "id": "math_train_7294",
+    "R": 0,
+    "S": 0,
+    "R_cut_off": true,
+    "S_cut_off": false
+  }
+]
