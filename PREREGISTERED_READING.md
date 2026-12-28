@@ -51,3 +51,7 @@ Colab gave an L4 at 20:27, before the second Kaggle job was sent. The L4 reads L
 | S, the trained file | 27.5 / 27.2 | | 18.6% |
 
 **1 fails: neither page beats four examples. 2 fails: the best page has 19.9, the mark was 23.5.** By the rule this route stops: an adapter that only keeps what the model has read in a page like these cannot match normal RL in Llama. N can only answer 3 and changes nothing about that. The Kaggle run goes on as the repeat.
+
+**N is in (23:36), so this run decides.** N, the same 14 problems answered by the model before its RL: 19.2 / 19.0, cut off 17.8%. J - N = +0.3 [-2.5, 3.1] / 0.0 [-2.7, 2.7]: **3 fails too.** From a page, nothing of the RL gets across that could be measured. All three parts fail; the read-only route is closed.
+
+The L4 goes on with GSM8K first (it was last), because that now says most about the trained file. The pages for Mistral come at the end.
