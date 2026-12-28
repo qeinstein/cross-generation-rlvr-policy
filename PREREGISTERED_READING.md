@@ -1,4 +1,4 @@
-# How far does a model get that only reads? (rule, written 2026-12-28, 17:00, before any answer)
+# How far does a model get that only reads? (rule, written 2026-12-28, 16:50, before any answer)
 
 **Why.** The owner wants an adapter that is only added, with no training by the receiver. The one thing every model family takes in is text. A model can read a page once and keep what it read (its stored keys and values) as an adapter, or a formula can turn that into weights. Both only copy what the page does. So the page is the upper limit, and it has to be known before anything is built.
 **Known.** Four worked examples in front of the question, nothing trained (F): 19.9 / 19.4 in Llama, 12.7 / 12.1 in Mistral. Normal RL (R): 16.9 / 25.5 in Llama, by hand 26 to 27; 12.3 / 11.2 in Mistral, by hand 13.4.

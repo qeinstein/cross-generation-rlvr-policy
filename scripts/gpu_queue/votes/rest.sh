@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What was left when Colab ended the card after 24 hours (2026-12-28, 11:08), on a fresh card: the rest of sampled.sh and all of gsm.sh, the comparisons with normal RL first (PREREGISTERED_FAMILIES.md).
-# First of all the pages of PREREGISTERED_READING.md (added 2026-12-28, 17:05).
+# First of all the pages of PREREGISTERED_READING.md (added 2026-12-28, 16:50).
 # Runs in /content/rest (scripts/ src/ problems and gsm files, {mistral,llama}/q4_sft{,base}_s42.pt), writes /content/vt/out/{mistral,llama}_{t1,gsm,gsm_t1}; answers that are there already are kept, also those of an arm that was cut short (judged_X.part.json.gz, written every two minutes). Started again it goes on where it was.
 cd /content/rest || exit 1; O=/content/vt/out; mkdir -p $O/log; exec 9>.lock_rest; flock -n 9 || { echo "already running"; exit 0; }
 [ ! -e $O/progress_rest ] || mv $O/progress_rest $O/progress_rest.$(date +%s)
