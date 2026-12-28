@@ -66,3 +66,13 @@ Neon (high) read R's and S's answers to 150 random problems and every one of R's
 - Right although cut off, all 1,004: R 28 of 702, S 0 of 161, A 8 of 666. R mostly gets stuck on the way or repeats a wrong result.
 - Best estimate for all 1,004: **R 13.4, S 18.1, A 6.9; S - R = +4.7 [1.3, 8.4]** (97.5%).
 **Statement 3 holds in the greedy reading, even with S ahead.** It is said only if the second reading, with the makers' settings, agrees.
+
+## Second reading in Mistral, with the makers' settings (R, S and A: 2026-12-28, 10:45)
+| Arm | Original | Kinder | Cut off |
+|---|---|---|---|
+| R its own normal RL | 12.1 | 11.4 | **64.4%** |
+| **S** file | 15.4 | 15.2 | 9.8% |
+| A plain | 4.4 | 6.2 | 4.8% |
+
+S - R = +3.4 [0.5, 6.4] and +3.9 [1.0, 6.8]. Corrected by the hand marks' error rates from the greedy reading (R +2.2, S +0.7) the kinder difference is about **+2.4**, above -3.
+**So the endless repeating is a habit of the published RL model and not of our settings, and statement 3 holds in both readings: in Mistral the file is about as good as normal RL.** B, F and G follow.
