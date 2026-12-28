@@ -16,6 +16,7 @@ j(){ local f=$1 kind=$2 t="" p=problems_$1.json; case $kind in gsm*) p=gsm_$f.js
   set -- python -u scripts/other_family.py judge $p $d $3 --host $f --dir $f ${4:+--only $4} $t
   "$@" >> $O/log/rest 2>&1 || { say "$name once more"; sleep 20; "$@" >> $O/log/rest 2>&1; } || die "$name: $(grep -E 'Error|does not run|about other' $O/log/rest | tail -n 1 | cut -c1-300)"; say "$name done"; }
 j llama t1 files SA; wait $more || die "download of the other models"
-for k in gsm gsm_t1; do for f in mistral llama; do j $f $k twin; j $f $k files SA; done; done
-for k in gsm gsm_t1 t1; do j mistral $k files B; j llama $k without; done; j mistral t1 shots; j llama t1 shots
-for f in mistral llama; do for k in t1 gsm gsm_t1; do p=gsm_$f.json; [ $k = t1 ] && p=problems_$f.json; d=$O/${f}_$k; python scripts/other_family.py verdict $p $d --host $f > $d/verdict.json.tmp 2>> $O/log/rest || die "verdict $f $k"; mv $d/verdict.json.tmp $d/verdict.json; done; done; say RESTEND
+G="gsm gsm_t1"; [ ! -e no_gsm ] || G=""  # no_gsm: Kaggle runs GSM8K
+for k in $G; do for f in mistral llama; do j $f $k twin; j $f $k files SA; done; done
+for k in $G t1; do j mistral $k files B; j llama $k without; done; j mistral t1 shots; j llama t1 shots
+for f in mistral llama; do for k in t1 $G; do p=gsm_$f.json; [ $k = t1 ] && p=problems_$f.json; d=$O/${f}_$k; python scripts/other_family.py verdict $p $d --host $f > $d/verdict.json.tmp 2>> $O/log/rest || die "verdict $f $k"; mv $d/verdict.json.tmp $d/verdict.json; done; done; say RESTEND
