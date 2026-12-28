@@ -166,10 +166,10 @@ def judge(a: argparse.Namespace) -> None:
     from step1_teacher_eval_audit import MODELS, stop_rules
     from vllm import SamplingParams
 
-    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"]}[a.what]; few = D["shots"] if a.what == "shots" else {}
+    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"]}[a.what]; arms = [k for k in arms if k in (a.only or arms)]; few = D["shots"] if a.what == "shots" else {}
     if all([there(out / f"judged_{k}.json.gz", ps) for k in arms]):
         return print("JUDGED BEFORE")
-    files = {} if twin or few else {k: str(Path(a.dir) / f) for k, f in (WITHOUT if a.what == "without" else FILES).items()}
+    files = {} if twin or few else {k: str(Path(a.dir) / f) for k, f in (WITHOUT if a.what == "without" else FILES).items() if k in arms}
     e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs, max_model_len=CAP + (SHOT_ROOM if few else 2048), enable_prefix_caching=True, seed=0)
 
     def nll(arm: str | None) -> float:
@@ -181,7 +181,7 @@ def judge(a: argparse.Namespace) -> None:
         if k in "SB" and now > 0.8 * base or k == "P" and abs(now - base) < 1e-3:
             raise SystemExit(f"{k}: the engine does not run this adapter")
         if not there(out / f"judged_{k}.json.gz", ps):
-            r = e.generate([few.get(k, "") + p["prompt"] for p in ps], SamplingParams(temperature=0, max_tokens=CAP, **stop_rules("abel", rl if twin else host)), lora_request=arm); start = D["check"][0]["ids"][0]; assert all(o.prompt_token_ids[0] == start != o.prompt_token_ids[1] for o in r); save(out / f"judged_{k}.json.gz", rows(ps, r))  # one start token, as in training
+            r = e.generate([few.get(k, "") + p["prompt"] for p in ps], SamplingParams(**({"temperature": 1.0, "top_p": 0.95} if a.sampled else {"temperature": 0}), max_tokens=CAP, **stop_rules("abel", rl if twin else host)), lora_request=arm); start = D["check"][0]["ids"][0]; assert all(o.prompt_token_ids[0] == start != o.prompt_token_ids[1] for o in r); save(out / f"judged_{k}.json.gz", rows(ps, r))  # one start token, as in training
         s = [x["samples"][0] for x in load(out / f"judged_{k}.json.gz")]; print(f"JUDGED {k}: {100 * np.mean([x['right'] for x in s]):.1f}% right, {np.mean([x['n_tokens'] for x in s]):.0f} tokens, cut off {100 * np.mean([x['finish'] == 'length' for x in s]):.1f}%", flush=True)
     print("JUDGEEND", flush=True)
 
@@ -241,7 +241,7 @@ if __name__ == "__main__":
     p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out")
     p = sub.add_parser("install"); p.set_defaults(run=install); p.add_argument("file"); p.add_argument("host", choices=HOSTS)
     p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
-    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots")); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, default=64)
+    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, default=64)
     p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out")
     x = ap.parse_args(); x.run(x)

@@ -28,3 +28,10 @@ Same 1,004 problems, greedy, at most 2,048 tokens, bfloat16, Colab L4, both mark
 **What it cannot show.** Two families are not "any". Qwen's RL model is much better at maths than both; a model that is already better than the teacher would be pulled down (seen on 2026-12-23: Llama's RL answers in Qwen3-1.7B, about 30 against a base in the 60s). The method is training on stored answers, which is published; this test is about whether the thing works, not about novelty.
 
 **My guess before the run:** A 6, S 19, B 15, R 17, F 13, G 12 (kinder marking: R 21). Chance of 2: 90%, of 3: 55%, of 5: 55%, of 6: 55%.
+
+## A second reading, with the makers' own test settings (written 2026-12-28, 08:45, before any sampled answer of these arms)
+**Why.** With the one likeliest word taken each time (greedy), Mistral's normal-RL version is cut off in 69.9% of its answers: it repeats a line until the end (7 read by eye). Plain Mistral does so in 66.3%, S in 16.0%. The makers of the RL versions test with temperature 1.0 and top-p 0.95, which breaks such loops. So the greedy test may be too hard on R and too kind to S.
+**What.** All arms (A, S, B, R, F, G) of **both** families once more, one answer per problem, temperature 1.0, top-p 0.95, everything else as before. P is left out. R, S and A run first. Script `sampled.sh`, results in `results/families/{mistral,llama}_t1`.
+**Rule.** Both readings are reported. "About as good as normal RL" is said for a family only if it holds in **both**: in the sampled reading the kinder marking's S - R, corrected by the hand marks' error rates, must be above -3 and its interval must reach zero or more. For 2, 5 and 6 the greedy reading decides, as fixed before, and the sampled one is printed beside it; if it disagrees, the claim is made only "for greedy answers".
+**Known when writing this:** the greedy scores under the original marking for Mistral (A 5.9, S 17.9, B 12.7, R 12.3, F 12.7), and for Llama all arms.
+**My guess (original marking):** Mistral R 15, S 14, A 3, B 9, F 8, G 8; Llama R 20, S 23, A 5, B 17, F 13, G 12.

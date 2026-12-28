@@ -32,13 +32,13 @@ def test_steps(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=lambda **k: k)); monkeypatch.setattr(native_adapter, "build_llm", Fake)
     of.save(tmp_path / "P.json", {"problems": [{"id": f"p{i}", "n": 4224 + i, "gold": "7", "prompt": "q"} for i in range(40)], "check": [{"ids": [128000, 1, 2, 3], "p_len": 2}]})
     for what in ("files", "twin", "files"):
-        of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "o"), what=what, dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="llama"))
+        of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "o"), what=what, dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=None))
     assert [c for c in Fake.calls if c[2] == 40] == [(of.HOST, "S", 40), (of.HOST, "P", 40), (of.HOST, None, 40), (of.TWIN, None, 40)]
     r = of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "o")))["as written in the rule"]; assert {k: v["judged"] for k, v in r["right"].items()} == {"A": 0, "S": 100, "P": 0, "R": 100} and r["right"]["P"]["cut off"] == 100
     assert r["1. normal RL helps here"] == "yes" and r["2. a file carries across families"] == ["S"] == r["3. as good as normal RL"] and r["4. our method is what does it"] == "not shown"
     (tmp_path / "o" / "judged_S.json.gz").unlink(); monkeypatch.setitem(Fake.cost, "S", 1.0)
     with pytest.raises(SystemExit, match="S: the engine"):
-        of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "o"), what="files", dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="llama"))
+        of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "o"), what="files", dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=None))
 
 
 def test_rule(tmp_path):
@@ -67,7 +67,7 @@ def test_pages_of_examples(tmp_path, monkeypatch):
             seen.append((lora_request, prompts[0] if isinstance(prompts[0], str) else "check")); return super().generate(prompts, params, lora_request)
     monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=lambda **k: k)); monkeypatch.setattr(native_adapter, "build_llm", Shots)
     of.save(tmp_path / "P.json", {"problems": [{"id": str(i), "n": 4224 + i, "gold": "7", "prompt": "q"} for i in range(1000)], "check": [{"ids": [128000, 1, 2, 3], "p_len": 2}], "shots": {"F": "four of ours\n\n", "G": "four known\n\n"}})
-    of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), what="shots", dir=None, dtype="x", memory=0.9, max_seqs=1, host="llama"))
+    of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), what="shots", dir=None, dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=None))
     assert [x for x in seen if x[1] != "check"] == [(None, "four of ours\n\nq"), (None, "four known\n\nq")] and (tmp_path / "judged_F.json.gz").exists() and (tmp_path / "judged_G.json.gz").exists()
 
     def say(**right):
@@ -95,12 +95,16 @@ def test_another_family(tmp_path, monkeypatch):
         def generate(self, prompts, params, lora_request=None):
             if isinstance(prompts[0], dict):
                 return super().generate(prompts, params, lora_request)
+            assert (params["temperature"], params.get("top_p")) == ((1.0, 0.95) if self.model.endswith("Zoo") else (0, None))
             return [N(prompt_token_ids=[1, 5], outputs=[N(text="\\boxed{7}" if lora_request == "S" or self.model.endswith("Zoo") and i % 2 else "\\boxed{8}", token_ids=[1], finish_reason="stop")]) for i, _ in enumerate(prompts)]
     monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=lambda **k: k)); monkeypatch.setattr(native_adapter, "build_llm", Two)
     of.save(tmp_path / "P.json", {"problems": [{"id": str(i), "n": 4224 + i, "gold": "7", "prompt": "q"} for i in range(100)], "check": [{"ids": [1, 1, 2, 3], "p_len": 2}], "shots": {"F": "f", "G": "g"}})
     for what in ("files", "twin", "shots"):
-        of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), what=what, dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="mistral"))
+        of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), what=what, dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="mistral", sampled=what == "twin", only=None))
     assert seen == [("mistralai/Mistral-7B-v0.1", ["B", "S"]), ("hkust-nlp/Mistral-7B-v0.1-SimpleRL-Zoo", []), ("mistralai/Mistral-7B-v0.1", [])]
+    of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "part"), what="files", dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="mistral", sampled=False, only="SA"))
+    assert seen.pop() == ("mistralai/Mistral-7B-v0.1", ["S"]) and sorted(x.name for x in (tmp_path / "part").iterdir()) == ["judged_A.json.gz", "judged_S.json.gz"]
+
     def rule():
         return of.verdict(N(problems=str(tmp_path / "P.json"), out=str(tmp_path), host="mistral"))["holds under both"]
     assert rule() == {"1. normal RL helps here": "yes", "2. a file carries across families": ["S"], "3. as good as normal RL": "decided after marking 150 answers by hand", "5. more than a page of examples": ["S"], "6. part of it comes from the RL": "yes"}
