@@ -54,6 +54,11 @@ def token_bytes(tok) -> list[bytes | None]:
     Kept per tokenizer, because reading a vocabulary takes half a second and this is asked for every answer: do not change the list."""
     dec, added = _byte_decoder(), set(tok.added_tokens_decoder)
     out: list[bytes | None] = [None] * (max(tok.get_vocab().values()) + 1)
+    if "<0x0A>" in tok.get_vocab():  # SentencePiece (Mistral 7B): a space is written as U+2581, a lone byte as <0xNN>
+        for s, i in tok.get_vocab().items():
+            if i not in added:
+                out[i] = bytes([int(s[3:5], 16)]) if len(s) == 6 and s.startswith("<0x") else s.replace("\u2581", " ").encode()
+        return out
     for s, i in tok.get_vocab().items():
         if i not in added or s in ("Ċ", "ĉ"):
             if any(c not in dec for c in s):

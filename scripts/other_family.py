@@ -1,4 +1,4 @@
-"""Qwen's RL as a small file in Llama-3.1-8B, against Llama's own normal RL (PREREGISTERED_LLAMA.md)
+"""Qwen's RL as a small file in another family, against that family's own normal RL (PREREGISTERED_LLAMA.md, PREREGISTERED_FAMILIES.md)
 
   python scripts/other_family.py problems ROUNDS.json OUT.json      # laptop: the judged problems with Llama's prompt, and stored answers for a check
   python scripts/other_family.py judge P.json OUT files --dir DIR   # GPU, vLLM: S, P and A (DIR holds q4_sft_s42.pt and q4_port_s42.pt)
@@ -7,6 +7,11 @@
   python scripts/other_family.py shots P.json SHOTS.json            # laptop: P.json with the two sets of four examples
   python scripts/other_family.py judge SHOTS.json OUT shots         # GPU, vLLM: F and G, plain Llama that sees four examples first
   python scripts/other_family.py verdict P.json OUT                 # anywhere
+
+Another family than Llama (--host mistral with judge and check):
+  python scripts/other_family.py texts OUT.json.gz                  # laptop: THE FILE. Questions and answers as plain text, after RL (S) and before (B)
+  python scripts/other_family.py install FILE.json.gz mistral       # anywhere: the same texts in the new model's own tokens, for compile_v2.py fit
+  python scripts/other_family.py problems_for P.json mistral OUT    # anywhere: the judged problems, with the check answers in its tokens
 """
 import argparse
 import json
@@ -21,7 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 from votes import CAP, load, save, there  # noqa: E402
 
+HOSTS = {"llama": ("llama_8b", "rl_llama_8b"), "mistral": ("mistral_7b", "rl_mistral_7b")}
 HOST, TWIN, FILES, WITHOUT = "NousResearch/Meta-Llama-3.1-8B", "hkust-nlp/Llama-3.1-8B-SimpleRL-Zoo", {"S": "q4_sft_s42.pt", "P": "q4_port_s42.pt"}, {"B": "q4_sftbase_s42.pt"}
+CACHE = "cache_rollouts_teacher_f16_s42_m2048_n1024.pt"
 SHOT_ROOM = 4096  # tokens for four examples and the problem
 
 
@@ -59,6 +66,56 @@ def shots(a: argparse.Namespace) -> None:
     judged = {norm(p["prompt"]): p["id"] for p in D["problems"]}; same = [judged[norm(x)] for x in (*mine, *G) if norm(x) in judged]
     long = max(len(tok(out[k] + p["prompt"]).input_ids) for k in out for p in D["problems"]); assert long <= SHOT_ROOM, long
     save(Path(a.out), D | {"shots": out}); print({k: len(tok(v).input_ids) for k, v in out.items()}, "tokens of examples; longest prompt", long, "; examples that are judged problems:", same)
+
+
+def texts(a: argparse.Namespace) -> None:
+    """The gadget file itself: what Llama was trained on, as text that any family can read."""
+    import torch
+    from transformers import AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(HOST); out = {}
+    for k, pair in (("S", "7b_llama8b"), ("B", "7b_llama8b_base")):
+        c = torch.load(ROOT / "results/adapters_v2" / pair / CACHE, map_location="cpu", weights_only=False); out[k] = []
+        for s in c["seqs"]:
+            ids = s["ids"].tolist(); q, g = ids[1:s["p_len"]], ids[s["p_len"]:]; end = g[-1] == tok.eos_token_id; assert ids[0] == tok.bos_token_id and c["prompt"] == "simplerl"
+            x = {"id": c["problem_ids"][s["prompt_idx"]], "n": s["prompt_idx"], "prompt": tok.decode(q), "answer": tok.decode(g[:-1] if end else g), "ends": end}
+            assert tok(x["prompt"], add_special_tokens=False).input_ids == q and tok(x["answer"], add_special_tokens=False, split_special_tokens=True).input_ids == (g[:-1] if end else g); out[k].append(x)
+    save(Path(a.out), out); print({k: (len(v), sum(x["ends"] for x in v)) for k, v in out.items()}, "answers and how many end by themselves;", round(Path(a.out).stat().st_size / 1e6, 2), "MB")
+
+
+def in_tokens(tok, prompt: str, answer: str) -> tuple[list[int], list[int]]:
+    """Prompt and answer cut into the new model's tokens as one text, so that the answer starts as the model itself would start it."""
+    p, both = tok(prompt).input_ids, tok(prompt + answer).input_ids; assert both[:len(p)] == p and p[0] == tok.bos_token_id and not set(both[1:]) & set(tok.all_special_ids), prompt[:80]
+    return p, both[len(p):]
+
+
+def install(a: argparse.Namespace) -> None:
+    import torch
+    from src.compiler.cross_shift import own_stop
+    from step1_teacher_eval_audit import MODELS
+    from transformers import AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(MODELS[HOSTS[a.host][0]]); D = load(Path(a.file))
+    for k, end in (("S", ""), ("B", "_base")):
+        seqs = []
+        for x in D[k]:
+            p, g = in_tokens(tok, x["prompt"], x["answer"]); g += [own_stop(tok)] if x["ends"] else []; seqs.append({"ids": torch.tensor(p + g), "p_len": len(p), "g_len": len(g), "prompt_idx": x["n"]})
+        ids = [None] * 1024
+        for x in D[k]:
+            ids[x["n"]] = x["id"]
+        out = ROOT / "results/adapters_v2" / f"7b_{HOSTS[a.host][0].replace('_', '')}{end}" / CACHE; out.parent.mkdir(parents=True, exist_ok=True); torch.save({"seqs": seqs, "problem_ids": ids, "wall_sec": 0.0, "prompt": "simplerl", "adapter_sha": None}, out)
+        print(out.parent.name, len(seqs), "answers,", sum(q["g_len"] for q in seqs), "tokens, longest", max(len(q["ids"]) for q in seqs))
+
+
+def problems_for(a: argparse.Namespace) -> None:
+    from step1_teacher_eval_audit import MODELS
+    from transformers import AutoTokenizer
+
+    D = load(Path(a.problems)); old, tok = AutoTokenizer.from_pretrained(HOST), AutoTokenizer.from_pretrained(MODELS[HOSTS[a.host][0]]); check = []
+    for q in D["check"]:
+        ids = q["ids"]; p, g = in_tokens(tok, old.decode(ids[1:q["p_len"]]), old.decode(ids[q["p_len"]:], skip_special_tokens=True)); check.append({"ids": p + g, "p_len": len(p)})
+    long = [max(len(tok(few + p["prompt"]).input_ids) for p in D["problems"]) for few in ("", D["shots"]["F"], D["shots"]["G"])]; assert long[0] <= 2048 and max(long) <= SHOT_ROOM, long
+    save(Path(a.out), D | {"check": check}); print("longest prompt plain, F, G:", long, "tokens;", len(check), "answers for the check")
 
 
 def rows(ps: list[dict], outs: list) -> list[dict]:
@@ -100,16 +157,20 @@ def kinder(text: str, gold: str, finish: str) -> int:
     return 0
 
 
+def files_of(host: str) -> dict[str, str]:
+    return FILES if host == "llama" else {"S": FILES["S"], **WITHOUT}  # P needs a byte-level tokenizer and did not work in Llama
+
+
 def judge(a: argparse.Namespace) -> None:
     from src.eval_harness.native_adapter import build_llm
-    from step1_teacher_eval_audit import stop_rules
+    from step1_teacher_eval_audit import MODELS, stop_rules
     from vllm import SamplingParams
 
-    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; arms = {"twin": ["R"], "files": ["S", "P", "A"], "without": ["B"], "shots": ["F", "G"]}[a.what]; few = D["shots"] if a.what == "shots" else {}
+    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"]}[a.what]; few = D["shots"] if a.what == "shots" else {}
     if all([there(out / f"judged_{k}.json.gz", ps) for k in arms]):
         return print("JUDGED BEFORE")
     files = {} if twin or few else {k: str(Path(a.dir) / f) for k, f in (WITHOUT if a.what == "without" else FILES).items()}
-    e = build_llm(TWIN if twin else HOST, files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs, max_model_len=CAP + (SHOT_ROOM if few else 2048), enable_prefix_caching=True, seed=0)
+    e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs, max_model_len=CAP + (SHOT_ROOM if few else 2048), enable_prefix_caching=True, seed=0)
 
     def nll(arm: str | None) -> float:
         o = e.generate([{"prompt_token_ids": q["ids"]} for q in D["check"]], SamplingParams(temperature=0, max_tokens=1, prompt_logprobs=0), lora_request=arm)
@@ -120,7 +181,7 @@ def judge(a: argparse.Namespace) -> None:
         if k in "SB" and now > 0.8 * base or k == "P" and abs(now - base) < 1e-3:
             raise SystemExit(f"{k}: the engine does not run this adapter")
         if not there(out / f"judged_{k}.json.gz", ps):
-            r = e.generate([few.get(k, "") + p["prompt"] for p in ps], SamplingParams(temperature=0, max_tokens=CAP, **stop_rules("abel", "rl_llama_8b" if twin else "llama_8b")), lora_request=arm); assert all(o.prompt_token_ids[0] == 128000 != o.prompt_token_ids[1] for o in r); save(out / f"judged_{k}.json.gz", rows(ps, r))  # one start token, as in training
+            r = e.generate([few.get(k, "") + p["prompt"] for p in ps], SamplingParams(temperature=0, max_tokens=CAP, **stop_rules("abel", rl if twin else host)), lora_request=arm); start = D["check"][0]["ids"][0]; assert all(o.prompt_token_ids[0] == start != o.prompt_token_ids[1] for o in r); save(out / f"judged_{k}.json.gz", rows(ps, r))  # one start token, as in training
         s = [x["samples"][0] for x in load(out / f"judged_{k}.json.gz")]; print(f"JUDGED {k}: {100 * np.mean([x['right'] for x in s]):.1f}% right, {np.mean([x['n_tokens'] for x in s]):.0f} tokens, cut off {100 * np.mean([x['finish'] == 'length' for x in s]):.1f}%", flush=True)
     print("JUDGEEND", flush=True)
 
@@ -131,8 +192,10 @@ def check(a: argparse.Namespace) -> None:
     from src.compiler.offline_compiler import load_text_causal_lm
     from src.compiler.rank_adapter import attach_rank_adapters, load_rank_adapters
 
-    seen = dict(re.findall(r"CHECK ([ASP]): the Qwen model's answers cost ([\d.]+)", Path(a.log).read_text())); m = load_text_causal_lm(HOST, device="cuda", dtype=getattr(torch, a.dtype), attn_implementation="sdpa").eval(); ads = attach_rank_adapters(m, rank=1); bad = []
-    for k in "ASP":
+    from step1_teacher_eval_audit import MODELS
+
+    FILES = files_of(a.host); seen = dict(re.findall(r"CHECK ([ASPB]): the Qwen model's answers cost ([\d.]+)", Path(a.log).read_text())); m = load_text_causal_lm(MODELS[HOSTS[a.host][0]], device="cuda", dtype=getattr(torch, a.dtype), attn_implementation="sdpa").eval(); ads = attach_rank_adapters(m, rank=1); bad = []
+    for k in ["A", *FILES]:
         if k in FILES:
             load_rank_adapters(ads, str(Path(a.dir) / FILES[k]))
         cost = []
@@ -148,22 +211,24 @@ def check(a: argparse.Namespace) -> None:
 def verdict(a: argparse.Namespace) -> dict:
     """Both markings. A statement counts only if it holds under both."""
     gold = {p["id"]: p["gold"] for p in load(Path(a.problems))["problems"]}; both = {"as written in the rule": decide(a, lambda x, i: x["right"]), "kinder to answers without a box": decide(a, lambda x, i: kinder(x["text"], gold[i], x["finish"]))}; one, two = both.values()
-    res = both | {"holds under both": {k: one[k] if one[k] == two[k] else [x for x in one[k] if x in two[k]] or "not shown" if isinstance(one[k], list) and isinstance(two[k], list) else "not shown" for k in one if k[0] in "12345"}}
+    res = both | {"holds under both": {k: one[k] if one[k] == two[k] else [x for x in one[k] if x in two[k]] or "not shown" if isinstance(one[k], list) and isinstance(two[k], list) else "not shown" for k in one if k[0] in "123456"}}
     print(json.dumps(res, indent=1)); return res
 
 
 def decide(a: argparse.Namespace, mark) -> dict:
-    v, cut, box, ids = {}, {}, {}, None; arms = "ASPR" + "".join(k for k in "BFG" if (Path(a.out) / f"judged_{k}.json.gz").exists()); page = {"F", "G"} <= set(arms)
+    v, cut, box, ids = {}, {}, {}, None; arms = "".join(k for k in "ASPRBFG" if k in "ASR" or (Path(a.out) / f"judged_{k}.json.gz").exists()); page = {"F", "G"} <= set(arms)
     for k in arms:
         r = load(Path(a.out) / f"judged_{k}.json.gz"); now = [x["id"] for x in r]; ids = ids or now; assert now == ids and len(set(ids)) == len(ids); s = [x["samples"][0] for x in r]
         v[k], cut[k], box[k] = 100 * np.array([float(mark(x, i)) for x, i in zip(s, ids)]), round(100 * float(np.mean([x["finish"] == "length" for x in s])), 1), round(100 * float(np.mean([bool(re.search(r"\\boxed", x["text"])) for x in s])), 1)
     draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids))); exact = lambda x: np.quantile(x[draw].mean(1), (0.0125, 0.9875)); q = lambda x: exact(x).round(1).tolist(); low = lambda k: exact(v[k[0]] - v[k[-1]])[0]  # noqa: E731
-    d = {f"{x} - {y}": {"points": round(float((v[x] - v[y]).mean()), 2), "ci": q(v[x] - v[y])} for x, y in ("RA", "SA", "PA", "SR", "PR", "PS", *(("BA", "SB", "BR") if "B" in arms else ()), *(("FA", "GA", "SF", "SG", "PF", "PG", "RF", "RG") if page else ()))}; ok = lambda k, need: float((v[k[0]] - v[k[-1]]).mean()) >= need and low(k) > 0  # noqa: E731
-    rl = ok("R - A", 5); works = {k: rl and ok(f"{k} - A", 5) for k in "SP"}
+    d = {f"{x} - {y}": {"points": round(float((v[x] - v[y]).mean()), 2), "ci": q(v[x] - v[y])} for x, y in ("RA", "SA", "PA", "SR", "PR", "PS", "BA", "SB", "BR", *(("FA", "GA", "SF", "SG", "PF", "PG", "RF", "RG") if page else ())) if x in arms and y in arms}; ok = lambda k, need: float((v[k[0]] - v[k[-1]]).mean()) >= need and low(k) > 0  # noqa: E731
+    rl = ok("R - A", 5); works = {k: rl and ok(f"{k} - A", 5) for k in "SP" if k in arms}
     res = {"problems": len(ids), "right": {k: {"judged": round(float(x.mean()), 1), "ci": q(x), "cut off": cut[k], "with a box": box[k]} for k, x in v.items()}, "minus": d, "1. normal RL helps here": "yes" if rl else "no yardstick",
-           "2. a file carries across families": [k for k in works if works[k]] or "not shown", "3. as good as normal RL": [k for k in works if rl and works[k] and low(f"{k} - R") > -3] or "not shown", "4. our method is what does it": "yes" if works["P"] and ok("P - S", 3) else "not shown"}
+           "2. a file carries across families": [k for k in works if works[k]] or "not shown", "3. as good as normal RL": [k for k in works if rl and works[k] and low(f"{k} - R") > -3] or "not shown", "4. our method is what does it": "yes" if works.get("P") and ok("P - S", 3) else "not shown"}
     if page:
         res["5. more than a page of examples"] = [k for k in works if works[k] and all(ok(f"{k} - {x}", 5) for x in "FG")] or "not shown"
+    if "B" in arms:
+        res["6. part of it comes from the RL"] = "yes" if works["S"] and ok("S - B", 3) else "not shown"
     return res
 
 
@@ -171,7 +236,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(required=True)
     p = sub.add_parser("problems"); p.set_defaults(run=problems); p.add_argument("rounds"); p.add_argument("out")
     p = sub.add_parser("shots"); p.set_defaults(run=shots); p.add_argument("problems"); p.add_argument("out")
-    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots")); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, default=64)
-    p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
+    p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out")
+    p = sub.add_parser("install"); p.set_defaults(run=install); p.add_argument("file"); p.add_argument("host", choices=HOSTS)
+    p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
+    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots")); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, default=64)
+    p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("problems"); p.add_argument("out")
     x = ap.parse_args(); x.run(x)

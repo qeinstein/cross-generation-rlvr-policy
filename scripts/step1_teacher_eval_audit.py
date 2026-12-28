@@ -63,6 +63,8 @@ MODELS = {
     "rl_1.5b": "hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo",
     "llama_8b": "NousResearch/Meta-Llama-3.1-8B",
     "rl_llama_8b": "hkust-nlp/Llama-3.1-8B-SimpleRL-Zoo",
+    "mistral_7b": "mistralai/Mistral-7B-v0.1",
+    "rl_mistral_7b": "hkust-nlp/Mistral-7B-v0.1-SimpleRL-Zoo",
     "qwen35_9b": "Qwen/Qwen3.5-9B-Base",
     "qwen3_8b": "Qwen/Qwen3-8B-Base",
     "olmo_7b": "allenai/Olmo-3-1025-7B",
