@@ -11,6 +11,7 @@
 Another family than Llama (--host mistral with judge and check):
   python scripts/other_family.py texts OUT.json.gz                  # laptop: THE FILE. Questions and answers as plain text, after RL (S) and before (B)
   python scripts/other_family.py install FILE.json.gz mistral       # anywhere: the same texts in the new model's own tokens, for compile_v2.py fit
+  python scripts/other_family.py gsm P.json OUT.json                # laptop: GSM8K's test problems instead
   python scripts/other_family.py problems_for P.json mistral OUT    # anywhere: the judged problems, with the check answers in its tokens
 """
 import argparse
@@ -116,6 +117,15 @@ def problems_for(a: argparse.Namespace) -> None:
         ids = q["ids"]; p, g = in_tokens(tok, old.decode(ids[1:q["p_len"]]), old.decode(ids[q["p_len"]:], skip_special_tokens=True)); check.append({"ids": p + g, "p_len": len(p)})
     long = [max(len(tok(few + p["prompt"]).input_ids) for p in D["problems"]) for few in ("", D["shots"]["F"], D["shots"]["G"])]; assert long[0] <= 2048 and max(long) <= SHOT_ROOM, long
     save(Path(a.out), D | {"check": check}); print("longest prompt plain, F, G:", long, "tokens;", len(check), "answers for the check")
+
+
+def gsm(a: argparse.Namespace) -> None:
+    """All 1,319 test problems of GSM8K, the easy kind the RL versions of Llama and Mistral were trained on; same prompt."""
+    from datasets import load_dataset
+    from step1_teacher_eval_audit import build_prompt
+
+    out = [{"n": i, "id": f"gsm8k_test_{i}", "gold": r["answer"].rsplit("####", 1)[1].strip().replace(",", ""), "prompt": build_prompt(r["question"].strip(), "abel")} for i, r in enumerate(load_dataset("openai/gsm8k", "main", split="test"))]
+    float_ok = [float(p["gold"]) for p in out]; assert len(out) == 1319 == len(float_ok); save(Path(a.out), {"problems": out, "check": load(Path(a.problems))["check"]}); print(len(out), "problems")
 
 
 def rows(ps: list[dict], outs: list) -> list[dict]:
@@ -241,6 +251,7 @@ if __name__ == "__main__":
     p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out")
     p = sub.add_parser("install"); p.set_defaults(run=install); p.add_argument("file"); p.add_argument("host", choices=HOSTS)
     p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
+    p = sub.add_parser("gsm"); p.set_defaults(run=gsm); p.add_argument("problems", help="a file whose check answers are in this family's tokens"); p.add_argument("out")
     p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--max-seqs", type=int, default=64)
     p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out")
