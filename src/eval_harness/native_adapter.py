@@ -107,7 +107,11 @@ def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool 
     if kw.get("tensor_parallel_size", 1) > 1:  # split over several cards, each with its own process, which would not know the class below
         if paths or host_embed:
             raise ValueError("an adapter cannot be added to a model that is split over several cards")
-        return OneAdapterAtATime(LLM(model=model, compilation_config={**kw.pop("compilation_config", {}), "mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}, **kw), paths, rank)
+        # The engine's own all-reduce fails on Kaggle's T4s ("invalid argument"); NCCL does the same sum. SPLIT_ARCH names the engine's own Llama,
+        # which a plug-in has to register in every process (scripts/kaggle_reads.py): "LlamaForCausalLM" alone means the Transformers code in 0.35.
+        own = {"hf_overrides": {"architectures": [os.environ["SPLIT_ARCH"]]}} if os.environ.get("SPLIT_ARCH") else {}
+        graphs = "NONE" if os.environ.get("SPLIT_EAGER") else "FULL_DECODE_ONLY"
+        return OneAdapterAtATime(LLM(model=model, disable_custom_all_reduce=True, compilation_config={**kw.pop("compilation_config", {}), "mode": 0, "cudagraph_mode": graphs}, **own, **kw), paths, rank)
     if llama:  # the same layer names inside
         from vllm.model_executor.models.llama import LlamaForCausalLM as Base
     else:
