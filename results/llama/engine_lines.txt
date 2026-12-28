@@ -13,3 +13,5 @@ JUDGED G: 16.9% right, 463 tokens, cut off 14.6%
 TRAINER A: 0.555, the engine said 0.555
 TRAINER S: 0.144, the engine said 0.144
 TRAINER P: 0.479, the engine said 0.479
+CHECK B: the Qwen model's answers cost 0.352 a token, 0.555 without a file
+JUDGED B: 21.6% right, 695 tokens, cut off 13.2%

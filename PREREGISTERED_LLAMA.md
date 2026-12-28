@@ -89,3 +89,11 @@ S - F = **+7.6 [4.2, 11.0]** (original) and **+7.8 [4.4, 11.2]** (kinder); S - G
 - Four examples alone lift plain Llama from 9.2 / 14.1 to about 19.5. So 5 to 11 points of S's gain are manners (order, a box, stopping), and 7 to 8 points come on top of that, only by training on the file.
 - Llama's own normal RL beats the page by 6.1 [2.9, 9.3] under the kinder marking and not under the original one (-3.0 [-6.2, 0.2]).
 - Not tried: more than four examples, or the page and the file together.
+
+## Control B: the same file made from Qwen before its RL (2026-12-28, 02:25)
+B: **21.6** (original) and **21.8** (kinder), 13.2% cut off. My guess was 5 below S.
+S - B = **+5.9 [2.7, 9.1]** and **+5.4 [2.2, 8.5]**; B - A = +12.5 [9.3, 15.6] and +7.7 [4.5, 10.9]; B - R = +4.7 [1.4, 8.1] and -3.7 [-6.9, -0.4].
+- The rule's condition (S at least 3 above B, interval above zero) holds under both markings: **part of what the file carries comes from the RL.** It is the smaller part: a stronger family's answers from before RL already give about as much as a page of examples in the prompt (F 19.9 / 19.4).
+- Not separated: whether RL's part is only "more of the answers are right". One seed each.
+- **Time:** S was trained in 9 minutes on the card rented on 2026-12-23, B took 24 minutes on the L4. Say "9 to 24 minutes".
+- Engine check: training code and engine agree to 0.001 a token for A, S and P.
