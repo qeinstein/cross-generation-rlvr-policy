@@ -91,7 +91,7 @@ def test_pages_of_examples(tmp_path, monkeypatch):
             of.save((tmp_path if k in "AFRS" else tmp_path / "new") / f"judged_{k}.json.gz", xs[::-1] if turn else xs)
         return of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new"), host=host))
     r = pages(H=150, J=300, K=100, N=200, F=100); v = r["kinder"]; assert v["right"]["J"] == 30 and v["minus"]["J - N"][0] == 10 and v["minus"]["J - F"][0] == 20 and v["minus"]["K - F"][0] == 0 and 7 < v["minus"]["J - N"][1] < 9
-    rule = lambda r: list(r["rule"].values())  # noqa: E731
+    rule = lambda r: [v for k, v in r["rule"].items() if k != "compared with"]  # noqa: E731
     assert rule(r) == ["yes", ["J"], "yes", "yes", "build the adapter that only reads"] and rule(pages(J=300, K=100, N=200, turn=True)) == rule(r)
     assert rule(pages(J=120, K=229, N=100, F=200)) == ["no", [], "no", "no", "this route stops"]
     assert rule(pages(J=120, K=234, N=100, F=200)) == ["yes", ["K"], "no", "no", "one better page may be made, on other problems, and tested once"]
@@ -99,6 +99,11 @@ def test_pages_of_examples(tmp_path, monkeypatch):
     assert rule(pages(J=210)) == ["open", [], "open", "open", "wait for the other page"] and rule(pages(J=234)) == ["yes", ["J"], "open", "open", "wait for the other page"]
     assert rule(pages(J=(400, 640), K=100, N=235))[:3] == ["no", [], "yes"]  # 4 more, but on other problems: the interval holds zero
     assert rule(pages("mistral", J=134, N=130, F=127)) == ["no", [], "yes", "no"] and rule(pages("mistral", J=133, N=100, F=127)) == ["no", [], "no", "yes"] and rule(pages("mistral", J=130, N=130, F=100)) == ["yes", ["J"], "yes", "no"]
+    pages(J=400, K=100, N=100, F=500); of.save(tmp_path / "new" / "judged_F.json.gz", of.load(tmp_path / "judged_A.json.gz"))  # a card that read F itself: only that one counts
+    r = of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new"), host="llama")); assert rule(r)[:3] == ["yes", ["J"], "yes"] and set(r["kinder"]["right"]) == set("JKNF") and r["rule"]["compared with"] == "the F of the new folder"
+    pages(J=200, K=100, N=100); (tmp_path / "judged_F.json.gz").unlink()
+    assert rule(of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new"), host="llama"))) == ["open", [], "open", "yes", "wait for the other page"]
+    assert rule(of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new"), host="mistral")))[:3] == ["open", [], "yes"] and rule(pages("mistral", J=100))[2] == "open"; pages("mistral", J=130, F=100)
     xs = of.load(tmp_path / "new" / "judged_J.json.gz"); of.save(tmp_path / "new" / "judged_J.json.gz", [*xs, xs[0]])
     with pytest.raises(AssertionError, match="each once"):
         of.reading(N(problems=str(tmp_path / "R.json"), old=str(tmp_path), new=str(tmp_path / "new"), host="mistral"))

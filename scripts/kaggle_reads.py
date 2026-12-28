@@ -38,9 +38,9 @@ while True:
     last, why, shown = time.time(), "", len(text)
     while p.poll() is None and not why:
         time.sleep(10); text = open(L, errors="replace").read().replace("\r", "\n")
-        cost = re.search(r"^CHECK \w: .* cost [0-9.]+ a token, ([0-9.]+) without a file", text[shown:], re.M)
-        if cost and abs(float(cost[1]) - 0.555) > 0.01:
-            why = f"WRONG MODEL OR FORMAT: the check answers cost {cost[1]} a token, on Colab 0.555"
+        cost = [x for pair in re.findall(r"^CHECK \w: .* cost (\S+) a token, (\S+) without a file", text[shown:], re.M) for x in pair]
+        if not all(abs(float(x) - 0.555) <= 0.01 for x in cost):  # nan and inf are not within 0.01 either
+            why = f"WRONG MODEL OR FORMAT: the check answers cost {cost} a token, on Colab 0.555"
         if time.time() - T0 > HOURS * 3600:
             why = "TIME LIMIT"
         if time.time() - last > 300:
@@ -59,7 +59,7 @@ for l in text.split("\n"):
     if l.startswith(("CHECK", "JUDGEEND", "judged_")) or re.search("KV cache|preempt|attention backend", l): print(l[:300])
 print(hide(text)[-3000:], flush=True)  # the verdict comes from `other_family.py reading`
 json.dump({"exit": p.poll(), "stopped": why, "seconds": int(time.time() - T0)}, open(W + "/status.json", "w")); sh(f"find {W} -type f | xargs ls -la")
-sys.exit(0 if p.poll() == 0 or why == "TIME LIMIT" else 1)
+print("THE JOB ENDED", p.poll(), why)  # never an error for Kaggle: the finished answers have to stay usable for --after
 '''
 code = base64.b64encode(buf.getvalue()).decode()
 (out / "run.py").write_text(f'CODE = "{code}"\nAFTER, HOURS, ONLY = {a.after!r}, {a.hours}, {a.only!r}\n' + body)

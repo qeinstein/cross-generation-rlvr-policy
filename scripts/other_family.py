@@ -101,8 +101,10 @@ def reads(a: argparse.Namespace) -> None:
 
 
 def reading(a: argparse.Namespace) -> dict:
-    """The verdict of PREREGISTERED_READING.md: the new pages (folder NEW) beside the finished arms (folder OLD), both markings. The rules use the exact numbers; what is printed is rounded."""
-    gold = {p["id"]: p["gold"] for p in load(Path(a.problems))["problems"]}; ids = list(gold); arms = {k: Path(d) / f"judged_{k}.json.gz" for d, ks in ((a.old, "AFRSB"), (a.new, "HJNK")) for k in ks if (Path(d) / f"judged_{k}.json.gz").exists()}; res, exact, share = {}, {}, {}; draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids)))
+    """The verdict of PREREGISTERED_READING.md: the new pages (folder NEW) beside the finished arms (folder OLD), both markings. The rules use the exact numbers; what is printed is rounded.
+    Where NEW has its own F (another card, another number format), OLD is left out altogether: the two are never compared."""
+    own = (Path(a.new) / "judged_F.json.gz").exists()
+    gold = {p["id"]: p["gold"] for p in load(Path(a.problems))["problems"]}; ids = list(gold); arms = {k: Path(d) / f"judged_{k}.json.gz" for d, ks in ((a.old, "" if own else "AFRSB"), (a.new, "HJNKFR" if own else "HJNK")) for k in ks if (Path(d) / f"judged_{k}.json.gz").exists()}; res, exact, share = {}, {}, {}; draw = np.random.default_rng(0).integers(len(ids), size=(10000, len(ids)))
     raw = {}
     for k, f in arms.items():
         r = load(f); raw[k] = {x["id"]: x["samples"][0] for x in r}; assert len(r) == len(ids) and set(raw[k]) == set(ids), f"{f} is not about these problems, each once"
@@ -114,12 +116,12 @@ def reading(a: argparse.Namespace) -> dict:
         exact[name] = d; share[name] = {k: float(x.mean()) for k, x in v.items()}
         res[name] = {"right": {k: round(x, 1) for k, x in share[name].items()}, "cut off": {k: round(100 * float(np.mean([x["finish"] == "length" for x in raw[k].values()])), 1) for k in v}, "minus": {f"{x[0]} - {x[1]}": [round(y, 2) for y in z] for x, z in d.items()}}
 
-    pages = [k for k in ("JK" if a.host == "llama" else "J") if k in raw]; every = len(pages) == (2 if a.host == "llama" else 1); say = lambda yes, known: "yes" if yes else "no" if known else "open"  # noqa: E731
+    pages = [k for k in ("JK" if a.host == "llama" else "J") if k in raw]; every = len(pages) == (2 if a.host == "llama" else 1) and "F" in raw; mark = getattr(a, "mark", 23.5); say = lambda yes, known: "yes" if yes else "no" if known else "open"  # noqa: E731
     clear = lambda pair: all(pair in d and d[pair][0] >= 3 - 1e-9 and d[pair][1] > 0 for d in exact.values())  # by 3 or more, interval above zero, the same page under both markings  # noqa: E731
     one = [k for k in pages if clear(k + "F")]
-    near = any(share["kinder"][k] >= 23.5 for k in pages) if a.host == "llama" else bool(pages) and (all(d["JF"][0] >= 3 - 1e-9 for d in exact.values()) or all(s["J"] >= 13.4 for s in share.values()))
+    near = any(share["kinder"][k] >= mark for k in pages) if a.host == "llama" else bool(pages) and (all("JF" in d and d["JF"][0] >= 3 - 1e-9 for d in exact.values()) or all(s["J"] >= 13.4 for s in share.values()))
     r1, r2, r3 = say(one, every), say(near, every), say(clear("JN"), "J" in raw and "N" in raw)
-    res["rule"] = {"1. reading gets further than four examples": r1, "pages that do": one, "2. reading comes near normal RL": r2, "3. what is carried comes from the RL": r3}
+    res["rule"] = {"1. reading gets further than four examples": r1, "pages that do": one, "2. reading comes near normal RL": r2, "3. what is carried comes from the RL": r3, "compared with": "the F of the new folder" if own else "the finished arms"}
     if a.host == "llama":
         res["rule"]["so"] = "wait for the other page" if "open" in (r1, r2) and not (r1 == r2 == "yes") else "this route stops" if r1 == "no" else "build the adapter that only reads" if r2 == "yes" else "one better page may be made, on other problems, and tested once"
     print(json.dumps(res, indent=1)); return res
@@ -422,7 +424,7 @@ if __name__ == "__main__":
     p = sub.add_parser("problems"); p.set_defaults(run=problems); p.add_argument("rounds"); p.add_argument("out")
     p = sub.add_parser("shots"); p.set_defaults(run=shots); p.add_argument("problems"); p.add_argument("out")
     p = sub.add_parser("reads"); p.set_defaults(run=reads); p.add_argument("problems", help="with the two pages F and G"); p.add_argument("file"); p.add_argument("out")
-    p = sub.add_parser("reading"); p.set_defaults(run=reading); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("old"); p.add_argument("new")
+    p = sub.add_parser("reading"); p.set_defaults(run=reading); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("old"); p.add_argument("new"); p.add_argument("--mark", type=float, default=23.5, help="what counts as near normal RL in Llama; another number only if normal RL was run again in float16")
     p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out")
     p = sub.add_parser("install"); p.set_defaults(run=install); p.add_argument("file"); p.add_argument("host", choices=HOSTS)
     p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
