@@ -57,3 +57,14 @@ Colab gave an L4 at 20:27, before the second Kaggle job was sent. The L4 reads L
 The L4 goes on with GSM8K first (it was last), because that now says most about the trained file. The pages for Mistral come at the end.
 
 **H (4 of J), 2026-12-29 00:10:** 20.2 / 19.7, H - F = +0.3 [-2.6, 3.2]: it does not matter which four examples are shown. All numbers: `results/llama_reads/verdict.json`.
+
+## The repeat on Kaggle (two T4s, float16; 2026-12-29, 08:50)
+The job ran until its time limit; F, J, K and N are complete, H is not and is left out. Everything is compared with the F of the same machine. Files: `results/llama_reads_kaggle/`.
+| Page | Original | Kinder | L4 (original / kinder) |
+|---|---|---|---|
+| F four examples | 19.7 | 19.2 | 19.9 / 19.4 |
+| J 14 answers of the RL model | 19.9 | 19.3 | 19.5 / 19.0 |
+| K 42 answers of the RL model | 20.8 | 20.4 | 20.3 / 19.9 |
+| N the 14 before RL | 19.6 | 19.8 | 19.2 / 19.0 |
+
+J - F = +0.2 [-2.6, 3.0] and +0.1; K - F = +1.1 [-2.1, 4.3] and +1.2; J - N = +0.3 and -0.5. **All three rules fail again, as on the L4: this route stops.**

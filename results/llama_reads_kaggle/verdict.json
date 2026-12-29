@@ -1,0 +1,82 @@
+{
+ "original": {
+  "right": {
+   "J": 19.9,
+   "N": 19.6,
+   "K": 20.8,
+   "F": 19.7
+  },
+  "cut off": {
+   "J": 19.4,
+   "N": 17.6,
+   "K": 18.0,
+   "F": 13.6
+  },
+  "minus": {
+   "J - F": [
+    0.2,
+    -2.59,
+    2.99
+   ],
+   "K - F": [
+    1.1,
+    -2.09,
+    4.28
+   ],
+   "J - N": [
+    0.3,
+    -2.59,
+    3.09
+   ],
+   "K - J": [
+    0.9,
+    -2.09,
+    3.98
+   ]
+  }
+ },
+ "kinder": {
+  "right": {
+   "J": 19.3,
+   "N": 19.8,
+   "K": 20.4,
+   "F": 19.2
+  },
+  "cut off": {
+   "J": 19.4,
+   "N": 17.6,
+   "K": 18.0,
+   "F": 13.6
+  },
+  "minus": {
+   "J - F": [
+    0.1,
+    -2.79,
+    2.89
+   ],
+   "K - F": [
+    1.2,
+    -1.89,
+    4.38
+   ],
+   "J - N": [
+    -0.5,
+    -3.39,
+    2.29
+   ],
+   "K - J": [
+    1.1,
+    -1.79,
+    4.08
+   ]
+  }
+ },
+ "rule": {
+  "1. reading gets further than four examples": "no",
+  "pages that do": [],
+  "2. reading comes near normal RL": "no",
+  "3. what is carried comes from the RL": "no",
+  "compared with": "the F of the new folder",
+  "so": "this route stops"
+ }
+}
