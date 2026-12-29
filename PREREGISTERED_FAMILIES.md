@@ -102,3 +102,16 @@ Colab gave an L4 at 13:29 and took it back at 13:58. Llama's S in the second rea
 - **A third look (Neon, 14:20)** used GSM8K's own worked solutions: with their last line "#### 18" taken away, 1,313 of the 1,319 test solutions and 7,428 of the 7,473 training solutions are marked right; most of the rest do not end on their answer. Its examples that failed ("#### 18." followed by another line, "= 5 hours to read 120 pages", "Answer: Let's think step by step") are fixed and are tests now. Of the 10,319 stored MATH answers with a whole-number result (17 arms) 27 are counted right that the first version did not count and 3 no longer; one of the 27 is an S. Against the 380 hand marks it errs 5 times, as before, each time against R.
 - **The lines are compared with exact numbers**, not with the rounded ones of the table (a lower end of -2.96 was printed as -3.0 and failed). Without a yardstick (R - A) nothing is said about "as good as normal RL".
 - **How the answers are made.** Finished answers are saved every two minutes, in whole blocks of 32 neighbouring problems, and are not asked again on the next card. Kept one by one, the short answers would stay and the long ones would be drawn again. With the makers' settings each problem also has its own fixed random seed (its number), so an answer that is asked again is the same draw, up to rounding on another card. The arms finished before (Mistral R, S, A; Llama R) had one seed for all. GSM8K runs with 128 instead of 64 answers side by side, for speed only.
+
+### GSM8K in Llama, greedy (2026-12-29, 01:25)
+| Arm | `number_right` | Cut-off answers marked by hand | Cut off |
+|---|---|---|---|
+| R its own normal RL | 81.0 | 81.1 | 0.2% |
+| **S** file | 65.0 | 65.0 | 2.5% |
+| A plain | 45.9 | 47.9 | 20.8% |
+
+Marked by hand, blind (Neon high; the codes hid the arm; I read every wrong and cut-off answer of R and S and agree): R 86.0%, S 64.0% on the 150 random problems. Among the finished answers of R and S on the 150 the marks by hand and the automatic ones never differ.
+- **S - R, corrected: -16.2 [-19.3, -13.0]** (97.5%). Statement 3 fails clearly on easy maths in the greedy reading.
+- S - A +17.1 and R - A +33.2 with the cut-off answers marked by hand: the file gives about half of what normal RL gives there.
+
+So "about as good as normal RL" may be said for Llama only "on competition problems like those in the file", with this gap in the same sentence. The reading with the makers' settings follows. The cure named above is under way: `PREREGISTERED_MIX.md`.
