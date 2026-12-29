@@ -151,3 +151,20 @@ Marked by hand, blind (Neon high, 656 answers; I read 34 of R's 87 cut-off ones 
 Marked by hand, blind (Neon high, 308 answers; I read the endings of the doubtful ones): R 83.3%, S 64.7% on the 150 random problems. Two finished answers of R got a stricter mark by hand ("< 4" for 4, "-$15" for $15).
 - **S - R, corrected: -14.1 [-17.9, -10.1]** (greedy: -16.2). **Statement 3 fails on easy maths in both readings in Llama.**
 - S - A +39.4 [35.9, 42.9], R - A +54.8 [51.6, 58.2]: the file gives 72% of what normal RL gives here (greedy: 52%). Plain Llama loses nearly half of its score with these settings, the file loses nothing.
+
+### GSM8K in Mistral, with the makers' settings (2026-12-29, 08:30)
+| Arm | `number_right` | Cut-off answers marked by hand | Cut off |
+|---|---|---|---|
+| R its own normal RL | 71.3 | 75.4 | 17.8% |
+| **S** file | 51.3 | 51.3 | 1.1% |
+| A plain | 14.5 | 14.6 | 1.1% |
+
+Marked by hand, blind (Neon high, 399 answers; I read 16 of R's 114 cut-off ones and agree): R 76.7%, S 51.3% on the 150 random problems.
+- **S - R, corrected: -24.8 [-28.6, -21.1]** (greedy: -20.2). **Statement 3 fails on easy maths in both readings in Mistral.**
+- S - A +36.7, R - A +60.8 (cut-off answers by hand): the file gives 60% of what normal RL gives here (greedy: 60%).
+
+## Where statement 3 stands (2026-12-29, 08:30): S - R, corrected, greedy / makers' settings
+| | Competition problems (MATH 2-5) | Easy maths (GSM8K) |
+|---|---|---|
+| Llama | +0.4 / **-3.6**: no | -16.2 / -14.1: no |
+| Mistral | +4.7 / +2.4: **yes** | -20.2 / -24.8: no |

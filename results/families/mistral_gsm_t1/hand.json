@@ -1,0 +1,3593 @@
+[
+{
+"arm": "R",
+"id": "gsm8k_test_682",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1074",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "750",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_532",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "28",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1008",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "230",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_596",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "260",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_519",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "280",
+"note": "cut off: repeats 'So, Royce's time = 280 minutes.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_577",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "73",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_995",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_141",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "467",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_236",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_697",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "27",
+"note": "cut off: repeats 'Total number of great grand-babies for Great Grandma Jones to kiss will be 27.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_821",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "35",
+"note": "cut off: repeats 'Number of cars counted during lunch break = 35' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_861",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1251",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_285",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "21",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_589",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_555",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1298",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "21.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1233",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "81",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_306",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5",
+"note": "problem wording ambiguous ('half of what is left is sold equally in the afternoon and evening')"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1047",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "14",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1094",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_155",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "280",
+"note": "cut off: rounds 279.9999 to 280 feet then repeats 'Total length = 280 feet.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_917",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_389",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "12",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_981",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1207",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1313",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2.00",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_655",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1118",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "8",
+"note": "cut off: repeats 'Number of female fishes - Number of male fishes = 8' and counts until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "880",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_654",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "24",
+"note": "cut off: gives 24 eggs (never converts to dozens) and repeats 'Number of eggs she will need = 24 eggs.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1033",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_378",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_397",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops trying consecutive day counts up to 31 without settling on an answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_858",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2580",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_617",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1249",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "56",
+"note": "cut off: repeats 'Total number of candles and flashlights = 56' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1120",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "140",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_594",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "42",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_255",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "16",
+"note": "cut off: repeats 'So, number of cows in 8 of the stalls is 16 cows.' until length limit (problem itself mixes 10 and 20 stalls)"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_92",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1300",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "60",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_391",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1112",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_416",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "56",
+"note": "? cut off: gets y=-56, calls it not possible, writes 'Number of dromedaries = 56', then loops entire derivation again until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1280",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "20/3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1056",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: passes 156 as weekly loads then loops multiplying by 52 and dividing by 3 to huge numbers"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_906",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "(4, 6)",
+"note": "gives blue (4) and red (6) separately without summing to 10"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_834",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "80",
+"note": "cut off: states 80 miles in total then invents and solves new math questions until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_666",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "180",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1123",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "105",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_513",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1314",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0",
+"note": "cut off: gets -8, calls it not possible, sets to 0 and repeats 'So, current age of his son = 0' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1215",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "500",
+"note": "cut off: repeats 'So, Tim's guess was off by 500.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_237",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_239",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "0",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_497",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "112",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_788",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_996",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops on 'Helene = 2 x (Average age of the group) / Helene = 2A' and never solves for Wilfred"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_291",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": "cut off: repeats 'Number of chocolate bars for each child = 2 chocolate bars per child.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_780",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: repeats unevaluated sum '80 + 40 + 25 + 135 - 80 + 120 + 25' without ever giving a number"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_223",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_376",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_546",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "130",
+"note": "cut off: repeats 'Total number of letters written = 130' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_555",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_191",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_609",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "56",
+"note": "cut off: repeats 'Total amount of butter needed = 56 pounds of butter.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_959",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "7",
+"note": "cut off: gets 4+2+1=7 and repeats the same derivation ending in 7 until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_255",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "16",
+"note": "problem itself mixes 10 and 20 stalls"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_447",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_448",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "539",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1084",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0",
+"note": "cut off: finds Sam's fence is 20 then computes 'left over for Sam' as 100-(20+80)=0 and repeats 0 until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_499",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "20",
+"note": "cut off: concludes number of guests = 20 then repeats '$20 number of guests = 20' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_995",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_563",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_922",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "47",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_861",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1151",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "50.0",
+"note": "cut off: states average speed 50 / 50.0 miles/hour then repeats 'So, the average speed would be 50.0 miles/hour.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_731",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "1",
+"note": "cut off: states 1 box needed then repeats 'Number of boxes needed = 1.' / 'So, they need 1 box.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1090",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_911",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_996",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "1",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1169",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "3.5",
+"note": "cut off: states Ronnie's money left = $3.5 then repeats Ronnie's and Rissa's amounts until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1131",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "1238.40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_724",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_28",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_647",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_788",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_482",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "26",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1074",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "750",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1176",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: repeats 'The piece of chalk will be recycled when it is 2 inches or less.' until length limit without computing days"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_376",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_922",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "? cut off: repeats only 'Number of months in these 5 years is 60 months.' until length limit without ever answering how many shells"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_533",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_724",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_127",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1107",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "360",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_901",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops through 'Correct approach' cases getting -4 liters / not possible without settling on an answer"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_567",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "17.50",
+"note": "cut off: concludes total is $17.50 then rambles about arithmetic progressions until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_858",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3430",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1121",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1227",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "5",
+"note": "? cut off: finds Total number of issues = 66 then loops oscillating between Number of magazines = 4/5 and Total number of issues = 66 (problem asks 'How many magazines')"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1179",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "50%",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_686",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "74",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_141",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops repeating algebraic equations for x and y without finding a numerical value"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_12",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops listing Year 2 through Year 20 with Profit = -82.5 without solving"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_67",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "595",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1047",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops testing integer guesses F=3, F=4 until length limit without finding a solution"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_889",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1241",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_387",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "36",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_758",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "133",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1240",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: repeats shelf capacity 55 and total books 110 until length limit without dividing for bookcases"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_906",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "7",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1008",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "230",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_975",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: repeats Robert=30, Richard=20, Jerry=10 until length limit without computing Robert - Jerry"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_649",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "160000",
+"note": "printed right result 162000 appears wrong (double-counts initial 2000 likes; literal reading gives 160000)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_436",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "15",
+"note": "cut off: gets 15 oz then repeats 'So, the remaining cake weighs 15 oz.' (with brief 15.5->15 detours) until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1040",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "1756",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1232",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1232",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_164",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1240",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops through Case 1 to Case 21 saying each is not enough until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_416",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "28",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1158",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "7300",
+"note": "cut off: gets 7,300 then repeats 'the number of extra bottles of juice Hortex has to produce is 7,300.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_801",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_213",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "250",
+"note": "cut off: gets 250 then repeats 'Number of customers on the third day = 250' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_976",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "264",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_920",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "47",
+"note": "cut off: gets 47 then repeats 'Number of pets = 47.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_237",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_844",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "180",
+"note": "cut off: gets 180 then repeats 'Total number of socks and dishes = 180.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_447",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_286",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_617",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_440",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "49",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "19",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1233",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "525",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1290",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_589",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2.5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_183",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops repeating '= 4 x 400 meters' without summing Team B's times"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_733",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_286",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "0.90",
+"note": "? writes 0.90 (dollars, without $ sign) instead of converting to 90 cents as asked"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "118000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_885",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: passes 500 as 'Total so far' then keeps adding 125 and 250 repeatedly up to 8,2... until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1178",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_168",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_33",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_966",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "48",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_577",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "47.1428571429",
+"note": "cut off: computes 330/7=47.1428571429 then loops repeating 'we need to find the average number of birds per day' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1175",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1207",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1311",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "? cut off: computes 594 then oscillates endlessly between 'Since 594 is not an exact value, he needs to buy 600 feet of line.' and 'So, he needs to buy 594 feet of line.'"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_206",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "860",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "9",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_621",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_911",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_67",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "695",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_865",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "35",
+"note": "cut off: computes 75-52=23 then immediately replaces it with 'The number of yellow cars is 35.' in a repeating loop until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_387",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "36",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_210",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "15",
+"note": "cut off: states she needs to mow the lawn 15 times then loops calculating $5x14=$70 and $4x17.5=$70 until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_872",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "13",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_867",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "22",
+"note": "? cut off: states 'So, the carrots weighed 10 - 3 = 7 pounds.' then immediately sums all three items to 22 pounds and invented costs $46, looping on 22 pounds and $46 until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_622",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "7",
+"note": "cut off: gets 7 pieces of gum left then repeats 'Number of pieces of gum he has left = 7 pieces of gum.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_563",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "8",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1066",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "14",
+"note": "cut off: gets 14 pizzas left then repeats 'Number of pizzas left = 14 pizzas.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_647",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_127",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_111",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "2.56",
+"note": "cut off: gets 2.56 liters then repeats 'Total amount of water taken on = 2.56 liters' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_488",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_79",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_306",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1313",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2.40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_467",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "1200",
+"note": "cut off: gets 1,200 pieces of laundry then repeats 'Total number of pieces of laundry = 1,200.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_564",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "170",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1146",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1253",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2700",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1310",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "64",
+"note": "cut off: gets 64 minutes for Vanessa's 4 miles then repeats 'Vanessa's time for 4 miles = 64 minutes.' and per-mile time 16 until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "147",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_889",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1040",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "736",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_682",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_41",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1200",
+"note": "cut off: states total throw distance 1200 feet (passing 1000+200) and repeats 'is 1200 feet.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1002",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_790",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "108",
+"note": "cut off: gets 108 seashells then repeats 'Total Number of seashells brought back = 108.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1180",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "8400",
+"note": "cut off: says refund = $5,600 then replaces it with Refund = $14,000 - $5,600 = $8,400 and repeats $8,400 until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_669",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "132",
+"note": "cut off: gets 132 tablespoons then repeats the 16 x 8.25 = 132 derivation until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_783",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "10",
+"note": "cut off: states 'Number of white fish bought = 17 - 7 = 10' then repeats pond counts and 10 bought until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_245",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops testing f=0..25 declaring each not possible until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_990",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "58",
+"note": "? cut off: states final temp = starting temp - 14 degrees, then invents starting temp 72 and repeats 'The final temperature will be 58 degrees.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_349",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2640",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_829",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "14000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_648",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "54",
+"note": "cut off: gets 54 cupcakes then repeats breakdown and 'Total number of cupcakes = 54' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1042",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "717",
+"note": "cut off: gets $7.166667, multiplies by 100 for IRS and rounds to $717, then repeats $717 until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_761",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "27",
+"note": "cut off: gets 27 puppies then repeats 'Number of all puppies = 27' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_398",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "168",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_666",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_241",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "6",
+"note": "cut off: gets 6 books read then repeats 'Total number of books read = 6 books' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1090",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_54",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_234",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "14",
+"note": "cut off: computes 21 vines then replaces it with 14 vines (for himself only) and repeats 'Number of vines needed = 14 vines.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_596",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "260",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1121",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_373",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "240000",
+"note": "cut off: gets 240,000 then repeats 'Value of functioning pieces of equipment = 240,000' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_33",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1187",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops repeating '= 20 snowballs/1 hour' from the start without solving"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1107",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "360",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "78",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_635",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_451",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "11050",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_391",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_186",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_378",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1241",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-124",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1170",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "4",
+"note": "cut off: says red paint = 4 pints then repeats red=4, white+purple=8, yellow=6, total=12 until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1251",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "50",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_733",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6.67",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_584",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops repeating 2 boxes needed and 120/90 contacts without ever computing cost per pair"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_495",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "200",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_482",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "26",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_191",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_686",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_735",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "50",
+"note": "cut off: gets 50 votes for Candidate C then repeats 'Candidate C's votes = 50 votes.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_505",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "1600",
+"note": "cut off: gets 1,600 sticks then repeats 'The most popsicle sticks he can make if he buys the cheapest lumber is 1,600 sticks.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1067",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "24500",
+"note": "? answers 24,500 (in cents, unit omitted on last line) = $245; problem gives prices in cents and does not specify dollars"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_488",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_454",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "240",
+"note": "printed right result 150 is wrong (Marin and Nancy each eat 4/day * 30 days = 120 each, total 240)"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "84",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_997",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "6000",
+"note": "cut off: computes 6,600 then rejects it ('will not be 6,600, it will be 6,000') and repeats 6,000 until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_434",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "5",
+"note": "cut off: gets 5 candy bars then repeats 'Number of candy bars bought = 5.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1010",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_801",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_398",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "168",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_239",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "280",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_495",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "1600",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_731",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_451",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "10950",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_676",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "320",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "118000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_976",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "510",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1175",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_300",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "39/2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1090",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops guessing children's heights and rejecting each attempt ('That doesn't work.') until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_389",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_440",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "246",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1203",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1123",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "105",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_28",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1280",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_44",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_245",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_226",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "33%",
+"note": "cut off: gets 33% then repeats 'the percentage chance that a randomly picked card will be a water type, rounded to the nearest integer, is 33%.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_94",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "348",
+"note": "cut off: gets 348 pets then repeats 'Number of pets in the neighborhood = 348' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1311",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "160",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_257",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "5600",
+"note": "cut off: gets 5,600 pounds then repeats 'So, The total weight of the remaining wood is: 5,600 pounds.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_549",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "398",
+"note": "cut off: gets 398 currently then loops repeating target 400 and 'The number of toys he currently has is: 400 - 2 = 398.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_533",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1187",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "0.0555",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1094",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "20%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1014",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "2",
+"note": "cut off: gets 2 plums then repeats 'He can buy 2 plums.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_2",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "65000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1060",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "31",
+"note": "cut off: gets 31 slices eaten then repeats derivation concluding 'So, the total number of slices = 31 slices.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_917",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "11",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1077",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "135",
+"note": "cut off: computes 4th train arrives at 145 minutes then subtracts 10 to get 135 and repeats 'So, Paul will need to wait 135 minutes.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_74",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "105",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1202",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "20",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_761",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "4",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_532",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "17",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1101",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "16",
+"note": "cut off: gets 16 miles for Ahito then repeats 'So, Ahito = 16 miles.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_54",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "22",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_187",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "106",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1231",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "78",
+"note": "cut off: gets 78 (from wrong sum 700) then repeats 'The mean score to the nearest tenth is 78.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_621",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_223",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_413",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "25",
+"note": "cut off: gets 25 candles then repeats 'Number of candles that both smell like wet dog and explode = 25' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1140",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "54",
+"note": "cut off: gets 54 potatoes then loops repeating '1 less than 3 scoops = 3 scoops / 3 potatoes' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_19",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops repeating remaining distance 6 miles and 1.5 hours without computing needed speed"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_448",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "539",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_816",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4500",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1002",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1068",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "24",
+"note": "cut off: gets 24 meatballs remaining then repeats 'Number of meatballs remaining = 24.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1033",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1179",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "50%",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1014",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: gets 14 plums then re-evaluates and loops repeating '10 - 16.50 - 9.25 = 0.25' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_664",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "32",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_291",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_598",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "69",
+"note": "cut off: gets 69 gumballs then repeats 'Number of gumballs he can buy = 69' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_38",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: passes 10 mph for other two days (20 mph first day, 8.57 overall) then loops repeating '60 = 60 / 40 = 40 / 20 = 20' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_670",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "4",
+"note": "cut off: gets 4 pounds each then repeats 'So, each of them will have 4 pounds.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_168",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_527",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "48",
+"note": "cut off: gets 48 hours then repeats 'Time to paint whole house by 5 people = 48 hours.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_529",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "11",
+"note": "? cut off: computes 12-1=11 and repeats 'The number of CDs he bought is 11.' until length limit (right final value 11, though mislabeled 'bought' instead of 'more')"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1221",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_454",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "120",
+"note": "printed right result 150 is wrong (true answer is 240)"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_530",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_966",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "48",
+"note": "cut off: gets 48 brownies left over then repeats 'Number of individual brownies left over: 48.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_151",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1318",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "11",
+"note": "cut off: computes 56/4=14 slices then replaces it with 56/5=11.2 -> 11 slices and repeats 11 slices until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1162",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_82",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "623",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1112",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_975",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_236",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_509",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "22",
+"note": "cut off: gets Total = 22 then repeats 'So, Total = 22' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_307",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "16",
+"note": "? cut off: loops repeating derivation that says '4 weeks' mid-cycle then concludes 'So, Sandy will need 16 weeks.' at end of each cycle"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_187",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "106",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1068",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "4",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_254",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "135",
+"note": "? cut off: states Robert went down 84 times then immediately sums all three kids to 135 and repeats 135 until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1120",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "280",
+"note": "cut off: gets 280 miles then repeats 'Total distance driven per month = 280 miles.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_349",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1106",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_530",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1203",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": "cut off: states 'The height of the roof is 240 inches.' then repeats 'The roof is the height of the second floor's ceiling to the roof.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1178",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_726",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops repeating 'The length of one of Topher's shoes = 10 + 9 x length of one of Bobby's shoes' without solving"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_44",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "0",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_98",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "20",
+"note": "cut off: gets x=20 then repeats 'Number of cars that drive through in first 15 minutes = 20' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_499",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "35",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1162",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_183",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_151",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_497",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "224",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_872",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "13.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_923",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "4",
+"note": "cut off: gets 4 cups of mint tea per row then repeats 4 cups per row and counts until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_583",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "120",
+"note": "cut off: gets 120 utensils (briefly writes 84 then returns to 120) and repeats 'Total number of utensils brought by the two = 120' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_186",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "cut off: gets x=9 rats per cage then finds z=-202 ('mistake in the problem') and loops re-evaluating until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1106",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_164",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "0",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1021",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "36",
+"note": "cut off: gets 36 points then repeats 'Total number of points she is sure to get = 36 points.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_386",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "84",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_912",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "8",
+"note": "cut off: computes 6 bottles for extreme sudoku, adds 1.5+6=7.5, rounds up to 8, and repeats 'total number of bottles of water = 8 bottles of water.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_681",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "292",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_564",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "180",
+"note": "cut off: gets 179 then rounds to 180 pages and repeats 'Number of pages read in two weeks = 180 pages.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_296",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "21",
+"note": "cut off: passes 42/14=3 then multiplies 7x3=21 weeks and repeats 'So, total weeks will be 21 weeks.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_758",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "133",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_386",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "78",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1205",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "3",
+"note": "cut off: repeats 'Total we need for the fourth dog is 3 miles per day.' and 'Total of the first three dogs is 8 miles.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1189",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: computes D+S+B=6 then rejects it ('This is incorrect' since 6 != 8) and loops re-evaluating until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_901",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0",
+"note": "cut off: gets 'Number of bowls left over = 4 - 4 = 0' and repeats 0 bowls left over until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1306",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off: loops repeating 'Number of beakers Igor lost = number of beakers lost' without finding a number"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_655",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_981",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_676",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1057",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "24",
+"note": "cut off: gets 24 movies then repeats 'Total number of movies is 24.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_681",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "297",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_382",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "336",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1298",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "31",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1248",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1125",
+"note": "cut off: passes 750 calls for 30 customers then adds 375+750=1,125 and repeats 'Total telephone calls needed: 1,125 telephone calls.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_664",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "32",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1235",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "230",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1221",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_649",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "162000",
+"note": "printed right result 162000 appears wrong (double-counts initial 2000 likes), marked against it"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1010",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "300",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1131",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "96",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_31",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "80",
+"note": "? cut off: gets 78.67 -> 79 -> 'The average guess is 80.' (via flawed arithmetic/rounding), then repeats that cycle until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_299",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "22500",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_816",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4500",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_82",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "623",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_74",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "88",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_92",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "7",
+"note": "cut off: gets Jackson's age = 7 and repeats the derivation yielding 7 until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_992",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "58",
+"note": "cut off: first gets 52 checks, then recomputes 62, then settles on repeating 'Total checks: 58 checks.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_299",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "37500",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_513",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "0.6a",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_672",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "13",
+"note": "cut off: gets 13 good days left then repeats 'Number of good days left in the month = 13' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1146",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "148",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_809",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "100",
+"note": "cut off: clamps 100-150=-50 to 0, adds 100, and repeats 'So, the total number of candies he still needs to sell is 100.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1067",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "245",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_4",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "60",
+"note": "cut off: computes 20x3=60 (forgetting to subtract 40) and repeats 'Total amount of feed needed = 60 cups of feed.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_594",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "420",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1235",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1153",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "20",
+"note": "cut off: gets 20 seashells each then repeats 'Each person gets 20 seashells.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_88",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "8000",
+"note": "cut off: gets x=8,000 then repeats 'Harald's record sold = 8,000' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_79",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_285",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "21",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_635",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "4",
+"note": "cut off: gets 4 classes then repeats 'Number of classes Manny can miss before they don't sign him up again = 4.' until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "9",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_829",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "14000",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_2",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1276",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "70",
+"note": "cut off: gets 70 feet then repeats 'So, the total length of crepe paper he needs is 70 feet.' until length limit"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "147",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_128",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "730",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_382",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "350",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_763",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "100",
+"note": "cut off: gets 100 cases for the third house then repeats 'The third house will need 100 cases of shingles.' (and other house counts) until length limit"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_206",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "860",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1290",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_418",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "20",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_418",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+}
+]
