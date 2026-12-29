@@ -15,6 +15,9 @@ Another family than Llama (--host mistral with judge and check):
   python scripts/other_family.py texts OUT.json.gz                  # laptop: THE FILE. Questions and answers as plain text, after RL (S) and before (B)
   python scripts/other_family.py install FILE.json.gz mistral       # anywhere: the same texts in the new model's own tokens, for compile_v2.py fit
   python scripts/other_family.py gsm P.json OUT.json                # laptop: GSM8K's test problems instead (verdict then uses a marking made for whole numbers)
+  python scripts/other_family.py mixlist OUT.json P.json GSM.json   # laptop: the questions of the file with easy and hard problems (PREREGISTERED_MIX.md)
+  python scripts/other_family.py mixwrite LIST.json ANSWERS.json.gz # GPU, vLLM: the RL model answers them
+  python scripts/other_family.py mixfile LIST ANSWERS FILE MIX      # anywhere: the file M; then `install`, `compile_v2.py fit --n-prompts 2048`, `judge ... mix`
   python scripts/other_family.py problems_for P.json mistral OUT    # anywhere: the judged problems, with the check answers in its tokens
 """
 import argparse
@@ -142,9 +145,19 @@ def texts(a: argparse.Namespace) -> None:
     save(Path(a.out), out); print({k: (len(v), sum(x["ends"] for x in v)) for k, v in out.items()}, "answers and how many end by themselves;", round(Path(a.out).stat().st_size / 1e6, 2), "MB")
 
 
+_SPECIAL: dict[int, set[int]] = {}
+
+
+def special_ids(tok) -> set[int]:
+    """Once for each tokenizer: Llama has 256 of them, and asking takes 70 ms."""
+    if id(tok) not in _SPECIAL:
+        _SPECIAL[id(tok)] = set(tok.all_special_ids)
+    return _SPECIAL[id(tok)]
+
+
 def in_tokens(tok, prompt: str, answer: str) -> tuple[list[int], list[int]]:
     """Prompt and answer cut into the new model's tokens as one text, so that the answer starts as the model itself would start it."""
-    p, both = tok(prompt).input_ids, tok(prompt + answer).input_ids; assert both[:len(p)] == p and p[0] == tok.bos_token_id and not set(both[1:]) & set(tok.all_special_ids), prompt[:80]
+    p, both = tok(prompt).input_ids, tok(prompt + answer).input_ids; assert both[:len(p)] == p and p[0] == tok.bos_token_id and not set(both[1:]) & special_ids(tok), prompt[:80]
     return p, both[len(p):]
 
 
@@ -154,16 +167,58 @@ def install(a: argparse.Namespace) -> None:
     from step1_teacher_eval_audit import MODELS
     from transformers import AutoTokenizer
 
-    tok = AutoTokenizer.from_pretrained(MODELS[HOSTS[a.host][0]]); D = load(Path(a.file))
-    for k, end in (("S", ""), ("B", "_base")):
+    tok = AutoTokenizer.from_pretrained(MODELS[HOSTS[a.host][0]]); D = load(Path(a.file)); stop = own_stop(tok)  # once: 0.1 s with Llama's tokenizer
+    for k, end in (("S", ""), ("B", "_base"), ("M", "")):
+        if k not in D:
+            continue
         seqs = []
         for x in D[k]:
-            p, g = in_tokens(tok, x["prompt"], x["answer"]); g += [own_stop(tok)] if x["ends"] else []; seqs.append({"ids": torch.tensor(p + g), "p_len": len(p), "g_len": len(g), "prompt_idx": x["n"]})
-        ids = [None] * 1024
+            p, g = in_tokens(tok, x["prompt"], x["answer"]); g += [stop] if x["ends"] else []; seqs.append({"ids": torch.tensor(p + g), "p_len": len(p), "g_len": len(g), "prompt_idx": x["n"]})
+        ids = [None] * len(D[k]) if k == "M" else [None] * 1024
         for x in D[k]:
             ids[x["n"]] = x["id"]
-        out = ROOT / "results/adapters_v2" / f"7b_{HOSTS[a.host][0].replace('_', '')}{end}" / CACHE; out.parent.mkdir(parents=True, exist_ok=True); torch.save({"seqs": seqs, "problem_ids": ids, "wall_sec": 0.0, "prompt": "simplerl", "adapter_sha": None}, out)
+        out = ROOT / "results/adapters_v2" / f"7b_{HOSTS[a.host][0].replace('_', '')}{end}" / (CACHE if k != "M" else CACHE.replace("n1024", f"n{len(D[k])}")); out.parent.mkdir(parents=True, exist_ok=True); torch.save({"seqs": seqs, "problem_ids": ids, "wall_sec": 0.0, "prompt": "simplerl", "adapter_sha": None}, out)
         print(out.parent.name, len(seqs), "answers,", sum(q["g_len"] for q in seqs), "tokens, longest", max(len(q["ids"]) for q in seqs))
+
+
+def mixlist(a: argparse.Namespace) -> None:
+    """The questions for the file with easy and hard problems (PREREGISTERED_MIX.md): 1,500 of GSM8K's training problems, MATH problems 1024 to 1923 of our list, and the known results of the first 1,024."""
+    from compile_v2 import calibration_problems
+    from datasets import load_dataset
+    from src.eval_harness.math_grader_v2 import extract_boxed
+
+    norm = lambda s: re.sub(r"\W+", "", s).lower(); g = {s: load_dataset("openai/gsm8k", "main", split=s) for s in ("train", "test")}; test = {norm(x["question"]) for x in g["test"]}; seen = set()  # noqa: E731
+    easy = [{"id": f"gsm8k_train_{i}", "kind": "easy", "problem": x["question"], "gold": x["answer"].split("####")[1].strip().replace(",", "")} for i, x in enumerate(g["train"]) if norm(x["question"]) not in test and not (norm(x["question"]) in seen or seen.add(norm(x["question"])))]
+    np.random.default_rng(42).shuffle(easy); math = load_dataset("SevenAIGmbH/MATH-lighteval", "default", split="train"); hard = calibration_problems(42, 1924); gold = lambda p: extract_boxed(math[int(p["id"].rsplit("_", 1)[1])]["solution"])  # noqa: E731
+    judged = {norm(p["prompt"].split("Question:")[-1].split("Answer:")[0]) for f in a.judged for p in load(Path(f))["problems"]}
+    ask = easy[:1500] + [{"id": p["id"], "kind": "hard", "problem": p["problem"], "gold": gold(p)} for p in hard[1024:]]; ask = [p for p in ask if norm(p["problem"]) not in judged]; assert len({p["id"] for p in ask}) == len(ask)
+    save(Path(a.out), {"ask": ask, "known": {p["id"]: gold(p) for p in hard[:1024]}}); print(len(ask), "questions:", {k: sum(p["kind"] == k for p in ask) for k in ("easy", "hard")}, "| GSM8K training problems left out:", len(g["train"]) - len(easy))
+
+
+def mixwrite(a: argparse.Namespace) -> None:
+    """One answer by the RL model to each question, written as the answers of the file S were (`compile_v2.py rollouts --source teacher_f16`)."""
+    from src.eval_harness.native_adapter import OneAdapterAtATime
+    from step1_teacher_eval_audit import MODELS, build_prompt, stop_rules
+    from vllm import LLM, SamplingParams
+
+    D, out = load(Path(a.list)), Path(a.out); ps = D["ask"]
+    if there(out, ps):
+        return print("WRITTEN BEFORE")
+    e = OneAdapterAtATime(LLM(model=MODELS["teacher_7b"], dtype="float16", max_model_len=CAP + 2048, gpu_memory_utilization=a.memory, max_num_seqs=128, enable_prefix_caching=True, seed=0), {}, 1); tok = e.get_tokenizer(); special = special_ids(tok)
+    outs = e.generate([build_prompt(p["problem"], "simplerl") for p in ps], [SamplingParams(temperature=1.0, top_p=0.95, max_tokens=CAP, seed=i, **stop_rules("simplerl", "teacher_7b")) for i in range(len(ps))])
+    save(out, [{"id": p["id"], "answer": tok.decode([t for t in o.outputs[0].token_ids if t not in special]), "ends": o.outputs[0].finish_reason == "stop", "tokens": len(o.outputs[0].token_ids)} for p, o in zip(ps, outs, strict=True)]); print("WRITTEN", len(ps))
+
+
+def mixfile(a: argparse.Namespace) -> None:
+    """The file M: right answers only, 1,024 easy and 1,024 hard, in one random order."""
+    from analyze_v2 import grade
+    from step1_teacher_eval_audit import build_prompt
+
+    D = load(Path(a.list)); ans = {x["id"]: x for x in load(Path(a.answers))}; assert set(ans) == {p["id"] for p in D["ask"]}
+    good = lambda x, gold, kind: x["ends"] and "\\boxed" in x["answer"] and (number_right(x["answer"], gold, "stop") if kind == "easy" else grade(x["answer"], gold, "abel"))  # noqa: E731
+    old = [{"id": x["id"], "prompt": x["prompt"], "answer": x["answer"], "ends": True} for x in load(Path(a.file))["S"] if good(x, D["known"][x["id"]], "hard")]; new = {k: [{"id": p["id"], "prompt": build_prompt(p["problem"], "abel"), "answer": ans[p["id"]]["answer"], "ends": True} for p in D["ask"] if p["kind"] == k and good(ans[p["id"]], p["gold"], k)] for k in ("easy", "hard")}
+    print("right and finished:", {"easy": len(new["easy"]), "hard, of S": len(old), "hard, further": len(new["hard"])}, "of", {k: sum(p["kind"] == k for p in D["ask"]) for k in new}); hard = (old + new["hard"])[:a.each]; easy = new["easy"][:a.each]; assert len(hard) == len(easy) == a.each, "too few right answers"
+    both = easy + hard; order = np.random.default_rng(42).permutation(len(both)); save(Path(a.out), {"M": [both[j] | {"n": n} for n, j in enumerate(order)]}); print(len(both), "answers,", round(Path(a.out).stat().st_size / 1e6, 2), "MB")
 
 
 def problems_for(a: argparse.Namespace) -> None:
@@ -332,10 +387,10 @@ def judge(a: argparse.Namespace) -> None:
     from step1_teacher_eval_audit import MODELS, stop_rules
     from vllm import SamplingParams
 
-    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"], "reads": ["F", "J", "K", "N", "H"]}[a.what]; arms = [k for k in arms if k in (a.only or arms)]; few = D["shots"] if a.what in ("shots", "reads") else {}
+    D, out = load(Path(a.problems)), Path(a.out); ps, twin = D["problems"], a.what == "twin"; host, rl = HOSTS[a.host]; FILES = files_of(a.host); arms = {"twin": ["R"], "files": [*FILES, "A"], "without": ["B"], "shots": ["F", "G"], "reads": ["F", "J", "K", "N", "H"], "mix": ["M"]}[a.what]; arms = [k for k in arms if k in (a.only or arms)]; few = D["shots"] if a.what in ("shots", "reads") else {}
     if all([there(out / f"judged_{k}.json.gz", ps) for k in arms]):
         return print("JUDGED BEFORE")
-    files = {} if twin or few else {k: str(Path(a.dir) / f) for k, f in (WITHOUT if a.what == "without" else FILES).items() if k in arms}
+    files = {} if twin or few else {k: str(Path(a.dir) / f) for k, f in (WITHOUT if a.what == "without" else {"M": "q4_mix_s42.pt"} if a.what == "mix" else FILES).items() if k in arms}
     e = build_llm(MODELS[rl if twin else host], files, 1, llama=True, dtype=a.dtype, gpu_memory_utilization=a.memory, max_num_seqs=a.max_seqs or (128 if ps[0]["id"].startswith("gsm8k") else 32 if a.what == "reads" and a.host == "llama" else 64), max_model_len=CAP + (max([SHOT_ROOM, *(D["room"][a.host][k] + 8 for k in arms if a.what == "reads" and k != "F")]) if few else 2048), enable_prefix_caching=True, seed=0, **({"tensor_parallel_size": a.cards} if getattr(a, "cards", 1) > 1 else {}))
 
     def nll(arm: str | None) -> float:
@@ -344,7 +399,7 @@ def judge(a: argparse.Namespace) -> None:
     base = nll(None)
     for k in arms:
         arm = k if k in files else None; now = nll(arm); print(f"CHECK {k}: the Qwen model's answers cost {now:.3f} a token, {base:.3f} without a file", flush=True)
-        if k in "SB" and now > 0.8 * base or k == "P" and abs(now - base) < 1e-3:
+        if k in "SBM" and now > 0.8 * base or k == "P" and abs(now - base) < 1e-3:
             raise SystemExit(f"{k}: the engine does not run this adapter")
         if not there(out / f"judged_{k}.json.gz", ps):
             rules = stop_rules("abel", rl if twin else host); made_from = hashlib.sha256((few.get(k, "") + repr(sorted(rules.items()))).encode() + (Path(files[k]).read_bytes() if k in files and Path(files[k]).exists() else b"")).hexdigest()[:16]
@@ -426,10 +481,13 @@ if __name__ == "__main__":
     p = sub.add_parser("reads"); p.set_defaults(run=reads); p.add_argument("problems", help="with the two pages F and G"); p.add_argument("file"); p.add_argument("out")
     p = sub.add_parser("reading"); p.set_defaults(run=reading); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("old"); p.add_argument("new"); p.add_argument("--mark", type=float, default=23.5, help="what counts as near normal RL in Llama; another number only if normal RL was run again in float16")
     p = sub.add_parser("texts"); p.set_defaults(run=texts); p.add_argument("out")
+    p = sub.add_parser("mixlist"); p.set_defaults(run=mixlist); p.add_argument("out"); p.add_argument("judged", nargs="+", help="problem files whose questions must stay out")
+    p = sub.add_parser("mixwrite"); p.set_defaults(run=mixwrite); p.add_argument("list"); p.add_argument("out"); p.add_argument("--memory", type=float, default=0.93)
+    p = sub.add_parser("mixfile"); p.set_defaults(run=mixfile); p.add_argument("list"); p.add_argument("answers"); p.add_argument("file", help="the file S"); p.add_argument("out"); p.add_argument("--each", type=int, default=1024)
     p = sub.add_parser("install"); p.set_defaults(run=install); p.add_argument("file"); p.add_argument("host", choices=HOSTS)
     p = sub.add_parser("problems_for"); p.set_defaults(run=problems_for); p.add_argument("problems"); p.add_argument("host", choices=HOSTS); p.add_argument("out")
     p = sub.add_parser("gsm"); p.set_defaults(run=gsm); p.add_argument("problems", help="a file whose check answers are in this family's tokens"); p.add_argument("out")
-    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots", "reads")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--cards", type=int, default=1, help="split the model over so many cards (plain models only)"); p.add_argument("--max-seqs", type=int, help="usually 64, 128 for the short answers of GSM8K, 32 for the long pages in Llama")
+    p = sub.add_parser("judge"); p.set_defaults(run=judge); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("what", choices=("files", "twin", "without", "shots", "reads", "mix")); p.add_argument("--only", help="these arms of the group, such as SA"); p.add_argument("--sampled", action="store_true", help="temperature 1.0, top-p 0.95, as the makers of the RL versions test them"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--memory", type=float, default=0.93); p.add_argument("--cards", type=int, default=1, help="split the model over so many cards (plain models only)"); p.add_argument("--max-seqs", type=int, help="usually 64, 128 for the short answers of GSM8K, 32 for the long pages in Llama")
     p = sub.add_parser("check"); p.set_defaults(run=check); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out"); p.add_argument("--dir"); p.add_argument("--dtype", default="bfloat16"); p.add_argument("--log", default="/content/vt/out/log/llama")
     p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("--host", choices=HOSTS, default="llama"); p.add_argument("problems"); p.add_argument("out")
     x = ap.parse_args(); x.run(x)

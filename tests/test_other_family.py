@@ -207,3 +207,26 @@ def test_a_lost_card_costs_minutes(tmp_path):
     with pytest.raises(AssertionError, match="other settings"):
         of.answers(LLM(0), "S", prompts, how, ps, part, 1, "sampled")
     assert of.rows(ps, whole)[3]["samples"][0] | {"right": 0} == {"text": "q3 seed 3", "n_tokens": 2, "finish": "stop", "right": 0}
+
+
+def test_file_with_easy_and_hard(tmp_path, monkeypatch):
+    """Only right answers that end and have a box, as many of each kind, one order; and the engine's arm M."""
+    ask = [{"id": f"e{i}", "kind": "easy", "problem": f"e{i}?", "gold": "18"} for i in range(8)] + [{"id": f"h{i}", "kind": "hard", "problem": f"h{i}?", "gold": "\\frac{1}{2}"} for i in range(6)]
+    of.save(tmp_path / "L.json", {"ask": ask, "known": {"m0": "3", "m1": "4"}}); right = {"easy": "so \\boxed{18}", "hard": "so \\boxed{\\frac12}"}
+    ans = [{"id": p["id"], "answer": right[p["kind"]], "ends": True, "tokens": 5} for p in ask]; ans[0]["answer"] = "so \\boxed{19}"; ans[1]["ends"] = False; ans[2]["answer"] = "The answer is 18."; ans[8]["answer"] = "\\boxed{2}"; of.save(tmp_path / "A.json.gz", ans)
+    of.save(tmp_path / "S.json.gz", {"S": [{"id": "m0", "n": 0, "prompt": "Question:\nm0?\nAnswer:\nLet's think step by step.\n", "answer": "\\boxed{3}", "ends": True}, {"id": "m1", "n": 1, "prompt": "q", "answer": "\\boxed{3}", "ends": True}]})
+    run = lambda each: of.mixfile(N(list=str(tmp_path / "L.json"), answers=str(tmp_path / "A.json.gz"), file=str(tmp_path / "S.json.gz"), out=str(tmp_path / "M.json.gz"), each=each))  # noqa: E731
+    run(5); m = of.load(tmp_path / "M.json.gz")["M"]; assert {x["id"] for x in m} == {"e3", "e4", "e5", "e6", "e7", "m0", "h1", "h2", "h3", "h4"} and [x["n"] for x in m] == list(range(10)) and len({x["prompt"].split("m0")[-1].split("e3")[-1][-30:] for x in m}) == 1
+    assert all(x["prompt"] == f"Question:\n{x['id']}?\nAnswer:\nLet's think step by step.\n" for x in m)
+    with pytest.raises(AssertionError, match="too few"):
+        run(6)
+    monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=lambda **k: k))
+
+    class Mix(Fake):
+        cost = {None: 1.0, "M": 0.5}
+
+        def generate(self, prompts, params, lora_request=None):
+            assert self.files == {"M": str(tmp_path / "q4_mix_s42.pt")}
+            return super().generate(prompts, params, lora_request) if isinstance(prompts[0], dict) else [N(prompt_token_ids=[128000, 5], outputs=[N(text="\\boxed{7}", token_ids=[1], finish_reason="stop")]) for _ in prompts]
+    monkeypatch.setattr(native_adapter, "build_llm", Mix); of.save(tmp_path / "P.json", {"problems": [{"id": f"p{i}", "n": 4224 + i, "gold": "7", "prompt": "q"} for i in range(40)], "check": [{"ids": [128000, 1, 2, 3], "p_len": 2}]})
+    of.judge(N(problems=str(tmp_path / "P.json"), out=str(tmp_path / "o"), what="mix", dir=str(tmp_path), dtype="x", memory=0.9, max_seqs=1, host="llama", sampled=False, only=None)); assert sum(x["samples"][0]["right"] for x in of.load(tmp_path / "o" / "judged_M.json.gz")) == 40
