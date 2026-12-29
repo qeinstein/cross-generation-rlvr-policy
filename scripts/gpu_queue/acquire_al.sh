@@ -20,7 +20,10 @@ while :; do
   o=$(timeout 240 colab new -s $n "${a[@]}" 2>&1); rc=$?
   echo "$(date +%T) #$i ${a[*]} rc=$rc $(tr '\n' ' ' <<<"$o" | tail -c 500)" >>"$L"
   [ $rc = 0 ] && { echo "ACQUIRED ${a[*]} after $i tries"; echo $n >"$1/got"; exit 0; }
-  if [ $rc != 124 ] && ! grep -qiE "503|unavailab|capacity|timed? ?out|connection|temporar|50[024]|429|ssl|resolve" <<<"$o"; then
+  if [ $rc != 0 ] && grep -qiE "authorize colab-cli|authorization code|accounts\.google\.com|googleapis\.com%2Fauth" <<<"$o"; then
+    sleep 30; continue   # the same passing sign-in question (after the laptop slept); the check above counts it when it stays
+  fi
+  if grep -qE "HTTP 503" <<<"$o"; then other=0; elif [ $rc != 124 ] && ! grep -qiE "503|unavailab|capacity|timed? ?out|connection|temporar|50[024]|429|ssl|resolve" <<<"$o"; then
     other=$((other+1)); [ $other -ge 3 ] && { echo "NON-CAPACITY ERROR: $o"; exit 2; }
   fi
   [ $rc = 124 ] && sleep 120   # a request that timed out may still be granted late: look again before asking

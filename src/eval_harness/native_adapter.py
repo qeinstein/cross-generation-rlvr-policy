@@ -101,7 +101,7 @@ class OneAdapterAtATime:
         return out
 
 
-def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool = False, llama: bool = False, **kw) -> OneAdapterAtATime:
+def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool = False, llama: bool = False, qwen2: bool = False, **kw) -> OneAdapterAtATime:
     os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"  # the class below exists in this process only
     from vllm import LLM, ModelRegistry
     if kw.get("tensor_parallel_size", 1) > 1:  # split over several cards, each with its own process, which would not know the class below
@@ -114,6 +114,8 @@ def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool 
         return OneAdapterAtATime(LLM(model=model, disable_custom_all_reduce=True, compilation_config={**kw.pop("compilation_config", {}), "mode": 0, "cudagraph_mode": graphs}, **own, **kw), paths, rank)
     if llama:  # the same layer names inside
         from vllm.model_executor.models.llama import LlamaForCausalLM as Base
+    elif qwen2:  # Qwen2.5: the same names again, with a bias on q, k and v that stays as it is
+        from vllm.model_executor.models.qwen2 import Qwen2ForCausalLM as Base
     else:
         from vllm.model_executor.models.qwen3 import Qwen3ForCausalLM as Base
 
@@ -128,7 +130,7 @@ def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool 
                 embeddings_to_host(self)
             return loaded
 
-    name = "LlamaBuiltInAdapter" if llama else "Qwen3BuiltInAdapter"
+    name = "LlamaBuiltInAdapter" if llama else "Qwen2BuiltInAdapter" if qwen2 else "Qwen3BuiltInAdapter"
     ModelRegistry.register_model(name, BuiltInAdapter)
     # Hooks and torch.compile do not mix; whole-step CUDA graphs do.
     comp = {**kw.pop("compilation_config", {}), "mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}
