@@ -1,0 +1,14 @@
+{
+ "folder": "shared_llama",
+ "base": "NousResearch/Meta-Llama-3.1-8B",
+ "cost of our answers, per token": {
+  "plain": 0.5513306153006852,
+  "folder with PEFT": 0.05964614319964312,
+  "our file, added to the weights": 0.0597941477317363
+ },
+ "written with PEFT": 12,
+ "right": 9,
+ "right in our engine": 8,
+ "same first 200 characters": 9,
+ "fits": true
+}

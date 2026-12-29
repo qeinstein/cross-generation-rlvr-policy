@@ -94,3 +94,12 @@ Marked by hand, blind (Neon high, 655 answers): R 79.3%, M 66.7% on the 150 rand
 | 3. The easy half helps | yes, +8.5 | yes, +12.3 |
 
 "About as good as its own normal RL on both kinds of problems" may not be said for any family. What may be said: one file of 2,048 right answers (0.8 MB) gives two families 77% and 84% of what their own normal RL gives on easy maths, and on hard maths it is level with normal RL in Llama and ahead of it in Mistral, whose RL version often repeats itself without an end. One seed, one source, greedy answers.
+
+## The ready adapters, loaded the way a stranger would (2026-12-29, 09:06)
+`scripts/share_adapter.py` turns a finished adapter into a 5.3 MB folder. `scripts/share_check.py` loads it on the full model (files: `results/shared_check/`).
+| | Cost of our stored answers per token: plain / folder with PEFT / our file | GSM8K, all 1,319: folder with vLLM's own LoRA / our engine | Difference |
+|---|---|---|---|
+| Llama | 0.551 / 0.0596 / 0.0598 | 73.46 / 73.46 | 0.0 [-1.3, 1.3] |
+| Mistral | 0.496 / 0.0700 / 0.0699 | 67.70 / 67.85 | -0.2 [-1.6, 1.3] |
+
+Both folders give the same model as our own file, in both tools.
