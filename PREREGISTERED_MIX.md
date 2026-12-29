@@ -75,3 +75,22 @@ Marked by hand, blind (Neon high, 655 answers): R 79.3%, M 66.7% on the 150 rand
 - **M - R, corrected: -8.0 [-11.0, -5.0]. 1 fails in Mistral too.**
 - M - S +12.3 [9.0, 15.6]. **3 holds in Mistral.**
 - M gives 84% of what normal RL gives on easy maths, S gave 60%.
+
+## Results: Mistral, the 1,004 MATH problems, greedy (2026-12-29, 06:15)
+| Arm | Original | Kinder | Cut off |
+|---|---|---|---|
+| **M** easy and hard, right answers only | 18.5 | 18.1 | 15.6% |
+| S hard only | 17.9 | 17.4 | 16.0% |
+| R its own normal RL | 12.3 | 11.2 (by hand 13.4) | 69.9% |
+| A plain | 5.9 | 6.1 | 66.3% |
+
+- M - S = +0.6 [-2.5, 3.7] and +0.7 [-2.4, 3.8]; M - R (kinder) = +7.0 [4.1, 9.9], corrected about +5.5. **2 holds in Mistral.**
+
+## Verdict (2026-12-29, 06:15)
+| | Llama | Mistral |
+|---|---|---|
+| 1. About as good as its own normal RL on easy maths | **no**, -7.7 [-10.4, -5.1] | **no**, -8.0 [-11.0, -5.0] |
+| 2. Hard maths is kept | **no**: against S -2.7 [-6.0, 0.6]; against R met | **yes** |
+| 3. The easy half helps | yes, +8.5 | yes, +12.3 |
+
+"About as good as its own normal RL on both kinds of problems" may not be said for any family. What may be said: one file of 2,048 right answers (0.8 MB) gives two families 77% and 84% of what their own normal RL gives on easy maths, and on hard maths it is level with normal RL in Llama and ahead of it in Mistral, whose RL version often repeats itself without an end. One seed, one source, greedy answers.
