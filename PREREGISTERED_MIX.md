@@ -62,3 +62,16 @@ Marked by hand, blind (Neon high, 414 answers): R 86.0%, M 72.7% on the 150 rand
 - So in Llama: 1 fails, 2 fails, 3 holds. The mixed file gives 77% of normal RL's gain on easy maths and is about level with it on hard maths, and it is probably a little weaker than S there.
 
 **The one further file is not made (decided 2026-12-29, 04:42, before any answer of Mistral with M).** The rule allows it, it does not ask for it. Three times as many easy answers would have to lift GSM8K by about 7 points to pass 1, after the first 1,024 brought 8.5, and M is already weaker than S on the hard half. I put the chance of passing at under 5%. The units left (about 21) are needed for the second reading (makers' settings) and for arm B, which were promised before and on which the claims already made depend.
+
+## Results: Mistral, GSM8K, greedy (2026-12-29, 05:52)
+| Arm | `number_right` | Cut-off answers marked by hand | Cut off |
+|---|---|---|---|
+| R its own normal RL | 72.9 | 75.8 | 16.3% |
+| **M** easy and hard, right answers only | **67.9** | 67.9 | 1.1% |
+| S hard only | 55.6 | 55.6 | 1.7% |
+| A plain | 22.1 | 25.7 | 44.5% |
+
+Marked by hand, blind (Neon high, 655 answers): R 79.3%, M 66.7% on the 150 random problems. 503 answers of R and A were in both blind rounds; 501 got the same mark twice.
+- **M - R, corrected: -8.0 [-11.0, -5.0]. 1 fails in Mistral too.**
+- M - S +12.3 [9.0, 15.6]. **3 holds in Mistral.**
+- M gives 84% of what normal RL gives on easy maths, S gave 60%.
