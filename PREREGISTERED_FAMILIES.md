@@ -168,3 +168,12 @@ Marked by hand, blind (Neon high, 399 answers; I read 16 of R's 114 cut-off ones
 |---|---|---|
 | Llama | +0.4 / **-3.6**: no | -16.2 / -14.1: no |
 | Mistral | +4.7 / +2.4: **yes** | -20.2 / -24.8: no |
+
+### Arm B on GSM8K, greedy (2026-12-29, 09:32): is it the RL?
+B is the same file, written by Qwen before its RL. Automatic marks (`number_right`), paired 97.5% intervals.
+| | A plain | B before RL | S after RL | S - B |
+|---|---|---|---|---|
+| Llama | 45.9 | 58.7 | 65.0 | **+6.3 [2.9, 9.9]** |
+| Mistral | 22.1 | 46.9 | 55.6 | **+8.7 [5.2, 12.2]** |
+
+At least 3 with the interval above zero in both families, as asked; the reading with the makers' settings must agree. Part of the file's gain on easy maths comes from the RL, but the smaller part: about a third in Llama and a quarter in Mistral. The rest comes already with the answers of the model before its RL.
