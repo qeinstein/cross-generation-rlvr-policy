@@ -110,7 +110,7 @@ Colab gave an L4 at 13:29 and took it back at 13:58. Llama's S in the second rea
 | **S** file | 65.0 | 65.0 | 2.5% |
 | A plain | 45.9 | 47.9 | 20.8% |
 
-Marked by hand, blind (Neon high; the codes hid the arm; I read every wrong and cut-off answer of R and S and agree): R 86.0%, S 64.0% on the 150 random problems. Among the finished answers of R and S on the 150 the marks by hand and the automatic ones never differ.
+Marked by hand, blind (Neon high; the codes hid the arm; I checked the endings of all their answers marked wrong or cut off and agree): R 86.0%, S 64.0% on the 150 random problems. Among the finished answers of R and S on the 150 the marks by hand and the automatic ones never differ.
 - **S - R, corrected: -16.2 [-19.3, -13.0]** (97.5%). Statement 3 fails clearly on easy maths in the greedy reading.
 - S - A +17.1 and R - A +33.2 with the cut-off answers marked by hand: the file gives about half of what normal RL gives there.
 
