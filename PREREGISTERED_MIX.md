@@ -34,3 +34,17 @@ Neon (high) audited the code and this rule. No judged problem and no copy with t
 - Kept as it was for S: the cut 32 tokens after the first box (it touches about 1% of the answers). Answers that start with a line break or hold a control word like `</s>` are left out, since they cannot be cut into tokens cleanly in every family.
 - Only right answers means fewer of the hardest: of S's level-5 answers 65% stay, of level 2 98%.
 - 350 instead of 900 further MATH questions are asked, since only 175 more right answers are needed. The file is the same.
+
+## Results: Llama, GSM8K, greedy (2026-12-29, 04:12)
+The file holds 2,048 answers (0.81 MB): the RL model got 1,424 of the 1,500 easy questions right and 288 of the 350 further hard ones; 849 hard ones come from S.
+| Arm | `number_right` | Cut-off answers marked by hand | Cut off |
+|---|---|---|---|
+| R its own normal RL | 81.0 | 81.1 | 0.2% |
+| **M** easy and hard, right answers only | **73.5** | 73.5 | 0.5% |
+| S hard only | 65.0 | 65.0 | 2.5% |
+| A plain | 45.9 | 48.0 | 20.8% |
+
+Marked by hand, blind (Neon high, 414 answers): R 86.0%, M 72.7% on the 150 random problems. 262 answers of R and A were in both blind rounds; 261 got the same mark twice.
+- **M - R, corrected: -7.7 [-10.4, -5.1]. 1 fails in Llama.**
+- M - S +8.5 [5.5, 11.5]. **3 holds in Llama:** the easy half helps.
+- M gives 77% of what normal RL gives on easy maths, S gave 52%.

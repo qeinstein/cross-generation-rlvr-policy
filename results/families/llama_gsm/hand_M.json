@@ -1,0 +1,3728 @@
+[
+{
+"arm": "A",
+"id": "gsm8k_test_1046",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "47.25",
+"note": "divided by 4 painters; passed 189 on the way, cut off repeating 47.25"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "118000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "19",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_223",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1240",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_391",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1235",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60%",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_418",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "10",
+"note": "misread direction of ratio (halved instead of doubled)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_54",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_151",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_370",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "320",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_682",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_933",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem statement until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_212",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "2.5",
+"note": "used half perimeter instead of full perimeter, cut off repeating"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1131",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "96",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_223",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_589",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2.5",
+"note": "sign error (subtracted loss magnitude from gain instead of adding)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_621",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_995",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_513",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_975",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_545",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "30",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_44",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30",
+"note": "forgot to multiply $10 supply cost by 2 pounds"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_221",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong setup (90+2x) and looped without solving"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_255",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "96",
+"note": "divided all 240 cows across 20 stalls instead of adding new cows; problem inconsistently says ten vs twenty stalls"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1216",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem statements until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_733",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6.6667",
+"note": "misread problem (divided by 3 siblings, excluding Greg)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_349",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2640",
+"note": "appended spurious 'Answer: D'"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_720",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem statement until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_861",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_454",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "240",
+"note": "printed right result 150 is wrong (2*4*30=240); answer 240 is mathematically correct"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_376",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_499",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1131",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "384",
+"note": "treated 64 feet of tree as 64 logs instead of dividing by 4 ft/log"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_183",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "18",
+"note": "misread '3 seconds faster' as +3s instead of -3s"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_495",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "200",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1021",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "passed 36 as intermediate value, then halved repeatedly until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1126",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan, looped arithmetic until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_651",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "2100",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1033",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1107",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "360",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_758",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "133",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_872",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "13",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_682",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_555",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_758",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "133",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_176",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped filler statement without solving"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1038",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "misread/looped on 4 years of college loans without solving"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1128",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "11",
+"note": "forgot V was already current age and added 2 extra years"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_996",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "7",
+"note": "wrong plan and algebra error (did not use avg=20/4=5, dropped 2x)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1233",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "81",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_378",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1251",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_391",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_686",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_33",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_733",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": "appended spurious 'Answer: D'"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_447",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_225",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premises until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1138",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "counted day by day past 21 days without summing or stopping"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_621",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_447",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_999",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "33.3%",
+"note": "wrong plan (divided into 6 parts instead of 8), cut off repeating"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_725",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "25",
+"note": "cut off repeating answer"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_466",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premises until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1288",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "8 days + 14 hours + 24.4 minutes",
+"note": "wrong plan and unit conversion errors, cut off looping"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_816",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4500",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_776",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "? computed 1000-200=800 then looped arithmetic identities (800, 1000, 200) without stating an answer"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1205",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "3",
+"note": "wrong plan (assumed last dog walks average 3 miles instead of 12-8=4), cut off repeating"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_299",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "31500",
+"note": "used 10 months in a year (50/5) instead of 12"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_499",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_869",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "500",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "9",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_382",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "270",
+"note": "added 40 instead of Anna's 120 gold pesos (dropped 80)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1187",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "120",
+"note": "arithmetic error (2/15 = 2/3) leading to negative rate and nonsensical fix"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1106",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1121",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1179",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "50%",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_519",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "280",
+"note": "? stated 280 minutes as answer, then drifted into repeating '4 hours and 40 minutes more than 120 minutes'"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1207",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1251",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_647",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_666",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem statement until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_620",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "493",
+"note": "computed 1509 then continued and replaced answer with 2000, 2, and looped on 493"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_2",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "0",
+"note": "wrong plan and percentage error (150% as 0.15, equated value to cost)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_285",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "21",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_74",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "76",
+"note": "rounding error (rounded $2.74 down to $2.00 instead of $3.00)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1067",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "245",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1313",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1178",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_666",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_147",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "sign error (subtracted second group of leaving bees), looped re-evaluating until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_82",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "623",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_589",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2.50",
+"note": "sign error (subtracted loss magnitude from gain instead of adding)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_989",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "40",
+"note": "used time for 60 shrimp (10 min) instead of 90 shrimp (15 min), cut off repeating"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_991",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premises until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_686",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_617",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_981",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_44",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_533",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_858",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "28",
+"note": "misread/wrong plan (treated as 6 total new infections/day instead of 6 per infected person)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_617",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_666",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_255",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "176",
+"note": "used literal 'twenty stalls' (40/20=2 -> 22*8=176); problem inconsistently says ten vs twenty stalls (right result 192 assumes ten)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_555",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1121",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_762",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "85",
+"note": "cut off repeating answer"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_398",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "168",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_416",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "124",
+"note": "wrong plan (divided 180 heads by 2 instead of solving system of equations)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_647",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1311",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "594",
+"note": "cut off repeating answer"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_236",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30",
+"note": "stopped a step early (forgot the 5 recycled pens make 1 additional pen)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_216",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "220",
+"note": "cut off repeating answer"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_975",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1207",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64.00",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1176",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premise ('2 inches') until cut off without solving"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_655",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1143",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "300",
+"note": "stated 300 lemons in 10 years, then extrapolated to 100, 1000, ... years until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1185",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premise until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1162",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_742",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped formulas without substituting numbers until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_807",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped incrementing questions without solving"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_127",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_660",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan, passed 15 mid-loop then continued looping 0/2.5/5 until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1249",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan, looped candle counts per room without summing"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_456",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "misread '60% more', looped taking 60% repeatedly until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_127",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_594",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "2100",
+"note": "wrong plan (multiplied 100*3 instead of 200/100*3), cut off repeating 2100"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_236",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30",
+"note": "stopped a step early (forgot the 5 recycled pens make 1 additional pen)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1315",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "misread rate and repeated premise until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_291",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_359",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan (assumed all $10 spent on candy), looped re-evaluating until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_156",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "1400",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_291",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_210",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan and arithmetic, looped buying shoes until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_684",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "11",
+"note": "cut off repeating answer"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_245",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "16",
+"note": "arithmetic slip (|4-32|=32) and misread 'both aquariums' (used 2x instead of 4x)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1156",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0",
+"note": "used original price instead of doubled price for selling, settled on $0 profit and repeated"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_635",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "4",
+"note": "? repeated garbled inequality ending in '= 10 - 6 = 4' for classes missed, cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_272",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0",
+"note": "did not sum item prices (claimed total=$20, change=$0), cut off repeating"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_564",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "310",
+"note": "arithmetic slip (dropped division by 1.5 in 15 * 2 / 1.5)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_761",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "27",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_594",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "42",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_829",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "11111",
+"note": "wrong plan in final step (solved P+P/2+3P=50000 instead of subtracting first 3 weeks from 50000)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_966",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "48",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_239",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "280",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1175",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "46",
+"note": "multiplied team B's goals by 4 twice (got 32 in 2nd half instead of 8)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_440",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "98",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_625",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "80",
+"note": "arithmetic error (1/5*10=4) and confused bloomed with not bloomed, cut off repeating 80"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1137",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan, repeated mixture target temperature (40 degrees) until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1298",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "31.00",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1018",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "60",
+"note": "cut off looping solution with answer 60 minutes"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_237",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": "appended spurious 'Answer: D'"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_403",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "81",
+"note": "? computed 216-135=81 kWh then looped wrong unit conversion (81 kJ = 81,000 J) without stating final answer; printed right result 81 is also questionable (reducing by 5 hrs saves 135 kWh)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_670",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem statement until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_911",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64.00",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_312",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "32",
+"note": "stated Trent is 32, then repeated premises until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_92",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_906",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "4 and 6",
+"note": "stopped a step early (gave blue and red counts separately instead of summing to 10)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1120",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "280",
+"note": "forgot round trip (used one-way distance 140 instead of 280)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_584",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan (ignored cost, looped nonsensical duration calculations until cut off)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_298",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "passed $500 while listing bids sequentially up to 258th bid without stopping"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_926",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1 on Fri/Sat and 2 on other days",
+"note": "did no math, claimed 1 movie on Fri/Sat plus 2 on other days, cut off repeating"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_533",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_301",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "2",
+"note": "wrong plan, looped folding vertically/horizontally for 2 pieces of paper until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_286",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_649",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "260000",
+"note": "arithmetic slip (140000+20000=260000); printed right result 162000 also questionably adds initial 2000"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1280",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": "appended spurious 'Option D'"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1008",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "230",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_966",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "65",
+"note": "forgot to convert 1.5 dozen eaten to individual brownies (subtracted 1.5 instead of 18)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_397",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem statement until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1123",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "105",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_191",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_187",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "106",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_676",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": "appended spurious 'Answer: C'"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_141",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "400",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_482",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "26",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1275",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1660",
+"note": "arithmetic slip (sum=1660 instead of 1600 -> 16.6), then replaced force with 1660 and repeated"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_664",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "32",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_306",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_220",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "35",
+"note": "computed 70 then replaced answer with 70/2=35 and repeated until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_486",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "6",
+"note": "cut off repeating answer"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_451",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "11050",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1117",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped questions without solving until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_788",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_609",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "12",
+"note": "applied 1/4 lb per croissant instead of per dozen and ignored 7 days, cut off repeating 12"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1040",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "736",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_168",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1221",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1221",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1094",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1203",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_29",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "ignored $5 difference and looped '$x+99' without solving"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "880",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_108",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "45",
+"note": "arithmetic slip solving 2x+10=110 (changed 110 to 100 -> x=45), cut off looping"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1241",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1040",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "736",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_206",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "860",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1187",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1290",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1090",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_382",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "350",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_286",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "269.45",
+"note": "arithmetic slip (5*0.25=2.50) and unit error (subtracted $0.55 from 270 cents)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_92",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4",
+"note": "appended spurious 'Answer: D'"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_306",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5",
+"note": "divided half of remaining (10) by 2 again (ambiguous wording 'half of what is left is sold equally in afternoon and evening')"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_976",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "540",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_986",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "70",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_497",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "224",
+"note": "doubled ride count (28 morning and 28 afternoon rides instead of 14 each)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_67",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "595",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_497",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "126",
+"note": "arithmetic slip on afternoon rides (got $42 instead of 2*14=$28)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_924",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan, halved time per berry repeatedly until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_598",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "coin conversion errors and wrong plan, looped dividing by 0.05 until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_454",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "240",
+"note": "printed right result 150 is wrong (2*4*30=240); answer 240 is mathematically correct"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1094",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "18.18%",
+"note": "confused total remaining sodas (11) with unshaken sodas (8), giving 2/11 instead of 2/8"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_782",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan, listed multiples of 3 rides/day up to 250 days (passed 54 for 18 days) until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_563",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_245",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1240",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1144",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem statement until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_448",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "539",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1150",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "21",
+"note": "cut off repeating answer"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_165",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "77",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_922",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5",
+"note": "misread 'every month' as 'every year' (did not multiply by 12 months)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_681",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "298",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_43",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan (took 90% of 300g=270g instead of using remaining 200 calories), looped until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "84",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1123",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "105",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_766",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premises until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_724",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_79",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "70",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_655",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1175",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "14",
+"note": "treated team B's 2nd-half goals (8) as B's total match goals (forgot B's 2 first-half goals)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_164",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "105",
+"note": "wrong plan (added $90 accountant fee into DIY cost, then subtracted $90)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_596",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "260",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_186",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_387",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "36",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_858",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "190",
+"note": "wrong plan (assumed only initial 10 people infect others each day instead of exponential growth)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1232",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_564",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_378",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1068",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "16",
+"note": "misread/confused remaining sandwiches (dropped the 3 newly ordered sandwiches and misread Mark eating 4)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_480",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "11",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_649",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "160000",
+"note": "did not add initial 2000 likes; printed right result 162000 is likely wrong ('was 70 times' means total 140000, not +140000)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1300",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "168",
+"note": "misread open days (used 7 days/week instead of 5, ignoring Sunday and Wednesday off)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_889",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_495",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "200",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1298",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30.5",
+"note": "arithmetic slip in final sum (8 + 9.5 + 6 + 7.5 = 30.5 instead of 31)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1178",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "147",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_79",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_681",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "298",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_82",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "623",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_386",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": "appended spurious 'Answer: C'"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "78",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_183",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1273",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "enumerated pairs summing to 52 (including 25+27) into negatives without checking condition or stopping"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_398",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "168",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_861",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_829",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "14000",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1036",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premises until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_901",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "ignored adult bowl = 2 child bowls, ran to 0 bowls and repeated until cut off without answering"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_724",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "86",
+"note": "order-of-operations error (1+4*12=49), arithmetic slips on fractions, and nonsensical negative-fix"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_187",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "104.048",
+"note": "attempted compound interest with order-of-operations/arithmetic error in month 2 ($0.04 instead of $2.04)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_2",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-10000",
+"note": "misread 'increased by 150%' as 1.5x instead of 2.5x"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_239",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "280",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_990",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premises until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "118000",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_911",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "8",
+"note": "forgot to multiply hourly packages (40) by 8 hours"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_513",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_499",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0.5",
+"note": "algebra slip ($200=$20x -> $10=$20x -> x=0.5), cut off repeating 0.5"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_41",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan (400+400=800), passed 200 then doubled endlessly until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_299",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "16800",
+"note": "forgot round trip (used 30 miles/day instead of 60)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_889",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": "appended spurious 'Answer: D'"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_577",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1002",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1232",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1074",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "750",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_577",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1047",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "algebra slip (turned 4 into 4/2=2), noticed check failed and looped re-evaluating until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_389",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_33",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_186",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan, looped nonsense counts without solving for rats per cage"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1235",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60%",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_747",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "350",
+"note": "stated '$350 a week', then rambled into month/year extrapolations and endless subtractions until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "84",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "147",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_774",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "16",
+"note": "forgot return trip (got 8 hours), then drifted into unit conversion loop on 16 hours"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1067",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "255",
+"note": "arithmetic slip (3500 + 21000 = 25500 instead of 24500)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_488",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_771",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "137.4",
+"note": "wrong plan (multiplied 25*135 instead of subtracting 60 from 135), cut off repeating 137.4"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_386",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "80",
+"note": "cut off repeating answer"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1146",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_981",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_74",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "88",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1106",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1002",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_761",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "27",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_788",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_246",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "passed 27000 without stating an answer, then kept adding 10% endlessly until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1280",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_15",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped filler statement without solving"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_188",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped filler statements without solving"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_79",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_206",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "860",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_801",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1240",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_998",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "3.333...",
+"note": "ignored 15 cookies per guest (used 100/2=50 cookies), cut off writing repeating 3s"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_922",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_349",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2640",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_487",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1",
+"note": "forgot to multiply by 4 horses (got 1 bag instead of 4), cut off repeating"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1090",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_731",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_488",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1033",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_817",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped question until cut off without solving"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_389",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_376",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1179",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "50%",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "78",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_801",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1240",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_530",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "40",
+"note": "counted 6 normal weeks instead of 5 (forgot to exclude the 6-hour week from the 8 weeks)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_482",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "26",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1146",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_872",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "13.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_186",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1313",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_440",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "98",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1008",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "230",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_995",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1311",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "594",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1290",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": "appended spurious 'Answer: D'"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_67",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "595",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_917",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_593",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "kept doubling beanstalk height up to Day 95 without stopping or answering"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1010",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_923",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan (divided 27 before subtracting 15 cinnamon), looped until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_996",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "13",
+"note": "forgot to subtract Helene's age (10) from total age 20"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_191",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_532",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_28",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_260",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "11",
+"note": "cut off repeating answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_906",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_448",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "539",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_379",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "21",
+"note": "cut off looping solution with answer 21"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1203",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_532",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "33",
+"note": "forgot to subtract 8 years from cousin's age in 8 years (used 55 instead of 47)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_996",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem statement until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1311",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "594",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_731",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1068",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "12",
+"note": "stopped a step early (forgot to add the 12 newly ordered meatballs to the 12 remaining)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_606",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong plan (divided instead of multiplied by 725), then divided by 12 endlessly until cut off"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1112",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_237",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1120",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "280",
+"note": "stopped a step early (forgot to multiply 280-mile round trip by 2 visits/month)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "19",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1235",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong unit conversions, looped expression without solving"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_635",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "8",
+"note": "wrong plan (set (10-x)*6 <= 10 instead of 60/(10-x) <= 10)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1074",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "750",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1112",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1141",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "20",
+"note": "cut off repeating answer"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_882",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "5",
+"note": "cut off repeating answer"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_563",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1047",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "11",
+"note": "algebra errors solving (x+4)+x+x/2=19 (got 4x+8=38 -> x=7.5, rounded to 7)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_659",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped filler statement without solving"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_387",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "36",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_54",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1162",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_428",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "stopped early and looped '40 guests eat 2 hotdogs each, so 80 hotdogs are eaten' without solving"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_151",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5.00",
+"note": "appended spurious 'Answer: D'"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "880",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_168",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": "appended spurious 'ANSWER: C'"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_141",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "400",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_451",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "11050",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_12",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "listed annual net $7.5 year by year up to 40th year without summing or solving"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1107",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "360",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_856",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped question without solving"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1233",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "81",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_664",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "32",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_688",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "computed 100 minutes before dinner then kept subtracting 80 endlessly down to -2640"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_28",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "45",
+"note": "stopped a step early (did not subtract first 20 miles from 45), cut off repeating 45"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1109",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped filler statement with ordinals without solving"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1059",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped question without solving"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_174",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "looped increasing potato counts without scaling time or solving"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_596",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "260",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_416",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "56",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_164",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_917",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_418",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1010",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_386",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_430",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "only counted 1 of 5 utensils, then looped adding items and taking 20% off until cut off"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_816",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4500",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_676",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1047",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "10",
+"note": "cut off repeating answer (10, 6, 3)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_976",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "435",
+"note": "misread '4 fewer boxes than on Sunday' as 4 boxes instead of 11"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_530",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "44",
+"note": "used 7 normal weeks instead of 5 (did not subtract the 3 non-4-hour weeks from 8)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_285",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "21",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1088",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "repeated problem premises until cut off"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1284",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "wrong multiplier on 3rd street and kept doubling up to 87th street without stopping"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1241",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "7.80",
+"note": "premature rounding error (rounded $1/3 per egg to $0.33, losing $0.20)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_594",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2100",
+"note": "wrong plan (multiplied 100*3 instead of 200/100*3)"
+}
+]
