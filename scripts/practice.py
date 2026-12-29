@@ -2,8 +2,8 @@
 
   python scripts/practice.py pack MIX_LIST.json PACK.json.gz                          # laptop: 1,024 easy and 1,024 hard exercises
   python scripts/practice.py run PACK.json.gz OUT --lr 3e-4 [--steps 100]             # one GPU: engine and trainer side by side
-  python scripts/practice.py exam OUT --arms A R K --adapter OUT/step100.pt GSM.json MATH.json
-  python scripts/practice.py verdict OUT_ARM_FOLDERS...                               # anywhere
+  python scripts/practice.py exam OUT GSM.json MATH.json --adapters FOLDER --arms A R K   # K: FOLDER/K.pt
+  python scripts/practice.py verdict OUT MATH.json [--hand MARKS.json]                # anywhere
 
 Each step: the model tries 64 exercises 8 times, every try is marked right or wrong, and one policy-gradient step on a rank-1 adapter makes the tries that did better than
 their siblings more likely. The model never sees a result, and no text of another model is used anywhere."""
@@ -14,6 +14,8 @@ import json
 import math
 import os
 import random
+import signal
+import subprocess
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -55,11 +57,24 @@ def draw(P: dict, step: int, n: int) -> list[dict]:
     return out
 
 
+def in_time(f, *x, seconds: float = 3) -> int:
+    """f(*x), or 0 if it takes too long: a result such as 9^{9^{9}} can keep the algebra busy for ever."""
+    def late(*_):
+        raise TimeoutError
+    old = signal.signal(signal.SIGALRM, late); signal.setitimer(signal.ITIMER_REAL, seconds, 0.5)  # rings again if the algebra swallows the first one
+    try:
+        return int(bool(f(*x)))
+    except TimeoutError:
+        return 0
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0); signal.signal(signal.SIGALRM, old)
+
+
 def mark(x: tuple[str, str, str]) -> int:
     from analyze_v2 import grade
 
     text, gold, finish = x
-    return int(finish == "stop" and bool(grade(text, gold, "abel")))
+    return in_time(grade, text, gold, "abel") if finish == "stop" else 0
 
 
 def worth(right: np.ndarray) -> np.ndarray:
@@ -98,13 +113,17 @@ def gradient(model, seqs: list[dict], room: int, dev: str) -> tuple[float, float
 def practice(engine, model, ads: dict, P: dict, out: Path, a: argparse.Namespace, dev: str, marker=None) -> list[dict]:
     """The loop. `engine(prompts, tries, seed, adapter_file)` gives, for each prompt, (prompt token ids, [{ids, text, finish, logp}])."""
     import torch
-    from src.compiler.rank_adapter import load_rank_adapters, save_rank_adapters
+    from src.compiler.rank_adapter import save_rank_adapters
     from step1_teacher_eval_audit import build_prompt
 
     out.mkdir(parents=True, exist_ok=True); params = [p for m in ads.values() for p in (m.lora_A, m.lora_B)]; opt = torch.optim.Adam(params, lr=a.lr, betas=(0.9, 0.95)); log, first, bad = [], 0, 0; now = out / "now.pt"
     settings = {k: getattr(a, k) for k in ("lr", "steps", "exercises", "tries", "host", "dtype")}
     if (out / "state.pt").exists():  # go on after a stop
-        S = torch.load(out / "state.pt", map_location=dev, weights_only=True); assert json.loads(S["settings"]) == settings, "started with other settings"; load_rank_adapters(ads, now); opt.load_state_dict(S["opt"]); log = load(out / "log.json"); first = S["step"]; log = log[:first]
+        S = torch.load(out / "state.pt", map_location=dev, weights_only=True); assert json.loads(S["settings"]) == settings, "started with other settings"; opt.load_state_dict(S["opt"]); first = S["step"]; log = load(out / "log.json")[:first]
+        with torch.no_grad():
+            for p, q in zip(params, S["numbers"], strict=True):
+                p.copy_(q)
+        save_rank_adapters(ads, now)  # the file may be one step ahead
     else:
         save_rank_adapters(ads, now)
     for step in range(first, a.steps):
@@ -132,9 +151,10 @@ def practice(engine, model, ads: dict, P: dict, out: Path, a: argparse.Namespace
         every = [s for _, ss in answers for s in ss]; n = len(todo) // 2
         log.append({"step": step + 1, "right": round(100 * right.mean(), 2), "easy": round(100 * right[:n].mean(), 2), "hard": round(100 * right[n:].mean(), 2), "tokens": round(float(np.mean([len(s["ids"]) for s in every])), 1), "cut off": round(100 * float(np.mean([s["finish"] == "length" for s in every])), 1),
                     "used": len(seqs), "gradient": size, "engine against trainer": round(gap, 4), "seconds": [round(x) for x in (t1 - t0, t2 - t1, time.time() - t2)]})
-        save_rank_adapters(ads, now); save(out / "log.json", log); tmp = out / "state.tmp"; torch.save({"opt": opt.state_dict(), "step": step + 1, "settings": json.dumps(settings)}, tmp); os.replace(tmp, out / "state.pt")
         if (step + 1) % 25 == 0:
             save_rank_adapters(ads, out / f"step{step + 1}.pt")
+        save_rank_adapters(ads, now); save(out / "log.json", log); tmp = out / "state.tmp"  # the state goes last, in one piece: whatever is cut off before it is done again from the old state
+        torch.save({"numbers": [p.detach().cpu() for p in params], "opt": opt.state_dict(), "step": step + 1, "settings": json.dumps(settings)}, tmp); os.replace(tmp, out / "state.pt")
         print("STEP", json.dumps(log[-1]), flush=True)
     return log
 
@@ -159,7 +179,7 @@ def run(a: argparse.Namespace) -> None:
 
     def engine(prompts, tries, seed, file):
         e.active = None if e.active is None else "old"; assert e.paths["now"] == file  # the file has changed: load it again
-        outs = e.generate(prompts, [SamplingParams(n=tries, temperature=1.0, max_tokens=TRY_CAP, seed=1000 * seed + 10 * i, logprobs=0, **rules()) for i in range(len(prompts))], lora_request="now")
+        outs = e.generate(prompts, SamplingParams(n=tries, temperature=1.0, max_tokens=TRY_CAP, logprobs=0, **rules()), lora_request="now")  # no seed for each answer: it can halve the speed
         return [(list(o.prompt_token_ids), [{"ids": list(c.token_ids), "text": c.text, "finish": c.finish_reason, "logp": [x[t].logprob for x, t in zip(c.logprobs, c.token_ids, strict=True)]} for c in o.outputs]) for o in outs]
     torch.manual_seed(SEED); model = load_text_causal_lm(a.host, device="cuda", dtype=getattr(torch, a.dtype), attn_implementation="sdpa")
     for p in model.parameters():
@@ -176,6 +196,10 @@ def exam(a: argparse.Namespace) -> None:
     from vllm import SamplingParams
 
     out = Path(a.out); sets = {("gsm" if load(Path(f))["problems"][0]["id"].startswith("gsm8k") else "math"): load(Path(f))["problems"][: a.trial or None] for f in a.problems}; ways = {"greedy": {"temperature": 0}, "makers": {"temperature": 1.0, "top_p": 0.95}}
+    if "R" in a.arms and len(a.arms) > 1:  # a finished engine does not give its memory back: one process for each model
+        for part in (["R"], [k for k in a.arms if k != "R"]):
+            i = sys.argv.index("--arms"); subprocess.run([sys.executable, "-u", *sys.argv[:i], "--arms", *part, *sys.argv[i + 1 + len(a.arms):]], check=True)
+        return
     for repo, arms in ((a.twin, [k for k in a.arms if k == "R"]), (a.host, [k for k in a.arms if k != "R"])):
         files = {k: str(Path(a.adapters) / f"{k}.pt") for k in arms if k not in "AR"}; todo = [(w, s, k) for w in ways for s in sets for k in arms if not there(out / f"{s}_{w}_{k}.json.gz", sets[s])]
         if not todo:
@@ -183,22 +207,34 @@ def exam(a: argparse.Namespace) -> None:
         e = engine_of(a, repo, files, 0.88)
         for w, s, k in todo:
             t0, ps = time.time(), sets[s]; outs = e.generate([p["prompt"] for p in ps], [SamplingParams(**ways[w], max_tokens=CAP, seed=p["n"], **rules()) for p in ps], lora_request=k if k in files else None); c = [o.outputs[0] for o in outs]
-            save(out / f"{s}_{w}_{k}.json.gz", [{"id": p["id"], "n": p["n"], "samples": [{"text": x.text, "n_tokens": len(x.token_ids), "finish": x.finish_reason, "right": number_right(x.text, p["gold"], x.finish_reason) if s == "gsm" else int(bool(grade(x.text, p["gold"], "abel")))}]} for p, x in zip(ps, c, strict=True)])
+            save(out / f"{s}_{w}_{k}.json.gz", [{"id": p["id"], "n": p["n"], "samples": [{"text": x.text, "n_tokens": len(x.token_ids), "finish": x.finish_reason, "right": number_right(x.text, p["gold"], x.finish_reason) if s == "gsm" else in_time(grade, x.text, p["gold"], "abel")}]} for p, x in zip(ps, c, strict=True)])
             print("EXAM", s, w, k, "done in", round(time.time() - t0), "s, cut off", round(100 * float(np.mean([x.finish_reason == "length" for x in c])), 1), flush=True)
-        del e; import gc; import torch; gc.collect(); torch.cuda.empty_cache()
     print("EXAMEND", flush=True)
 
 
 def verdict(a: argparse.Namespace) -> dict:
-    """`folder` holds the exams. The learning rate was chosen before, on the exercises (choose)."""
-    f = Path(a.folder); q = lambda x: np.quantile(x[np.random.default_rng(0).integers(len(x), size=(10000, len(x)))].mean(1), (0.0125, 0.9875)); res: dict = {}  # noqa: E731
+    """`folder` holds the exams of A, R and the taken learning rate (its adapter was called K). MATH is read with both markings, GSM8K with its own.
+    --hand: marks by hand of 150 random problems for K and R, {"set way arm": {problem id: 0 or 1}}; they correct K - R, as for statement 3 in PREREGISTERED_FAMILIES.md."""
+    from other_family import kinder
+
+    f = Path(a.folder); gold = {p["id"]: p["gold"] for p in load(Path(a.math))["problems"]}; hand = load(Path(a.hand)) if a.hand else {}; rng = lambda: np.random.default_rng(0); res: dict = {}  # noqa: E731
+    say = lambda x: [round(float(x.mean()), 2), *np.quantile(x[rng().integers(len(x), size=(10000, len(x)))].mean(1), (0.0125, 0.9875)).round(2).tolist()]  # noqa: E731
     for s in ("gsm", "math"):
         for w in ("greedy", "makers"):
-            r = {k: load(f / f"{s}_{w}_{k}.json.gz") for k in ("A", "R", a.taken)}; ids = [x["id"] for x in r["A"]]; assert all([x["id"] for x in y] == ids for y in r.values()); v = {k: 100 * np.array([float(x["samples"][0]["right"]) for x in y]) for k, y in r.items()}; A, R, K = v["A"], v["R"], v[a.taken]
-            d = {n: [round(float(x.mean()), 2), *q(x).round(1).tolist()] for n, x in (("K - A", K - A), ("K - R", K - R), ("R - A", R - A))}
-            res[f"{s} {w}"] = {"right": {"A": round(float(A.mean()), 1), "R": round(float(R.mean()), 1), "K": round(float(K.mean()), 1)}, "cut off": {k: round(100 * float(np.mean([x["samples"][0]["finish"] == "length" for x in y])), 1) for k, y in r.items()}, **d,
-                               "practice works": d["K - A"][0] >= 5 and d["K - A"][1] > 0, "as good as normal RL": d["K - R"][0] > -3 and d["K - R"][2] >= 0}
-    out = {"taken": a.taken, **res, "1. practice works": {w: all(res[f"{s} {w}"]["practice works"] for s in ("gsm", "math")) for w in ("greedy", "makers")}, "2. as good as normal RL": {w: all(res[f"{s} {w}"]["as good as normal RL"] for s in ("gsm", "math")) for w in ("greedy", "makers")}}
+            r = {k: load(f / f"{s}_{w}_{k}.json.gz") for k in "ARK"}; ids = [x["id"] for x in r["A"]]; assert all([x["id"] for x in y] == ids for y in r.values()) and len(set(ids)) == len(ids)
+            marks = {"own": lambda x: x["samples"][0]["right"]} | ({"kinder": lambda x: kinder(x["samples"][0]["text"], gold[x["id"]], x["samples"][0]["finish"])} if s == "math" else {}); one: dict = {}
+            for name, m in marks.items():
+                v = {k: 100 * np.array([float(m(x)) for x in y]) for k, y in r.items()}; d = {f"{x} - {y}": say(v[x] - v[y]) for x, y in ("KA", "KR", "RA")}; one[name] = {"right": {k: round(float(x.mean()), 1) for k, x in v.items()}, **d}
+            up = lambda d: d[0] >= 5 and d[1] > 0  # noqa: E731
+            h = {k: hand.get(f"{s} {w} {k}") for k in "KR"}
+            if all(h.values()):  # v: the last marking, kinder for MATH
+                at = {i: n for n, i in enumerate(ids)}; both = sorted(h["K"]); assert both == sorted(h["R"]) and len(both) >= 150; err = np.array([(100 * h["K"][i] - v["K"][at[i]]) - (100 * h["R"][i] - v["R"][at[i]]) for i in both]); z = v["K"] - v["R"]; g = rng()
+                many = z[g.integers(len(z), size=(10000, len(z)))].mean(1) + err[g.integers(len(err), size=(10000, len(err)))].mean(1); one["K - R corrected by hand"] = [round(float(z.mean() + err.mean()), 2), *np.quantile(many, (0.0125, 0.9875)).round(2).tolist()]
+            c = one.get("K - R corrected by hand"); res[f"{s} {w}"] = one | {"cut off": {k: round(100 * float(np.mean([x["samples"][0]["finish"] == "length" for x in y])), 1) for k, y in r.items()}, "yardstick": all(up(one[m]["R - A"]) for m in marks), "practice works": all(up(one[m]["K - A"]) for m in marks),
+                                                                          "as good as normal RL": "wait for the marks by hand" if c is None else bool(c[0] > -3 and c[2] >= 0)}
+    ways = ("greedy", "makers"); every = lambda k: {w: [res[f"{s} {w}"][k] for s in ("gsm", "math")] for w in ways}; yard, works, good = every("yardstick"), every("practice works"), every("as good as normal RL")  # noqa: E731
+    out = {**res, "normal RL helps here": {w: all(yard[w]) for w in ways}, "1. practice works": {w: all(works[w]) for w in ways},
+           "2. as good as normal RL": {w: "no yardstick" if not all(yard[w]) else False if not all(works[w]) else "wait for the marks by hand" if any(isinstance(x, str) for x in good[w]) else all(good[w]) for w in ways}}
     print(json.dumps(out, indent=1)); return out
 
 
@@ -216,6 +252,6 @@ if __name__ == "__main__":
     q = sub.add_parser("exam"); q.set_defaults(run=exam); q.add_argument("out"); q.add_argument("problems", nargs="+"); q.add_argument("--arms", nargs="+", required=True); q.add_argument("--adapters", default="."); q.add_argument("--twin", default=TWIN)
     for x in (p, q):
         x.add_argument("--host", default=HOST); x.add_argument("--dtype", default="float16"); x.add_argument("--max-seqs", type=int, default=128); x.add_argument("--trial", type=int, default=0)
-    p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("folder"); p.add_argument("--taken", required=True)
+    p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("folder"); p.add_argument("math", help="the MATH problem file, for the kinder marking"); p.add_argument("--hand")
     p = sub.add_parser("choose"); p.set_defaults(run=choose); p.add_argument("folders", nargs="+")
     x = ap.parse_args(); x.run(x)

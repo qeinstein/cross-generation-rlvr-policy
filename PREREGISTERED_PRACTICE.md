@@ -42,3 +42,13 @@ If a test set fails on cut-off answers of R alone (as Mistral's did), those answ
 
 **My guess before the run:** A 55 / 25, K 68 / 45, R 73 / 50 (GSM8K / our MATH problems). Chance of 1: 80%. Chance of 2: 40%.
 Known limits: one seed, one host of the same family as the earlier teacher (nothing of that teacher is used here).
+
+## Changes after the code audit (2026-12-29, 22:45; the only job so far stopped before its first step, no answer exists)
+An auditor (Opus 5.6) found no leak and no gradient fault, but an engine that could not start and a rule that could pass by accident. These replace the lines above where they differ.
+- **Marking on MATH.** The practice is marked with the `original` marking, the normal RL was not, so that marking may favour K (in Llama it cost R up to 9 points). So statement 1 needs **both** markings (`original` and `kinder`) on MATH,
+  and statement 2 is read with the kinder one (GSM8K: `number_right`), **corrected by blind marks by hand** of 150 random problems (seed 0) for K and R on each test set, plus every cut-off answer of the two that holds the right result. The corrected K - R must be above -3 and its interval must reach zero.
+- **A yardstick.** R - A must be at least +5 with its interval above zero on both test sets and with every marking. Otherwise statement 2 is "no yardstick", whatever K does.
+- Statement 2 is only read where statement 1 holds.
+- The mark of one try stops after 3 seconds (a result such as 9^(9^9) can block the algebra for ever); such a try counts as wrong.
+- The tries are drawn without a seed of their own (that can halve the speed), so a second run gives other tries.
+- Known, not changed: our MATH test problems come from MATH's training set, so the normal RL may have practised on some of them. That favours R. The condition for the longer run ("at least 2 points above") is met by luck about one time in ten; it only allows a run, it decides nothing.

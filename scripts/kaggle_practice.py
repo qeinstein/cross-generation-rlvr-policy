@@ -7,7 +7,7 @@ No score of a test problem is printed; the files hold them. --trial: 4 steps on 
 import argparse, base64, io, json, tarfile
 from pathlib import Path
 
-ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("name"); ap.add_argument("hours", type=float); ap.add_argument("pack"); ap.add_argument("gsm"); ap.add_argument("math"); ap.add_argument("--trial", action="store_true"); ap.add_argument("--after")
+ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("name"); ap.add_argument("hours", type=float); ap.add_argument("pack"); ap.add_argument("gsm"); ap.add_argument("math"); ap.add_argument("--trial", action="store_true"); ap.add_argument("--seqs", nargs=2, default=["128", "128"], help="answers written side by side, for each card"); ap.add_argument("--after")
 a = ap.parse_args(); R, out, ME = Path(__file__).resolve().parent.parent, Path(a.out) / a.name, "toheebogunade"
 assert 0.1 < a.hours <= 11.3, "Kaggle ends a job at 12 hours"
 out.mkdir(parents=True, exist_ok=True); buf = io.BytesIO()
@@ -64,7 +64,7 @@ def both(jobs, tries=3):
 rates = {"lr3e-4": "3e-4", "lr1e-3": "1e-3"}; extra = ["--steps", "4", "--trial", "32", "--exercises", "16"] if TRIAL else []; steps = 4 if TRIAL else 100
 for n, r in rates.items():
     os.makedirs(f"{O}/{n}", exist_ok=True); json.dump({"lr": float(r)}, open(f"{O}/{n}/rate.json", "w"))
-end = both([(n, ["run", "pack.json.gz", f"{O}/{n}", "--lr", r, *extra]) for n, r in rates.items()]); status = {"practice": end}
+end = both([(n, ["run", "pack.json.gz", f"{O}/{n}", "--lr", r, "--max-seqs", q, *extra]) for (n, r), q in zip(rates.items(), SEQS)]); status = {"practice": end}
 if end == [0, 0]:
     c = subprocess.run(["python", "scripts/practice.py", "choose", *(f"{O}/{n}" for n in rates)], env=E, check=True, capture_output=True, text=True).stdout; print(c, flush=True); open(O + "/choice.json", "w").write(c)
     taken = os.path.basename(json.loads(c)["taken"]); other = next(n for n in rates if n != taken); os.makedirs(O + "/arms", exist_ok=True)
@@ -79,7 +79,7 @@ for n in ("lr3e-4", "lr1e-3", "exam0", "exam1"):
 sh(f"rm -f {O}/*/state.tmp; find {W} -type f | xargs ls -la"); print("THE JOB ENDED", status, flush=True)  # never an error for Kaggle: the finished steps have to stay usable for --after
 '''
 code = base64.b64encode(buf.getvalue()).decode()
-(out / "run.py").write_text(f'CODE = "{code}"\nAFTER, HOURS, TRIAL, TICK = {a.after!r}, {a.hours}, {a.trial}, 5\n' + body)
+(out / "run.py").write_text(f'CODE = "{code}"\nAFTER, HOURS, TRIAL, SEQS, TICK = {a.after!r}, {a.hours}, {a.trial}, {a.seqs}, 5\n' + body)
 (out / "kernel-metadata.json").write_text(json.dumps({
     "id": f"{ME}/{a.name}", "title": a.name, "code_file": "run.py", "language": "python", "kernel_type": "script", "is_private": "true", "enable_gpu": "true", "enable_tpu": "false", "enable_internet": "true",
     "machine_shape": "NvidiaTeslaT4", "dataset_sources": [], "competition_sources": [], "kernel_sources": [f"{ME}/{a.after}"] if a.after else [], "model_sources": []}, indent=1))

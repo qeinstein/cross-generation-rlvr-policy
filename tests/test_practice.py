@@ -27,7 +27,7 @@ def test_small_parts():
     P = {"easy": [{"q": f"e{i}", "a": "1"} for i in range(10)], "hard": [{"q": f"h{i}", "a": "1"} for i in range(7)]}; seen = [x["q"] for s in range(5) for x in pr.draw(P, s, 4)]
     assert sorted(x for x in seen if x[0] == "e") == sorted(p["q"] for p in P["easy"]) and len({x for x in seen if x[0] == "h"}) == 7 and pr.draw(P, 3, 4) == pr.draw(P, 3, 4)
     L = [5, 900, 7, 6, 300, 8]; B = pr.batches(L, 600); assert sorted(i for b in B for i in b) == list(range(6)) and all(len(b) == 1 or len(b) * max(L[i] for i in b) <= 600 for b in B)
-    assert [pr.mark(x) for x in (("so 2+3=5. The answer is 5.", "5", "stop"), ("The answer is 5.", "5", "length"), ("The answer is 6.", "5", "stop"), ("we get $\\boxed{\\frac{1}{2}}$", "0.5", "stop"))] == [1, 0, 0, 1]
+    assert [pr.mark(x) for x in (("so 2+3=5. The answer is 5.", "5", "stop"), ("The answer is 5.", "5", "length"), ("The answer is 6.", "5", "stop"), ("we get $\\boxed{\\frac{1}{2}}$", "0.5", "stop"), ("$\\boxed{(((9^{99})^{99})^{99})^{99}}$", "5", "stop"))] == [1, 0, 0, 1, 0]
 
 
 def test_gradient():
@@ -66,16 +66,41 @@ def setup(out, steps):
 def test_it_learns_and_goes_on(tmp_path):
     go, ads, _ = setup(tmp_path / "a", 40); log = go(); first, last = (np.mean([x["right"] for x in log[s]]) for s in (slice(0, 5), slice(-5, None))); assert first < 40 and last > 80, (first, last)
     assert (tmp_path / "a/step25.pt").exists() and (tmp_path / "a/step25.pt").exists() and all(x["engine against trainer"] < 1e-4 for x in log)
-    go2, _, _ = setup(tmp_path / "b", 40); real, count = pr.save, [0]
 
-    def dies(path, x):
-        real(path, x); count[0] += path.name == "log.json"
-        if count[0] == 20:
-            count[0] = 99; raise KeyboardInterrupt
-    pr.save = dies
+
+@pytest.mark.parametrize("where", ["now.pt", "log.json", "step25.pt", "state.pt"])
+def test_a_crash_changes_nothing(tmp_path, monkeypatch, where):
+    """Cut off right after any file is written, at step 25 (state.pt: right after the step): the run ends with exactly the same numbers."""
+    import src.compiler.rank_adapter as ra
+    go, ads, _ = setup(tmp_path / "a", 28); go(); seen, real_save, real_file, real_replace = [], pr.save, ra.save_rank_adapters, pr.os.replace
+
+    def boom(name):
+        seen.append(name)
+        if name == where and seen.count(name) == {"now.pt": 26, "log.json": 25, "step25.pt": 1, "state.pt": 25}[where]:
+            raise KeyboardInterrupt
+    monkeypatch.setattr(pr, "save", lambda f, x: (real_save(f, x), boom(f.name))); monkeypatch.setattr(ra, "save_rank_adapters", lambda x, f, **k: (real_file(x, f, **k), boom(Path(f).name)))
+    monkeypatch.setattr(pr.os, "replace", lambda x, y: (real_replace(x, y), Path(y).name == "state.pt" and boom("state.pt")))
     with pytest.raises(KeyboardInterrupt):
-        go2()
-    pr.save = real; go3, ads3, _ = setup(tmp_path / "b", 40); log3 = go3(); assert len(log3) == 40 and np.mean([x["right"] for x in log3[-5:]]) > 80
+        setup(tmp_path / "b", 28)[0]()
+    monkeypatch.undo(); go3, ads3, _ = setup(tmp_path / "b", 28); torch.nn.init.ones_(next(iter(ads3.values())).lora_B); log = go3()
+    assert [x["step"] for x in log] == list(range(1, 29)) and (tmp_path / "b/step25.pt").exists() and all(torch.equal(ads[k].lora_A, ads3[k].lora_A) and torch.equal(ads[k].lora_B, ads3[k].lora_B) for k in ads)
+
+
+def test_verdict(tmp_path):
+    ids = {"gsm": [f"gsm8k_test_{i}" for i in range(400)], "math": [f"m{i}" for i in range(400)]}; pr.save(tmp_path / "math.json", {"problems": [{"id": i, "gold": "5"} for i in ids["math"]]})
+
+    def make(name, share, words="The answer is {}."):  # share: how many of 400 are right in each arm
+        for s in ids:
+            for w in ("greedy", "makers"):
+                for k in "ARK":
+                    pr.save(tmp_path / name / f"{s}_{w}_{k}.json.gz", [{"id": i, "samples": [{"text": words.format(5 if n < share[k] else 6), "right": int(n < share[k]), "finish": "stop"}]} for n, i in enumerate(ids[s])])
+        run = lambda hand=None: pr.verdict(argparse.Namespace(folder=tmp_path / name, math=tmp_path / "math.json", hand=hand)); return run  # noqa: E731
+    v = make("none", dict(A=100, R=100, K=130))(); assert v["1. practice works"]["greedy"] and v["2. as good as normal RL"]["greedy"] == "no yardstick"
+    v = make("dead", dict(A=100, R=200, K=100))(); assert not v["1. practice works"]["greedy"] and v["2. as good as normal RL"]["greedy"] is False
+    run = make("good", dict(A=100, R=200, K=198)); assert run()["2. as good as normal RL"]["makers"] == "wait for the marks by hand"
+    for lift, want in ((0, True), (30, False)):  # 30 of the 150 answers of R were marked wrong although they are right: the lead of K over R shrinks by 20 points
+        hand = {f"{s} {w} {k}": {i: int(n < dict(R=200, K=198)[k] or k == "R" and 200 <= n < 200 + lift) for n, i in list(enumerate(ids[s]))[125:275]} for s in ids for w in ("greedy", "makers") for k in "KR"}; pr.save(tmp_path / "hand.json", hand)
+        v = run(tmp_path / "hand.json"); assert v["2. as good as normal RL"] == {"greedy": want, "makers": want} and v["1. practice works"] == {"greedy": True, "makers": True}
 
 
 def test_wrong_engine_stops(tmp_path):

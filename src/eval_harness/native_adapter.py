@@ -114,8 +114,13 @@ def build_llm(model: str, paths: dict[str, str], rank: int, *, host_embed: bool 
         return OneAdapterAtATime(LLM(model=model, disable_custom_all_reduce=True, compilation_config={**kw.pop("compilation_config", {}), "mode": 0, "cudagraph_mode": graphs}, **own, **kw), paths, rank)
     if llama:  # the same layer names inside
         from vllm.model_executor.models.llama import LlamaForCausalLM as Base
-    elif qwen2:  # Qwen2.5: the same names again, with a bias on q, k and v that stays as it is
-        from vllm.model_executor.models.qwen2 import Qwen2ForCausalLM as Base
+    elif qwen2:  # Qwen2.5: vllm 0.35 has no class of its own for it any more; Qwen3's builds it when told so (as its qwen2_rm.py does). Same layer names.
+        from vllm.model_executor.models.qwen3 import Qwen3ForCausalLM, use_qwen2_attention
+
+        class Base(Qwen3ForCausalLM):
+            def __init__(self, *, vllm_config, prefix: str = ""):
+                use_qwen2_attention(vllm_config.model_config.hf_config.get_text_config())
+                super().__init__(vllm_config=vllm_config, prefix=prefix)
     else:
         from vllm.model_executor.models.qwen3 import Qwen3ForCausalLM as Base
 
