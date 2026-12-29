@@ -13,7 +13,7 @@
 > | file with 1,024 easy and 1,024 hard, right ones only | 73.5 | 24.6 | 67.9 | 18.1 |
 > | its own normal RL | 81.1 | about 26 | 75.8 | 13.4 |
 >
-> So the file is level with normal RL or better on hard problems and stays about 8 points behind on easy ones. One seed. Easy: cut-off answers marked by hand. Hard: the kinder marking, normal RL corrected by hand marks. Rules and results: [`PREREGISTERED_FAMILIES.md`](PREREGISTERED_FAMILIES.md), [`PREREGISTERED_MIX.md`](PREREGISTERED_MIX.md). [`scripts/share_adapter.py`](scripts/share_adapter.py) turns a finished adapter into a folder that the usual tools load.
+> So with greedy answers the file is level with normal RL or better on hard problems and stays about 8 points behind on easy ones. With the settings of the RL models' makers (temperature 1.0, top-p 0.95; file with hard answers only) Mistral stays ahead of its normal RL on hard problems, and Llama falls about 3 to 4 points behind its own. One seed. Easy: cut-off answers marked by hand. Hard: the kinder marking, normal RL corrected by hand marks. Rules and results: [`PREREGISTERED_FAMILIES.md`](PREREGISTERED_FAMILIES.md), [`PREREGISTERED_MIX.md`](PREREGISTERED_MIX.md). [`scripts/share_adapter.py`](scripts/share_adapter.py) turns a finished adapter into a folder that the usual tools load.
 
 [![Artifacts](https://img.shields.io/badge/🤗%20Artifacts-cross--generation--rlvr--artifacts-blue)](https://huggingface.co/Fluxx08/cross-generation-rlvr-artifacts)
 [![Plan](https://img.shields.io/badge/Plan-plan.md-green)](plan.md)

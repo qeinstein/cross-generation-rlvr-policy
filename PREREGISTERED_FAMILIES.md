@@ -128,3 +128,15 @@ Marked by hand, blind (Neon high, 656 answers; I read 34 of R's 87 cut-off ones 
 - S - A +29.9 and R - A +50.1 with the cut-off answers marked by hand: the file gives about 60% of what normal RL gives there.
 
 **Both families agree in the greedy reading: on competition problems the file is about as good as normal RL, on easy maths it gives half to two thirds of the gain and stays 16 to 20 points behind.**
+
+## Second reading in Llama, with the makers' settings (R, S and A: 2026-12-29, 07:00)
+| Arm | Original | Kinder | Cut off |
+|---|---|---|---|
+| R its own normal RL | 18.2 | 25.9 | 9.1% |
+| **S** file | 23.9 | 23.6 | 7.0% |
+| A plain | 6.1 | 9.6 | 2.0% |
+
+- S - A = +17.8 [14.6, 21.0] and +14.0 [10.9, 17.2]; R - A (kinder) +16.3 [13.0, 19.6].
+- S - R (kinder) = -2.3 [-5.6, 1.0]. Corrected by the hand marks' error rates from the greedy reading in Llama (the kinder marking misses 2.7% of R and gives 1.3% for nothing, S has no error, so 1.3 more for R): **-3.6, below -3. Statement 3 fails in Llama in this reading**, narrowly.
+
+**So "about as good as normal RL" on competition problems may be said for Mistral (both readings) and not for Llama:** there the file is level with greedy answers (+0.4 corrected) and about 3 to 4 points behind with the makers' settings. The file's own gain is there in both readings and both families.
