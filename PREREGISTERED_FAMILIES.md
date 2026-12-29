@@ -177,3 +177,11 @@ B is the same file, written by Qwen before its RL. Automatic marks (`number_righ
 | Mistral | 22.1 | 46.9 | 55.6 | **+8.7 [5.2, 12.2]** |
 
 At least 3 with the interval above zero in both families, as asked; the reading with the makers' settings must agree. Part of the file's gain on easy maths comes from the RL, but the smaller part: about a third in Llama and a quarter in Mistral. The rest comes already with the answers of the model before its RL.
+
+### Arm B on GSM8K, with the makers' settings (2026-12-29, 09:56)
+| | A plain | B before RL | S after RL | S - B |
+|---|---|---|---|---|
+| Llama | 24.9 | 51.1 | 64.4 | **+13.3 [9.6, 16.9]** |
+| Mistral | 14.5 | 40.3 | 51.3 | **+10.9 [7.2, 14.3]** |
+
+**Both readings and both families agree: part of what the file gives on easy maths comes from the RL.** It is a quarter to a third of the file's gain (greedy 33% and 26%, makers' settings 34% and 30%); the rest comes already with the answers of the model before its RL.
