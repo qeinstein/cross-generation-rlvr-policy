@@ -223,6 +223,9 @@ def test_file_with_easy_and_hard(tmp_path, monkeypatch):
     assert all(x["prompt"] == f"Question:\n{x['id']}?\nAnswer:\nLet's think step by step.\n" for x in m)
     with pytest.raises(AssertionError, match="too few"):
         run(6)
+    of.save(tmp_path / "L2.json", {"ask": [{"id": f"f{i}", "kind": "easy", "problem": f"f{i}?", "gold": "18"} for i in range(4)], "known": {}, "first": 14}); of.save(tmp_path / "A2.json.gz", [{"id": f"f{i}", "answer": "\\boxed{18}" if i else "\\boxed{1}", "ends": True, "tokens": 5} for i in range(4)])
+    of.mixfile(N(list=str(tmp_path / "L.json"), answers=str(tmp_path / "A.json.gz"), file=str(tmp_path / "S.json.gz"), out=str(tmp_path / "M2.json.gz"), each=5, easy=7, more=[str(tmp_path / "L2.json"), str(tmp_path / "A2.json.gz")])); m2 = of.load(tmp_path / "M2.json.gz")["M"]
+    assert len(m2) == 12 and {x["id"] for x in m2} == {x["id"] for x in m} | {"f1", "f2"} and sorted(x["n"] for x in m2) == list(range(12))  # the same hard ones, the easy ones go on in their order
     monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=lambda **k: k))
 
     class Mix(Fake):
