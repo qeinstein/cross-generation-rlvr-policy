@@ -140,3 +140,14 @@ Marked by hand, blind (Neon high, 656 answers; I read 34 of R's 87 cut-off ones 
 - S - R (kinder) = -2.3 [-5.6, 1.0]. Corrected by the hand marks' error rates from the greedy reading in Llama (the kinder marking misses 2.7% of R and gives 1.3% for nothing, S has no error, so 1.3 more for R): **-3.6, below -3. Statement 3 fails in Llama in this reading**, narrowly.
 
 **So "about as good as normal RL" on competition problems may be said for Mistral (both readings) and not for Llama:** there the file is level with greedy answers (+0.4 corrected) and about 3 to 4 points behind with the makers' settings. The file's own gain is there in both readings and both families.
+
+### GSM8K in Llama, with the makers' settings (2026-12-29, 07:32)
+| Arm | `number_right` | Cut-off answers marked by hand | Cut off |
+|---|---|---|---|
+| R its own normal RL | 79.8 | 79.8 | 0.4% |
+| **S** file | 64.4 | 64.4 | 0.6% |
+| A plain | 24.9 | 24.9 | 0.5% |
+
+Marked by hand, blind (Neon high, 308 answers; I read the endings of the doubtful ones): R 83.3%, S 64.7% on the 150 random problems. Two finished answers of R got a stricter mark by hand ("< 4" for 4, "-$15" for $15).
+- **S - R, corrected: -14.1 [-17.9, -10.1]** (greedy: -16.2). **Statement 3 fails on easy maths in both readings in Llama.**
+- S - A +39.4 [35.9, 42.9], R - A +54.8 [51.6, 58.2]: the file gives 72% of what normal RL gives here (greedy: 52%). Plain Llama loses nearly half of its score with these settings, the file loses nothing.
