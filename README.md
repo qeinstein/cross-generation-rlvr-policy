@@ -4,7 +4,16 @@
 >
 > Since 2026-12-24 a smaller question is being tested on cheap rented cards: can one shared file work in any model family? Result of 2026-12-25: not yet. One 200,000-number file serves four families it was trained on (95% of what a file per model gives), but does harm in a fifth. Rules and results: [`PREREGISTERED_GADGET.md`](PREREGISTERED_GADGET.md), design: [`GADGET_DESIGN.md`](GADGET_DESIGN.md).
 >
-> Now running (since 2026-12-25, on a Colab L4): a new way to carry the change, matched by the names of words. First test: a narrow miss (19.7% of the change closed, 20.6% asked), but it still grows with more answers. A check whether it gives more right answers at home is under way. Rules and results: [`PREREGISTERED_NAMES.md`](PREREGISTERED_NAMES.md)
+> **Where that stands (2026-12-29).** A file of numbers that works in every family was not found: matching by word names, by the model's own votes and by pages to read all failed their tests ([names](PREREGISTERED_NAMES.md), [votes](PREREGISTERED_VOTES.md), [reading](PREREGISTERED_READING.md)). What does work in two families is a file of *text*: 1,000 to 2,000 answers of an RL-trained Qwen, from which the receiving model trains its own 5 MB adapter once. That the idea works at all is known from other papers; the comparison with each family's own public RL version is ours.
+>
+> | Right answers, greedy | Llama-3.1-8B, easy (GSM8K) | hard (MATH 2-5) | Mistral-7B, easy | hard |
+> |---|---|---|---|---|
+> | plain | 48.0 | 14.1 | 25.7 | 6.1 |
+> | file with 1,024 hard answers | 65.0 | 27.2 | 55.6 | 17.4 |
+> | file with 1,024 easy and 1,024 hard, right ones only | 73.5 | 24.6 | 67.9 | 18.1 |
+> | its own normal RL | 81.1 | about 26 | 75.8 | 13.4 |
+>
+> So the file is level with normal RL or better on hard problems and stays about 8 points behind on easy ones. One seed. Easy: cut-off answers marked by hand. Hard: the kinder marking, normal RL corrected by hand marks. Rules and results: [`PREREGISTERED_FAMILIES.md`](PREREGISTERED_FAMILIES.md), [`PREREGISTERED_MIX.md`](PREREGISTERED_MIX.md). [`scripts/share_adapter.py`](scripts/share_adapter.py) turns a finished adapter into a folder that the usual tools load.
 
 [![Artifacts](https://img.shields.io/badge/🤗%20Artifacts-cross--generation--rlvr--artifacts-blue)](https://huggingface.co/Fluxx08/cross-generation-rlvr-artifacts)
 [![Plan](https://img.shields.io/badge/Plan-plan.md-green)](plan.md)
