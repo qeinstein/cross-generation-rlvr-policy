@@ -13,7 +13,7 @@ Two things change against S: the easy problems, and no wrong answers. If it work
 **Test.** Llama first, then Mistral; greedy, 2,048 tokens, bf16, against the finished arms A, S and R: all 1,319 GSM8K test problems (marking `number_right`, R and M on 150 random problems by hand, as in `PREREGISTERED_FAMILIES.md`) and the 1,004 MATH problems (both markings). Paired 97.5% intervals over problems.
 **Rule, per family.**
 1. *Easy maths:* lower end of M - R on GSM8K above -3 after the marks by hand.
-2. *Hard maths is kept:* lower end of M - S on MATH above -3 under both markings.
+2. *Hard maths is kept:* lower end of M - S on MATH above -3 under both markings, **and** M against R there passes statement 3 of `PREREGISTERED_FAMILIES.md` as S had to: kinder M - R above -3 after the correction found by hand for S and R (Llama -1.3, Mistral -1.5), its interval reaching zero or more.
 3. *The easy half helps at all:* M - S on GSM8K at least 5, interval above zero.
 
 - 1 and 2 in a family: "about as good as its own normal RL on both kinds of problems" may be said for it (one seed, one source).
@@ -22,3 +22,15 @@ Two things change against S: the easy problems, and no wrong answers. If it work
 - 3 fails: the file route does not reach normal RL on easy maths, and that is said plainly.
 
 **My guesses:** Llama GSM8K M 76 (R 81), MATH M 27; Mistral GSM8K M 66. Chance of 1 in Llama 25%, of 2 75%, of 3 85%.
+
+## Changes after an audit (2026-12-29, 01:27, still before any answer of this file)
+Neon (high) audited the code and this rule. No judged problem and no copy with the same numbers is in the question list or in S (672 pairs share eight words in a row; the closest ones ask something else; one MATH pair of 4,328 is a rewording with other text and the same result). S's own recipe, stop rules and prompt are met. Changed:
+- **Rule 2** also asks for M against R on MATH (above). M - S alone would let M drift down from R in two steps.
+- **Yardstick for rule 1:** R - A and M - A on GSM8K at least 5, both with intervals above zero.
+- **Marks by hand, fixed:** `scripts/gsm_hand.py`, blind, 150 problems with seed 0 for M and R and every cut-off answer of M, R and A that contains the right number. Corrected difference = automatic difference on all 1,319 (cut-off answers as marked by hand) + the mean of (hand minus automatic) on the 150; interval: 10,000 redraws of both. This is what was used for S - R in Llama.
+- **The makers' settings:** if 1 and 2 hold in a family with greedy answers, M is also read with the makers' settings (temperature 1.0, top-p 0.95) on both sets there, and "about as good as its own normal RL on both kinds" is said only if 1 and 2 hold there too.
+- **The one further file** is fixed now: 3,072 easy (GSM8K training problems in the same random order) and the same 1,024 hard. No choice of size, no look at other sizes.
+- A third thing that changes against S is said openly: twice as many answers at the same settings means twice as many training steps.
+- Kept as it was for S: the cut 32 tokens after the first box (it touches about 1% of the answers). Answers that start with a line break or hold a control word like `</s>` are left out, since they cannot be cut into tokens cleanly in every family.
+- Only right answers means fewer of the hardest: of S's level-5 answers 65% stay, of level 2 98%.
+- 350 instead of 900 further MATH questions are asked, since only 175 more right answers are needed. The file is the same.

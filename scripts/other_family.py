@@ -182,14 +182,14 @@ def install(a: argparse.Namespace) -> None:
 
 
 def mixlist(a: argparse.Namespace) -> None:
-    """The questions for the file with easy and hard problems (PREREGISTERED_MIX.md): 1,500 of GSM8K's training problems, MATH problems 1024 to 1923 of our list, and the known results of the first 1,024."""
+    """The questions for the file with easy and hard problems (PREREGISTERED_MIX.md): 1,500 of GSM8K's training problems, MATH problems 1024 to 1373 of our list (849 of the first 1,024 are right already, 175 more are needed), and the known results of the first 1,024."""
     from compile_v2 import calibration_problems
     from datasets import load_dataset
     from src.eval_harness.math_grader_v2 import extract_boxed
 
     norm = lambda s: re.sub(r"\W+", "", s).lower(); g = {s: load_dataset("openai/gsm8k", "main", split=s) for s in ("train", "test")}; test = {norm(x["question"]) for x in g["test"]}; seen = set()  # noqa: E731
     easy = [{"id": f"gsm8k_train_{i}", "kind": "easy", "problem": x["question"], "gold": x["answer"].split("####")[1].strip().replace(",", "")} for i, x in enumerate(g["train"]) if norm(x["question"]) not in test and not (norm(x["question"]) in seen or seen.add(norm(x["question"])))]
-    np.random.default_rng(42).shuffle(easy); math = load_dataset("SevenAIGmbH/MATH-lighteval", "default", split="train"); hard = calibration_problems(42, 1924); gold = lambda p: extract_boxed(math[int(p["id"].rsplit("_", 1)[1])]["solution"])  # noqa: E731
+    np.random.default_rng(42).shuffle(easy); math = load_dataset("SevenAIGmbH/MATH-lighteval", "default", split="train"); hard = calibration_problems(42, 1374); gold = lambda p: extract_boxed(math[int(p["id"].rsplit("_", 1)[1])]["solution"])  # noqa: E731
     judged = {norm(p["prompt"].split("Question:")[-1].split("Answer:")[0]) for f in a.judged for p in load(Path(f))["problems"]}
     ask = easy[:1500] + [{"id": p["id"], "kind": "hard", "problem": p["problem"], "gold": gold(p)} for p in hard[1024:]]; ask = [p for p in ask if norm(p["problem"]) not in judged]; assert len({p["id"] for p in ask}) == len(ask)
     save(Path(a.out), {"ask": ask, "known": {p["id"]: gold(p) for p in hard[:1024]}}); print(len(ask), "questions:", {k: sum(p["kind"] == k for p in ask) for k in ("easy", "hard")}, "| GSM8K training problems left out:", len(g["train"]) - len(easy))
@@ -215,7 +215,8 @@ def mixfile(a: argparse.Namespace) -> None:
     from step1_teacher_eval_audit import build_prompt
 
     D = load(Path(a.list)); ans = {x["id"]: x for x in load(Path(a.answers))}; assert set(ans) == {p["id"] for p in D["ask"]}
-    good = lambda x, gold, kind: x["ends"] and "\\boxed" in x["answer"] and (number_right(x["answer"], gold, "stop") if kind == "easy" else grade(x["answer"], gold, "abel"))  # noqa: E731
+    odd = lambda t: t.startswith("\n") or any(w in t for w in ("<|", "<s>", "</s>", "<unk>"))  # would not cut into tokens cleanly behind the prompt in every family  # noqa: E731
+    good = lambda x, gold, kind: x["ends"] and "\\boxed" in x["answer"] and not odd(x["answer"]) and (number_right(x["answer"], gold, "stop") if kind == "easy" else grade(x["answer"], gold, "abel"))  # noqa: E731
     old = [{"id": x["id"], "prompt": x["prompt"], "answer": x["answer"], "ends": True} for x in load(Path(a.file))["S"] if good(x, D["known"][x["id"]], "hard")]; new = {k: [{"id": p["id"], "prompt": build_prompt(p["problem"], "abel"), "answer": ans[p["id"]]["answer"], "ends": True} for p in D["ask"] if p["kind"] == k and good(ans[p["id"]], p["gold"], k)] for k in ("easy", "hard")}
     print("right and finished:", {"easy": len(new["easy"]), "hard, of S": len(old), "hard, further": len(new["hard"])}, "of", {k: sum(p["kind"] == k for p in D["ask"]) for k in new}); hard = (old + new["hard"])[:a.each]; easy = new["easy"][:a.each]; assert len(hard) == len(easy) == a.each, "too few right answers"
     both = easy + hard; order = np.random.default_rng(42).permutation(len(both)); save(Path(a.out), {"M": [both[j] | {"n": n} for n, j in enumerate(order)]}); print(len(both), "answers,", round(Path(a.out).stat().st_size / 1e6, 2), "MB")

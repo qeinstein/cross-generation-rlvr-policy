@@ -213,7 +213,10 @@ def test_file_with_easy_and_hard(tmp_path, monkeypatch):
     """Only right answers that end and have a box, as many of each kind, one order; and the engine's arm M."""
     ask = [{"id": f"e{i}", "kind": "easy", "problem": f"e{i}?", "gold": "18"} for i in range(8)] + [{"id": f"h{i}", "kind": "hard", "problem": f"h{i}?", "gold": "\\frac{1}{2}"} for i in range(6)]
     of.save(tmp_path / "L.json", {"ask": ask, "known": {"m0": "3", "m1": "4"}}); right = {"easy": "so \\boxed{18}", "hard": "so \\boxed{\\frac12}"}
-    ans = [{"id": p["id"], "answer": right[p["kind"]], "ends": True, "tokens": 5} for p in ask]; ans[0]["answer"] = "so \\boxed{19}"; ans[1]["ends"] = False; ans[2]["answer"] = "The answer is 18."; ans[8]["answer"] = "\\boxed{2}"; of.save(tmp_path / "A.json.gz", ans)
+    ans = [{"id": p["id"], "answer": right[p["kind"]], "ends": True, "tokens": 5} for p in ask]; ans[0]["answer"] = "so \\boxed{19}"; ans[1]["ends"] = False; ans[2]["answer"] = "The answer is 18."; ans[8]["answer"] = "\\boxed{2}"
+    for k, odd in enumerate(("\nso \\boxed{18}", "so \\boxed{18}</s>", "<|im_end|> \\boxed{18}")):  # right, but would not cut into tokens cleanly
+        ask.insert(8, {"id": f"o{k}", "kind": "easy", "problem": "o?", "gold": "18"}); ans.append({"id": f"o{k}", "answer": odd, "ends": True, "tokens": 5})
+    of.save(tmp_path / "L.json", {"ask": ask, "known": {"m0": "3", "m1": "4"}}); of.save(tmp_path / "A.json.gz", ans)
     of.save(tmp_path / "S.json.gz", {"S": [{"id": "m0", "n": 0, "prompt": "Question:\nm0?\nAnswer:\nLet's think step by step.\n", "answer": "\\boxed{3}", "ends": True}, {"id": "m1", "n": 1, "prompt": "q", "answer": "\\boxed{3}", "ends": True}]})
     run = lambda each: of.mixfile(N(list=str(tmp_path / "L.json"), answers=str(tmp_path / "A.json.gz"), file=str(tmp_path / "S.json.gz"), out=str(tmp_path / "M.json.gz"), each=each))  # noqa: E731
     run(5); m = of.load(tmp_path / "M.json.gz")["M"]; assert {x["id"] for x in m} == {"e3", "e4", "e5", "e6", "e7", "m0", "h1", "h2", "h3", "h4"} and [x["n"] for x in m] == list(range(10)) and len({x["prompt"].split("m0")[-1].split("e3")[-1][-30:] for x in m}) == 1
