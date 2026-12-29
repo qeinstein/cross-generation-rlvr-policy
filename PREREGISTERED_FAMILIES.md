@@ -115,3 +115,16 @@ Marked by hand, blind (Neon high; the codes hid the arm; I checked the endings o
 - S - A +17.1 and R - A +33.2 with the cut-off answers marked by hand: the file gives about half of what normal RL gives there.
 
 So "about as good as normal RL" may be said for Llama only "on competition problems like those in the file", with this gap in the same sentence. The reading with the makers' settings follows. The cure named above is under way: `PREREGISTERED_MIX.md`.
+
+### GSM8K in Mistral, greedy (2026-12-29, 03:05)
+| Arm | `number_right` | Cut-off answers marked by hand | Cut off |
+|---|---|---|---|
+| R its own normal RL | 72.9 | 75.8 | 16.3% |
+| **S** file | 55.6 | 55.6 | 1.7% |
+| A plain | 22.1 | 25.7 | 44.5% |
+
+Marked by hand, blind (Neon high, 656 answers; I read 34 of R's 87 cut-off ones that hold the right number and agree with all 34 marks): R 79.3%, S 58.7% on the 150 random problems; 38 of R's cut-off answers and 47 of A's had given the right answer before they began to repeat it.
+- **S - R, corrected: -20.2 [-24.2, -16.3]** (97.5%). Statement 3 fails clearly on easy maths here too.
+- S - A +29.9 and R - A +50.1 with the cut-off answers marked by hand: the file gives about 60% of what normal RL gives there.
+
+**Both families agree in the greedy reading: on competition problems the file is about as good as normal RL, on easy maths it gives half to two thirds of the gain and stays 16 to 20 points behind.**
