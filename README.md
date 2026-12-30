@@ -12,7 +12,7 @@
 > | after the practice | 76.8 | 58.9 |
 > | its own normal RL (public, about 16 times as many tries) | 77.3 | 61.7 |
 >
-> By the rule fixed beforehand this is level with normal RL (difference -0.5 and -1.8 points after blind marks by hand; the intervals reach down to -5). It is one model and one run, and the exercises are a random draw. Other families are next. Rule and result: [`PREREGISTERED_PRACTICE.md`](PREREGISTERED_PRACTICE.md)
+> By the rule fixed beforehand this is level with normal RL (difference -0.5 and -1.8 points after blind marks by hand; the intervals reach down to -5). It is one model and one run, and the exercises are a random draw. A run in two other families was stopped early and decided nothing. Rule and result: [`PREREGISTERED_PRACTICE.md`](PREREGISTERED_PRACTICE.md)
 >
 > **Where that stands (2026-12-29).** A file of numbers that works in every family was not found: matching by word names, by the model's own votes and by pages to read all failed their tests ([names](PREREGISTERED_NAMES.md), [votes](PREREGISTERED_VOTES.md), [reading](PREREGISTERED_READING.md)). What does work in two families is a file of *text*: 1,000 to 2,000 answers of an RL-trained Qwen, from which the receiving model trains its own 5 MB adapter once. That the idea works at all is known from other papers; the comparison with each family's own public RL version is ours.
 >

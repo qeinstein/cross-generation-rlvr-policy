@@ -112,3 +112,7 @@ Speed only: the engine gets 0.60 / 0.55 of the card and writes 64 / 96 answers s
 **What is published about this second question (checked 2026-12-30, 06:50; corrects what I first thought).** 2504.20571 chose 1 to 16 exercises with Qwen2.5-Math-1.5B and used the *same* ones to train Llama-3.2-3B-Instruct: 40.8 to 49.4 on MATH-500 with two exercises, against 43.2 with 1,200 exercises (one run each, tables read through a summary).
 So "exercises chosen with one model work in another family" is **not** new. Not found there or in LIMR (2502.11886), SHIFT (2605.28631), LlMBO (2610.18504) or Deletion Tuning (2611.10866): (1) whether chosen exercises beat random ones in the *other* family; that paper has no random control there; (2) whether they make its RL *shorter*: those runs took 1,000 to 2,000 steps of 1,024 tries, ours takes 100 steps of 512; (3) plain base models of other families against their own normal RL.
 Only (2) with the control of (1) would be a finding about the file.
+
+## Run 2 stopped (2026-12-30, 08:35)
+The owner stopped it after about 1 h 50 min, at about step 10 of 100, to go back to an adapter that is itself moved between families (`research/PROMPT_transferable_adapter.md`). No exam had started, so no score of SmolLM2 or Falcon3 exists and **nothing was decided** about the file in other families or about shared exercises. Not a failure, not a pass.
+Speed for a later run: about 10 minutes a step in both models on one T4 (Qwen2.5-1.5B: 2.6 minutes).
