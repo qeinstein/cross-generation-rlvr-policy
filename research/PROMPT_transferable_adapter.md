@@ -32,7 +32,7 @@ HOW TO WORK
 5. Commit the pass/fail rule before any result. Always include: an unseen family, plain model, four examples in the prompt, that model's own normal RL, a file trained only for that model (the ceiling), and a scrambled file (the floor).
 
 LIMITS
-- Free compute only: Kaggle (about 8 GPU hours left, 30 new ones on January 2) and 3.8 Colab units. Modal's $30 comes back in January: ask me first. I will not top up.
+- Free compute only: Kaggle (about 8 GPU hours left, 30 new ones on January 2, and 20 TPU hours a week we have never used) and 3.8 Colab units. Modal's $30 comes back in January: ask me first. I will not top up.
 - Keep at least 3 GB of RAM free on my laptop, subagents included.
 - Subagents: Gemini Neon on High first; if it is signed out, Opus 5.6 on high. Check their claims yourself. Every new piece of code gets an audit.
 - Never edit PREREGISTERED_PREDICTIONS.json or PREREGISTERED_V2.json, never overwrite old results, never tune on test problems, leave paper/ alone. Commit and push in small steps, no co-author line.
