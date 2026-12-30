@@ -18,7 +18,7 @@ WHAT WE ALREADY KNOW (check against the files, do not repeat these tests)
 2. One file trained on four families at once to copy an RL change: about 95% as good as separate files in those four, but harmful in an unseen fifth (-11% of the change closed, against +30% for that model's own file). It learned four separate fits, not one rule. Two files trained in the SAME model with different seeds were only 4% alike (PREREGISTERED_GADGET.md, step 2).
 3. Matching models by the meaning of words: 19.7% of the change closed, needed 20.6%, tested only inside the Qwen line. In a small check on practice problems the carried rule itself gave no extra right answers (PREREGISTERED_NAMES.md).
 4. Qwen's RL change trained into Llama-3.1-8B: 12% right on MATH, plain Llama 9 to 14%, its own RL about 26% (PREREGISTERED_LLAMA.md).
-5. A page of the RL model's answers, read once and kept inside the model: no better than four ordinary examples (PREREGISTERED_READING.md). Hints, self-voting and rounds of cheap practice failed too (PREREGISTERED_UNSTICK.md, _VOTES.md, _ROUNDS.md).
+5. A page of the RL model's answers, read once and kept inside the model: no better than four ordinary examples (PREREGISTERED_READING.md). Hints, training on its own votes, and rounds of cheap practice did not work either (PREREGISTERED_UNSTICK.md, _VOTES.md, _ROUNDS.md).
 6. A 165 KB file of exercises plus final results, with the model doing its own short RL, did reach its normal RL by our rule: GSM8K 77 against 77, MATH 59 against 62, plain 56 and 31 (Qwen2.5-1.5B, one run; PREREGISTERED_PRACTICE.md). It is not an adapter and close work is published, so it is the rival to beat, not the answer.
 
 NOT TRIED YET
