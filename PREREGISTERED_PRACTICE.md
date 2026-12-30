@@ -80,3 +80,25 @@ What this does **not** say:
 - The exercises are a random draw. The result says that a short practice with one number per direction is enough, not that this file is special. RL with few trained numbers and with few problems is published (see above).
 - No exercise is a test problem. Four MATH test problems share half of their 8-word runs with an exercise; without them the numbers move by 0.2 at most.
 - The practice took 4.3 hours on one T4 (51,200 tries, 15 million written tokens); the two learning rates ran side by side.
+
+# Run 2: the same file in two more families, small models (written 2026-12-30, 06:30, before any answer of them exists)
+
+**Why.** The step the rule names (Llama-3.1-8B and Mistral-7B against their own normal RL) needs a card with 40 GB or more, which is not free before January. Until then the free Kaggle cards can ask the first half of the question: does the file work at all in a model that has nothing to do with Qwen?
+
+**Hosts.** `HuggingFaceTB/SmolLM2-1.7B` (Hugging Face) and `tiiuae/Falcon3-1B-Base` (TII): other makers, other training text, other words. Picked before anything was measured, because they are open without a sign-in, fit on one T4 and run in our engine. Neither has a public normal RL version, so nothing can be said about "as good as normal RL" there.
+**Everything else is unchanged:** the same `results/practice/pack.json.gz`, 100 steps, 64 exercises, 8 tries, rank 1, and the learning rate 3e-4 that was taken for Qwen. Nothing is chosen for these hosts. Same exams, same markings, float16.
+
+**Decision, for each family alone:** statement 1 as above: K - A at least +5 with its 97.5% interval above zero on GSM8K (`number_right`) and on our MATH problems (both markings), greedy, and the makers' settings agree.
+- **Both families:** "the file works unchanged in three families" may be said, for small models. Llama-3.1-8B and Mistral-7B come next in any case.
+- **One:** only that one is named, and the other is reported as a failure of the file.
+- **None:** the pass above is a fact about Qwen. Then the 8B runs start with Llama alone, and stop if it fails too.
+
+**My guess:** SmolLM2 30 to 48 and 10 to 20 (GSM8K / MATH), Falcon3 30 to 50 and 8 to 18. Chance that both pass: 55%.
+
+## A second question from the same runs: do the same exercises teach different models?
+A random draw of exercises is no discovery. The file would only be special if a first model's RL could pick exercises that shorten the practice of the next one. That needs exercises to be *useful in common*. Each exercise is met about three times (8 tries each) in 100 steps, and from now on its right tries are logged (`each`). For SmolLM2 against Falcon3, over the 2,047 exercises:
+- **(a) level:** rank correlation of the right share at the first meeting;
+- **(b) mixed:** correlation of "some tries right and some wrong" (only those give a gradient), averaged over the meetings;
+- **(c) progress:** rank correlation of the rise from the first to the last meeting, with (a) taken out by comparing only exercises of the same first share in each model.
+Chance level: the same numbers with the exercises shuffled 1,000 times. The noise of 8 tries lowers all of these, so each is also given relative to what one model reaches against itself (tries 1 to 4 against 5 to 8 cannot be split from the log, so this ceiling is computed from binomial noise).
+**Line:** if (b) is below 0.15 *and* (c) is not above the 97.5% point of chance, choosing exercises with one model for another is dead and will not be built. If (b) is at least 0.3 or (c) is clearly above chance, a chosen file is tested against a random one of the same length in a family that had no part in choosing. In between: said as it is, no build before the 8B runs.

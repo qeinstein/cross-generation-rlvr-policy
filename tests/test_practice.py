@@ -94,7 +94,7 @@ def test_verdict(tmp_path):
             for w in ("greedy", "makers"):
                 for k in "ARK":
                     pr.save(tmp_path / name / f"{s}_{w}_{k}.json.gz", [{"id": i, "samples": [{"text": words.format(5 if n < share[k] else 6), "right": int(n < share[k]), "finish": "stop"}]} for n, i in enumerate(ids[s])])
-        run = lambda hand=None: pr.verdict(argparse.Namespace(folder=tmp_path / name, math=tmp_path / "math.json", hand=hand)); return run  # noqa: E731
+        run = lambda hand=None: pr.verdict(argparse.Namespace(folder=tmp_path / name, math=tmp_path / "math.json", hand=hand, no_twin=False)); return run  # noqa: E731
     v = make("none", dict(A=100, R=100, K=130))(); assert v["1. practice works"]["greedy"] and v["2. as good as normal RL"]["greedy"] == "no yardstick"
     v = make("dead", dict(A=100, R=200, K=100))(); assert not v["1. practice works"]["greedy"] and v["2. as good as normal RL"]["greedy"] is False
     run = make("good", dict(A=100, R=200, K=198)); assert run()["2. as good as normal RL"]["makers"] == "wait for the marks by hand"

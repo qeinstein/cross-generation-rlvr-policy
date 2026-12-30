@@ -29,7 +29,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 from votes import load, save, there  # noqa: E402
 
 HOST, TWIN = "Qwen/Qwen2.5-1.5B", "hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo"
-SEED, CAP, TRY_CAP, ENDS, WEIGHT = 42, 2048, 1024, [151645, 151643], 0.125  # ENDS: both end tokens of Qwen; WEIGHT: size of one token's loss in half precision, taken out again before the step
+FAMILY = {HOST: ("qwen2", [151645, 151643]), TWIN: ("qwen2", [151645, 151643]), "HuggingFaceTB/SmolLM2-1.7B": ("llama", [0]), "tiiuae/Falcon3-1B-Base": ("llama", [11])}  # layer names in the engine, end tokens
+SEED, CAP, TRY_CAP, ENDS, WEIGHT = 42, 2048, 1024, [151645, 151643], 0.125  # ENDS: the end tokens of the host (engine_of sets them; both of Qwen's); WEIGHT: size of one token's loss in half precision, taken out again before the step
 
 
 def rules() -> dict:
@@ -100,7 +101,7 @@ def gradient(model, seqs: list[dict], room: int, dev: str) -> tuple[float, float
 
     off, seen = 0.0, 0
     for b in batches([len(s["ids"]) for s in seqs], room):
-        long = max(len(seqs[i]["ids"]) for i in b); inp = torch.full((len(b), long), ENDS[1], device=dev); row, pos, tgt, w, eng = [], [], [], [], []
+        long = max(len(seqs[i]["ids"]) for i in b); inp = torch.full((len(b), long), ENDS[-1], device=dev); row, pos, tgt, w, eng = [], [], [], [], []
         for j, i in enumerate(b):  # padded on the right, so nothing real ever looks at padding
             s = seqs[i]; ids = torch.tensor(s["ids"], device=dev); inp[j, : len(ids)] = ids; p = torch.arange(s["p_len"] - 1, len(ids) - 1, device=dev)
             row.append(torch.full_like(p, j)); pos.append(p); tgt.append(ids[p + 1]); w.append(torch.full((len(p),), s["worth"], device=dev)); eng += s["logp"]
@@ -161,9 +162,10 @@ def practice(engine, model, ads: dict, P: dict, out: Path, a: argparse.Namespace
 
 # ---------------------------------------------------------------- with the real engine
 def engine_of(a: argparse.Namespace, repo: str, files: dict[str, str], memory: float):
+    global ENDS
     from src.eval_harness.native_adapter import build_llm
 
-    return build_llm(repo, files, 1, qwen2=True, dtype=a.dtype, gpu_memory_utilization=memory, max_num_seqs=a.max_seqs, max_model_len=CAP + 1024, enable_prefix_caching=True, seed=0)
+    kind, ENDS = FAMILY[repo]; return build_llm(repo, files, 1, **{kind: True}, dtype=a.dtype, gpu_memory_utilization=memory, max_num_seqs=a.max_seqs, max_model_len=CAP + 1024, enable_prefix_caching=True, seed=0)
 
 
 def run(a: argparse.Namespace) -> None:
@@ -221,10 +223,10 @@ def verdict(a: argparse.Namespace) -> dict:
     say = lambda x: [round(float(x.mean()), 2), *np.quantile(x[rng().integers(len(x), size=(10000, len(x)))].mean(1), (0.0125, 0.9875)).round(2).tolist()]  # noqa: E731
     for s in ("gsm", "math"):
         for w in ("greedy", "makers"):
-            r = {k: load(f / f"{s}_{w}_{k}.json.gz") for k in "ARK"}; ids = [x["id"] for x in r["A"]]; assert all([x["id"] for x in y] == ids for y in r.values()) and len(set(ids)) == len(ids)
+            r = {k: load(f / f"{s}_{w}_{k}.json.gz") for k in "ARK" if k != "R" or not a.no_twin}; ids = [x["id"] for x in r["A"]]; assert all([x["id"] for x in y] == ids for y in r.values()) and len(set(ids)) == len(ids)
             marks = {"own": lambda x: x["samples"][0]["right"]} | ({"kinder": lambda x: kinder(x["samples"][0]["text"], gold[x["id"]], x["samples"][0]["finish"])} if s == "math" else {}); one: dict = {}
             for name, m in marks.items():
-                v = {k: 100 * np.array([float(m(x)) for x in y]) for k, y in r.items()}; d = {f"{x} - {y}": say(v[x] - v[y]) for x, y in ("KA", "KR", "RA")}; one[name] = {"right": {k: round(float(x.mean()), 1) for k, x in v.items()}, **d}
+                v = {k: 100 * np.array([float(m(x)) for x in y]) for k, y in r.items()}; d = {f"{x} - {y}": say(v[x] - v[y]) for x, y in ("KA", "KR", "RA") if {x, y} <= set(v)}; one[name] = {"right": {k: round(float(x.mean()), 1) for k, x in v.items()}, **d}
             up = lambda d: d[0] >= 5 and d[1] > 0  # noqa: E731
             h = {k: hand.get(f"{s} {w} {k}") for k in "KR"}
             if all(h.values()):  # v: the last marking, kinder for MATH. First every cut-off answer as marked by hand, then the mean of (hand minus automatic) on the 150, as in scripts/gsm_hand.py
@@ -236,7 +238,7 @@ def verdict(a: argparse.Namespace) -> dict:
                 both = sorted(h["K"]); assert both == sorted(h["R"]) and len(both) >= 150; err = np.array([(100 * h["K"][i] - fix["K"][at[i]]) - (100 * h["R"][i] - fix["R"][at[i]]) for i in both]); z = fix["K"] - fix["R"]; g = rng()
                 many = z[g.integers(len(z), size=(10000, len(z)))].mean(1) + err[g.integers(len(err), size=(10000, len(err)))].mean(1); one["K - R corrected by hand"] = [round(float(z.mean() + err.mean()), 2), *np.quantile(many, (0.0125, 0.9875)).round(2).tolist()]
                 one["by hand"] = {k: {"150 by hand": round(100 * float(np.mean(list(h[k].values()))), 1), "150 automatic": round(float(np.mean([v[k][at[i]] for i in both])), 1), "all, cut-off ones by hand": round(float(fix[k].mean()), 1)} for k in "KR"}
-            c = one.get("K - R corrected by hand"); res[f"{s} {w}"] = one | {"cut off": {k: round(100 * float(np.mean([x["samples"][0]["finish"] == "length" for x in y])), 1) for k, y in r.items()}, "yardstick": all(up(one[m]["R - A"]) for m in marks), "practice works": all(up(one[m]["K - A"]) for m in marks),
+            c = one.get("K - R corrected by hand"); res[f"{s} {w}"] = one | {"cut off": {k: round(100 * float(np.mean([x["samples"][0]["finish"] == "length" for x in y])), 1) for k, y in r.items()}, "yardstick": not a.no_twin and all(up(one[m]["R - A"]) for m in marks), "practice works": all(up(one[m]["K - A"]) for m in marks),
                                                                           "as good as normal RL": "wait for the marks by hand" if c is None else bool(c[0] > -3 and c[2] >= 0)}
     ways = ("greedy", "makers"); every = lambda k: {w: [res[f"{s} {w}"][k] for s in ("gsm", "math")] for w in ways}; yard, works, good = every("yardstick"), every("practice works"), every("as good as normal RL")  # noqa: E731
     out = {**res, "normal RL helps here": {w: all(yard[w]) for w in ways}, "1. practice works": {w: all(works[w]) for w in ways},
@@ -258,6 +260,6 @@ if __name__ == "__main__":
     q = sub.add_parser("exam"); q.set_defaults(run=exam); q.add_argument("out"); q.add_argument("problems", nargs="+"); q.add_argument("--arms", nargs="+", required=True); q.add_argument("--adapters", default="."); q.add_argument("--twin", default=TWIN)
     for x in (p, q):
         x.add_argument("--host", default=HOST); x.add_argument("--dtype", default="float16"); x.add_argument("--max-seqs", type=int, default=128); x.add_argument("--trial", type=int, default=0)
-    p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("folder"); p.add_argument("math", help="the MATH problem file, for the kinder marking"); p.add_argument("--hand")
+    p = sub.add_parser("verdict"); p.set_defaults(run=verdict); p.add_argument("folder"); p.add_argument("math", help="the MATH problem file, for the kinder marking"); p.add_argument("--hand"); p.add_argument("--no-twin", action="store_true", help="a host without a public RL version: only statement 1")
     p = sub.add_parser("choose"); p.set_defaults(run=choose); p.add_argument("folders", nargs="+")
     x = ap.parse_args(); x.run(x)
