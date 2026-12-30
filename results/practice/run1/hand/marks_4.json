@@ -1,0 +1,1192 @@
+{
+ "x1114": {
+  "mark": 0,
+  "said": "none (keeps getting -2000)",
+  "note": "cut off: never states an answer, loops on y = -2000 and calls it incorrect"
+ },
+ "x1017": {
+  "mark": 1,
+  "said": "280",
+  "note": ""
+ },
+ "x1001": {
+  "mark": 0,
+  "said": "1",
+  "note": ""
+ },
+ "x1087": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x1111": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x1077": {
+  "mark": 1,
+  "said": "2/x + 4x^2",
+  "note": ""
+ },
+ "x0951": {
+  "mark": 1,
+  "said": "594",
+  "note": ""
+ },
+ "x1237": {
+  "mark": 1,
+  "said": "9/1100",
+  "note": ""
+ },
+ "x1023": {
+  "mark": 1,
+  "said": "(-2,3)",
+  "note": ""
+ },
+ "x1020": {
+  "mark": 0,
+  "said": "5",
+  "note": ""
+ },
+ "x1063": {
+  "mark": 1,
+  "said": "90",
+  "note": ""
+ },
+ "x0993": {
+  "mark": 1,
+  "said": "82.5",
+  "note": ""
+ },
+ "x1041": {
+  "mark": 0,
+  "said": "1",
+  "note": ""
+ },
+ "x0904": {
+  "mark": 1,
+  "said": "49",
+  "note": ""
+ },
+ "x0932": {
+  "mark": 1,
+  "said": "sqrt(3)/2",
+  "note": ""
+ },
+ "x0936": {
+  "mark": 0,
+  "said": "32",
+  "note": ""
+ },
+ "x0995": {
+  "mark": 0,
+  "said": "180",
+  "note": "340 appears only on the way"
+ },
+ "x1048": {
+  "mark": 0,
+  "said": "0",
+  "note": ""
+ },
+ "x1299": {
+  "mark": 1,
+  "said": "8",
+  "note": "working is wrong, final answer is 8"
+ },
+ "x1038": {
+  "mark": 0,
+  "said": "6",
+  "note": ""
+ },
+ "x0895": {
+  "mark": 1,
+  "said": "594",
+  "note": ""
+ },
+ "x1069": {
+  "mark": 1,
+  "said": "2sqrt(41)",
+  "note": ""
+ },
+ "x0906": {
+  "mark": 1,
+  "said": "8820",
+  "note": ""
+ },
+ "x0928": {
+  "mark": 1,
+  "said": "860",
+  "note": ""
+ },
+ "x1110": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x1003": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0952": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x1097": {
+  "mark": 0,
+  "said": "3",
+  "note": ""
+ },
+ "x1004": {
+  "mark": 1,
+  "said": "300",
+  "note": ""
+ },
+ "x1056": {
+  "mark": 1,
+  "said": "1975",
+  "note": ""
+ },
+ "x1141": {
+  "mark": 0,
+  "said": "none (last try -4x^2+24x-32)",
+  "note": "cut off: tries a = 1,-1,2,-2,3,-3,4,-4 and rejects them; never reaches a = -6"
+ },
+ "x1217": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: gets 19 hours used, then loops; never states the free time"
+ },
+ "x0985": {
+  "mark": 1,
+  "said": "9/1100",
+  "note": ""
+ },
+ "x0926": {
+  "mark": 1,
+  "said": "11/2",
+  "note": ""
+ },
+ "x1100": {
+  "mark": 1,
+  "said": "78",
+  "note": ""
+ },
+ "x1061": {
+  "mark": 0,
+  "said": "-124",
+  "note": ""
+ },
+ "x1072": {
+  "mark": 0,
+  "said": "4pi^2",
+  "note": ""
+ },
+ "x0939": {
+  "mark": 1,
+  "said": "10",
+  "note": ""
+ },
+ "x1044": {
+  "mark": 1,
+  "said": "29",
+  "note": ""
+ },
+ "x0944": {
+  "mark": 0,
+  "said": "none (loops on x = 180-180+180)",
+  "note": "cut off: never states 35"
+ },
+ "x0908": {
+  "mark": 1,
+  "said": "96/5",
+  "note": ""
+ },
+ "x0969": {
+  "mark": 1,
+  "said": "4500",
+  "note": ""
+ },
+ "x0977": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on \"M can be any integer from 0 to 18\", never states an answer"
+ },
+ "x0949": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x0927": {
+  "mark": 1,
+  "said": "243/200",
+  "note": ""
+ },
+ "x0965": {
+  "mark": 1,
+  "said": "17",
+  "note": ""
+ },
+ "x0892": {
+  "mark": 1,
+  "said": "6",
+  "note": ""
+ },
+ "x1108": {
+  "mark": 1,
+  "said": "(20/3, 0)",
+  "note": ""
+ },
+ "x0982": {
+  "mark": 1,
+  "said": "88/169",
+  "note": ""
+ },
+ "x0984": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0983": {
+  "mark": 0,
+  "said": "none (20000/S)",
+  "note": "cut off: loops on 20000/S, never states a percentage"
+ },
+ "x1083": {
+  "mark": 1,
+  "said": "245",
+  "note": ""
+ },
+ "x0991": {
+  "mark": 0,
+  "said": "(1,1)",
+  "note": ""
+ },
+ "x0947": {
+  "mark": 1,
+  "said": "4500",
+  "note": ""
+ },
+ "x1055": {
+  "mark": 1,
+  "said": "147",
+  "note": ""
+ },
+ "x1216": {
+  "mark": 1,
+  "said": "(-1,1,1)",
+  "note": ""
+ },
+ "x0960": {
+  "mark": 0,
+  "said": "10",
+  "note": ""
+ },
+ "x0909": {
+  "mark": 1,
+  "said": "23",
+  "note": ""
+ },
+ "x0963": {
+  "mark": 1,
+  "said": "10",
+  "note": ""
+ },
+ "x1065": {
+  "mark": 1,
+  "said": "240",
+  "note": ""
+ },
+ "x1120": {
+  "mark": 1,
+  "said": "2640",
+  "note": ""
+ },
+ "x0978": {
+  "mark": 1,
+  "said": "56",
+  "note": ""
+ },
+ "x1008": {
+  "mark": 1,
+  "said": "90",
+  "note": ""
+ },
+ "x1034": {
+  "mark": 0,
+  "said": "237",
+  "note": "left out the Cookie Monster"
+ },
+ "x0987": {
+  "mark": 0,
+  "said": "291",
+  "note": ""
+ },
+ "x1021": {
+  "mark": 1,
+  "said": "200",
+  "note": ""
+ },
+ "x1027": {
+  "mark": 1,
+  "said": "sqrt(3)/2",
+  "note": ""
+ },
+ "x0955": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: still in the algebra, no answer stated"
+ },
+ "x1026": {
+  "mark": 1,
+  "said": "10",
+  "note": ""
+ },
+ "x1096": {
+  "mark": 1,
+  "said": "72",
+  "note": ""
+ },
+ "x0962": {
+  "mark": 1,
+  "said": "133",
+  "note": ""
+ },
+ "x0920": {
+  "mark": 1,
+  "said": "(20/3, 0)",
+  "note": ""
+ },
+ "x1022": {
+  "mark": 1,
+  "said": "48",
+  "note": ""
+ },
+ "x1013": {
+  "mark": 1,
+  "said": "23",
+  "note": ""
+ },
+ "x1092": {
+  "mark": 0,
+  "said": "3182",
+  "note": ""
+ },
+ "x1054": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x1033": {
+  "mark": 1,
+  "said": "-9x^3+3x^2-2x+2",
+  "note": ""
+ },
+ "x0999": {
+  "mark": 1,
+  "said": "120",
+  "note": ""
+ },
+ "x1043": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: still computing sums (wrong path), no answer stated"
+ },
+ "x1075": {
+  "mark": 0,
+  "said": "(2+sqrt2, -3sqrt2/2)",
+  "note": ""
+ },
+ "x0953": {
+  "mark": 0,
+  "said": "45",
+  "note": "says \"number of valid ... is 15\" in step 6, then the conclusion boxes 45"
+ },
+ "x0990": {
+  "mark": 1,
+  "said": "99/100",
+  "note": ""
+ },
+ "x0959": {
+  "mark": 0,
+  "said": "86",
+  "note": ""
+ },
+ "x1102": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x1107": {
+  "mark": 0,
+  "said": "3",
+  "note": ""
+ },
+ "x1039": {
+  "mark": 1,
+  "said": "298",
+  "note": ""
+ },
+ "x1093": {
+  "mark": 1,
+  "said": "105",
+  "note": ""
+ },
+ "x1073": {
+  "mark": 1,
+  "said": "4/5",
+  "note": ""
+ },
+ "x0972": {
+  "mark": 1,
+  "said": "1240",
+  "note": ""
+ },
+ "x1085": {
+  "mark": 1,
+  "said": "80",
+  "note": ""
+ },
+ "x0989": {
+  "mark": 0,
+  "said": "150",
+  "note": ""
+ },
+ "x0997": {
+  "mark": 1,
+  "said": "25",
+  "note": ""
+ },
+ "x1036": {
+  "mark": 0,
+  "said": "none (loops on -43 degrees)",
+  "note": "cut off: never states an angle for ACB, repeats -43 and calls it incorrect"
+ },
+ "x1015": {
+  "mark": 1,
+  "said": "258",
+  "note": ""
+ },
+ "x0921": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x1103": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x0915": {
+  "mark": 0,
+  "said": "none (236, then loops on c = -56)",
+  "note": "cut off: says 236 dromedaries, then loops on \"c = -56 is incorrect\"; never d = 56"
+ },
+ "x1058": {
+  "mark": 1,
+  "said": "120",
+  "note": ""
+ },
+ "x1112": {
+  "mark": 0,
+  "said": "12",
+  "note": ""
+ },
+ "x0914": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x0961": {
+  "mark": 1,
+  "said": "-4",
+  "note": ""
+ },
+ "x1319": {
+  "mark": 1,
+  "said": "(4/3, 1)",
+  "note": ""
+ },
+ "x0941": {
+  "mark": 1,
+  "said": "30",
+  "note": ""
+ },
+ "x0912": {
+  "mark": 0,
+  "said": "1335/2704",
+  "note": ""
+ },
+ "x0919": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: still trying degree 3, no polynomial stated"
+ },
+ "x0980": {
+  "mark": 1,
+  "said": "391",
+  "note": "? working gives 35 twice, then \"the correct answer is boxed 391\" (picked from the options); marked by the final answer"
+ },
+ "x0945": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on a contradiction, p(0) never stated"
+ },
+ "x1154": {
+  "mark": 1,
+  "said": "60",
+  "note": ""
+ },
+ "x1009": {
+  "mark": 1,
+  "said": "18",
+  "note": ""
+ },
+ "x1000": {
+  "mark": 0,
+  "said": "138",
+  "note": ""
+ },
+ "x1109": {
+  "mark": 0,
+  "said": "224",
+  "note": ""
+ },
+ "x0973": {
+  "mark": 1,
+  "said": "3",
+  "note": ""
+ },
+ "x1049": {
+  "mark": 1,
+  "said": "20",
+  "note": ""
+ },
+ "x0994": {
+  "mark": 1,
+  "said": "12/5",
+  "note": ""
+ },
+ "x0964": {
+  "mark": 0,
+  "said": "4",
+  "note": ""
+ },
+ "x0905": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x1047": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0975": {
+  "mark": 1,
+  "said": "80",
+  "note": ""
+ },
+ "x0970": {
+  "mark": 1,
+  "said": "29",
+  "note": "? the line before says angle QRC = 58, the concluding sentence boxes 29; marked by the final answer"
+ },
+ "x1050": {
+  "mark": 0,
+  "said": "640",
+  "note": ""
+ },
+ "x1095": {
+  "mark": 1,
+  "said": "11",
+  "note": ""
+ },
+ "x1018": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x0967": {
+  "mark": 1,
+  "said": "35",
+  "note": ""
+ },
+ "x1019": {
+  "mark": 1,
+  "said": "5.5",
+  "note": ""
+ },
+ "x0966": {
+  "mark": 0,
+  "said": "305",
+  "note": ""
+ },
+ "x1071": {
+  "mark": 1,
+  "said": "50",
+  "note": ""
+ },
+ "x0903": {
+  "mark": 0,
+  "said": "none (radius 6/5)",
+  "note": "cut off: finds r_D = 6/5, then loops on writing it as sqrt(m)-n; never states m+n"
+ },
+ "x1042": {
+  "mark": 1,
+  "said": "(-1,1,1)",
+  "note": ""
+ },
+ "x1007": {
+  "mark": 1,
+  "said": "27",
+  "note": ""
+ },
+ "x1106": {
+  "mark": 0,
+  "said": "1",
+  "note": ""
+ },
+ "x1189": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x1310": {
+  "mark": 0,
+  "said": "30",
+  "note": ""
+ },
+ "x1080": {
+  "mark": 1,
+  "said": "70",
+  "note": ""
+ },
+ "x0899": {
+  "mark": 1,
+  "said": "230",
+  "note": ""
+ },
+ "x1192": {
+  "mark": 1,
+  "said": "-2",
+  "note": ""
+ },
+ "x1060": {
+  "mark": 1,
+  "said": "12",
+  "note": ""
+ },
+ "x1024": {
+  "mark": 1,
+  "said": "243/200",
+  "note": ""
+ },
+ "x1016": {
+  "mark": 1,
+  "said": "120",
+  "note": ""
+ },
+ "x1031": {
+  "mark": 1,
+  "said": "18",
+  "note": ""
+ },
+ "x0898": {
+  "mark": 1,
+  "said": "70",
+  "note": ""
+ },
+ "x0971": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x1002": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on PB' = PB - PB'; no area or option stated"
+ },
+ "x0940": {
+  "mark": 1,
+  "said": "42",
+  "note": ""
+ },
+ "x1028": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x1066": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on \"give the same pairs as above\"; the count is never stated (8 appears only as a factor)"
+ },
+ "x1067": {
+  "mark": 1,
+  "said": "0.5",
+  "note": ""
+ },
+ "x1078": {
+  "mark": 1,
+  "said": "29",
+  "note": ""
+ },
+ "x1255": {
+  "mark": 1,
+  "said": "486",
+  "note": ""
+ },
+ "x1012": {
+  "mark": 0,
+  "said": "32.5",
+  "note": ""
+ },
+ "x1046": {
+  "mark": 1,
+  "said": "14000",
+  "note": ""
+ },
+ "x1082": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x1090": {
+  "mark": 0,
+  "said": "-502882.5",
+  "note": ""
+ },
+ "x1064": {
+  "mark": 1,
+  "said": "2/9",
+  "note": ""
+ },
+ "x0894": {
+  "mark": 0,
+  "said": "3",
+  "note": ""
+ },
+ "x1076": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x0931": {
+  "mark": 0,
+  "said": "8864",
+  "note": ""
+ },
+ "x1105": {
+  "mark": 0,
+  "said": "x^2",
+  "note": ""
+ },
+ "x0913": {
+  "mark": 1,
+  "said": "11/2",
+  "note": ""
+ },
+ "x1005": {
+  "mark": 0,
+  "said": "matrix (1 50; 0 1)",
+  "note": ""
+ },
+ "x0946": {
+  "mark": 0,
+  "said": "16",
+  "note": ""
+ },
+ "x1081": {
+  "mark": 1,
+  "said": "18",
+  "note": ""
+ },
+ "x1068": {
+  "mark": 0,
+  "said": "40",
+  "note": ""
+ },
+ "x1113": {
+  "mark": 1,
+  "said": "230",
+  "note": ""
+ },
+ "x0900": {
+  "mark": 0,
+  "said": "245000",
+  "note": ""
+ },
+ "x0988": {
+  "mark": 1,
+  "said": "-5/4",
+  "note": ""
+ },
+ "x1091": {
+  "mark": 1,
+  "said": "80",
+  "note": ""
+ },
+ "x1070": {
+  "mark": 1,
+  "said": "18",
+  "note": ""
+ },
+ "x1088": {
+  "mark": 1,
+  "said": "169/221",
+  "note": "unreduced form of 13/17 (169/221 = 13/17)"
+ },
+ "x1025": {
+  "mark": 1,
+  "said": "539",
+  "note": ""
+ },
+ "x0937": {
+  "mark": 1,
+  "said": "3430",
+  "note": ""
+ },
+ "x0930": {
+  "mark": 0,
+  "said": "60.5",
+  "note": ""
+ },
+ "x0948": {
+  "mark": 1,
+  "said": "20",
+  "note": ""
+ },
+ "x0925": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x1053": {
+  "mark": 0,
+  "said": "237",
+  "note": ""
+ },
+ "x1014": {
+  "mark": 1,
+  "said": "32",
+  "note": ""
+ },
+ "x1032": {
+  "mark": 1,
+  "said": "(-2,3)",
+  "note": ""
+ },
+ "x1010": {
+  "mark": 0,
+  "said": "10000",
+  "note": ""
+ },
+ "x1062": {
+  "mark": 0,
+  "said": "6561",
+  "note": ""
+ },
+ "x1086": {
+  "mark": 0,
+  "said": "90",
+  "note": ""
+ },
+ "x0916": {
+  "mark": 1,
+  "said": "2pi",
+  "note": ""
+ },
+ "x1104": {
+  "mark": 0,
+  "said": "0",
+  "note": ""
+ },
+ "x1030": {
+  "mark": 0,
+  "said": "4.25",
+  "note": ""
+ },
+ "x1099": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x0981": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: gets 6 hours left for soccer \"and other activities\", then loops on x+(6-x)=6; never states a percentage"
+ },
+ "x0910": {
+  "mark": 1,
+  "said": "26",
+  "note": ""
+ },
+ "x0979": {
+  "mark": 1,
+  "said": "70",
+  "note": ""
+ },
+ "x0998": {
+  "mark": 0,
+  "said": "(1,3)",
+  "note": ""
+ },
+ "x1035": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0956": {
+  "mark": 1,
+  "said": "(2,-2)",
+  "note": ""
+ },
+ "x0933": {
+  "mark": 1,
+  "said": "64",
+  "note": ""
+ },
+ "x0923": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops rewriting f(x), no point stated"
+ },
+ "x1045": {
+  "mark": 0,
+  "said": "60",
+  "note": ""
+ },
+ "x0901": {
+  "mark": 0,
+  "said": "2187",
+  "note": ""
+ },
+ "x0917": {
+  "mark": 1,
+  "said": "20",
+  "note": ""
+ },
+ "x1094": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on formulas for H, never states H/R"
+ },
+ "x1037": {
+  "mark": 0,
+  "said": "5",
+  "note": ""
+ },
+ "x0938": {
+  "mark": 1,
+  "said": "6",
+  "note": ""
+ },
+ "x0958": {
+  "mark": 0,
+  "said": "39",
+  "note": "78 appears on the way, then replaced by 39"
+ },
+ "x0954": {
+  "mark": 1,
+  "said": "16",
+  "note": ""
+ },
+ "x1029": {
+  "mark": 1,
+  "said": "26",
+  "note": ""
+ },
+ "x1006": {
+  "mark": 1,
+  "said": "623",
+  "note": ""
+ },
+ "x1011": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on p,q = (2,1),(3,2), never states a+b+c"
+ },
+ "x0902": {
+  "mark": 1,
+  "said": "0",
+  "note": ""
+ },
+ "x0996": {
+  "mark": 0,
+  "said": "4",
+  "note": ""
+ },
+ "x0968": {
+  "mark": 1,
+  "said": "17",
+  "note": ""
+ },
+ "x1052": {
+  "mark": 0,
+  "said": "200",
+  "note": ""
+ },
+ "x0935": {
+  "mark": 0,
+  "said": "9",
+  "note": ""
+ },
+ "x1051": {
+  "mark": 1,
+  "said": "60",
+  "note": ""
+ },
+ "x0974": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: keeps trying nonzero matrices and rejecting them; never says that no such matrix exists"
+ },
+ "x1132": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: still trying small pairs, no answer stated"
+ },
+ "x0957": {
+  "mark": 1,
+  "said": "-5/4",
+  "note": ""
+ },
+ "x1040": {
+  "mark": 1,
+  "said": "240",
+  "note": ""
+ },
+ "x0943": {
+  "mark": 0,
+  "said": "306_7",
+  "note": ""
+ },
+ "x0907": {
+  "mark": 1,
+  "said": "18",
+  "note": ""
+ },
+ "x1057": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x0986": {
+  "mark": 0,
+  "said": "19/6",
+  "note": ""
+ },
+ "x1138": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x1084": {
+  "mark": 1,
+  "said": "106",
+  "note": ""
+ },
+ "x1059": {
+  "mark": 0,
+  "said": "1/2",
+  "note": ""
+ },
+ "x0911": {
+  "mark": 1,
+  "said": "32",
+  "note": ""
+ },
+ "x0922": {
+  "mark": 0,
+  "said": "240",
+  "note": "the printed right result 150 looks wrong: 2 x 4 x 30 = 240, which is what the answer says; marked against the printed one"
+ },
+ "x0929": {
+  "mark": 0,
+  "said": "30",
+  "note": ""
+ },
+ "x0918": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x0934": {
+  "mark": 0,
+  "said": "none (41 - 2x)",
+  "note": "cut off: loops on 45 = 45, never states 21"
+ },
+ "x0896": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x1101": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x1098": {
+  "mark": 1,
+  "said": "64",
+  "note": ""
+ },
+ "x0924": {
+  "mark": 0,
+  "said": "1",
+  "note": ""
+ },
+ "x1074": {
+  "mark": 0,
+  "said": "none (cycles p = 4, -4, 0)",
+  "note": "cut off: proposes and rejects constants in a loop, never 6x^3-6"
+ },
+ "x0893": {
+  "mark": 0,
+  "said": "8640",
+  "note": ""
+ },
+ "x0976": {
+  "mark": 1,
+  "said": "6",
+  "note": ""
+ },
+ "x0992": {
+  "mark": 1,
+  "said": "6",
+  "note": ""
+ },
+ "x0950": {
+  "mark": 1,
+  "said": "13.00",
+  "note": ""
+ },
+ "x1089": {
+  "mark": 0,
+  "said": "0",
+  "note": ""
+ },
+ "x1079": {
+  "mark": 1,
+  "said": "80",
+  "note": ""
+ },
+ "x0942": {
+  "mark": 1,
+  "said": "3430",
+  "note": ""
+ },
+ "x1175": {
+  "mark": 0,
+  "said": "19",
+  "note": ""
+ },
+ "x0897": {
+  "mark": 1,
+  "said": "300",
+  "note": ""
+ }
+}

@@ -4,6 +4,16 @@
 >
 > Since 2026-12-24 a smaller question is being tested on cheap rented cards: can one shared file work in any model family? Result of 2026-12-25: not yet. One 200,000-number file serves four families it was trained on (95% of what a file per model gives), but does harm in a fifth. Rules and results: [`PREREGISTERED_GADGET.md`](PREREGISTERED_GADGET.md), design: [`GADGET_DESIGN.md`](GADGET_DESIGN.md).
 >
+> **New on 2026-12-30: send the workout, not the answers.** A 165 KB file with 2,047 exercises and their final results (used only for marking), no worked answers and no weights. The model practises on it by itself: 100 short RL steps on a rank-1 adapter, 4.3 hours on one free T4. First host, Qwen2.5-1.5B:
+>
+> | Right answers, greedy | GSM8K | MATH 2-5 |
+> |---|---|---|
+> | plain | 56.4 | 30.6 |
+> | after the practice | 76.8 | 58.9 |
+> | its own normal RL (public, about 16 times as many tries) | 77.3 | 61.7 |
+>
+> By the rule fixed beforehand this is level with normal RL (difference -0.5 and -1.8 points after blind marks by hand; the intervals reach down to -5). It is one model and one run, and the exercises are a random draw. Other families are next. Rule and result: [`PREREGISTERED_PRACTICE.md`](PREREGISTERED_PRACTICE.md)
+>
 > **Where that stands (2026-12-29).** A file of numbers that works in every family was not found: matching by word names, by the model's own votes and by pages to read all failed their tests ([names](PREREGISTERED_NAMES.md), [votes](PREREGISTERED_VOTES.md), [reading](PREREGISTERED_READING.md)). What does work in two families is a file of *text*: 1,000 to 2,000 answers of an RL-trained Qwen, from which the receiving model trains its own 5 MB adapter once. That the idea works at all is known from other papers; the comparison with each family's own public RL version is ours.
 >
 > | Right answers, greedy | Llama-3.1-8B, easy (GSM8K) | hard (MATH 2-5) | Mistral-7B, easy | hard |

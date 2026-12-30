@@ -52,3 +52,31 @@ An auditor (Opus 5.6) found no leak and no gradient fault, but an engine that co
 - The mark of one try stops after 3 seconds (a result such as 9^(9^9) can block the algebra for ever); such a try counts as wrong.
 - The tries are drawn without a seed of their own (that can halve the speed), so a second run gives other tries.
 - Known, not changed: our MATH test problems come from MATH's training set, so the normal RL may have practised on some of them. That favours R. The condition for the longer run ("at least 2 points above") is met by luck about one time in ten; it only allows a run, it decides nothing.
+
+## Result (2026-12-30, 05:50; one run, Kaggle, two T4s, 6.8 hours, no faults)
+Taken: learning rate 3e-4 (73.5% right tries in steps 91 to 100 on the exercises, against 72.3% for 1e-3). Files: `results/practice/run1/`.
+
+| Right answers | GSM8K greedy | GSM8K makers' | MATH greedy | MATH makers' |
+|---|---|---|---|---|
+| A plain | 56.4 | 35.4 | 30.6 | 16.5 |
+| **K practice, step 100** | **76.8** | **74.6** | **58.9** | **57.9** |
+| R its own normal RL | 77.3 | 76.4 | 61.7 | 60.0 |
+| K - A | +20.4 [17.2, 23.7] | +39.2 [35.7, 42.6] | +28.3 [24.6, 31.9] | +41.3 [37.6, 45.1] |
+| K - A, kinder marking | | | +28.5 [24.9, 32.1] | +40.1 [36.5, 43.9] |
+| K - R, corrected by hand (MATH: kinder) | -0.5 [-3.0, 2.2] | -1.2 [-4.2, 1.9] | -1.8 [-5.1, 1.5] | -2.1 [-5.2, 1.1] |
+| cut off, A / K / R | 4.9 / 0.3 / 0.7 | 2.4 / 0.2 / 0.3 | 19.6 / 3.3 / 6.5 | 7.2 / 0.7 / 3.9 |
+
+Deciding nothing: step 25 gives 71.0 / 67.2 / 44.2 / 38.5, step 50 gives 75.8 / 75.2 / 54.1 / 50.3, the other learning rate 75.2 / 75.4 / 56.0 / 54.1.
+
+- **Yardstick:** yes, R - A is +21 to +43 everywhere.
+- **1. Practice works: yes,** both test sets, both markings, both settings.
+- **2. As good as normal RL: yes by the rule,** greedy and with the makers' settings.
+- **Marks by hand** (blind, six markers, 1,335 answers: `scripts/practice_hand.py`; *all* 164 or so cut-off answers were read, not only those that hold the right result): 90 answers were marked by two markers, 90 alike. Hand and automatic marking differ in 2 answers. No cut-off answer of K or R had given the right result before.
+- So the next step is the one written above: the same file, unchanged, in Llama-3.1-8B and Mistral-7B against their own normal RL.
+
+What this does **not** say:
+- All four differences to R are a little below zero, and the intervals reach down to -5. "Level by our line" is right; "equal" is not shown.
+- One host, one seed. Nothing yet about another family.
+- The exercises are a random draw. The result says that a short practice with one number per direction is enough, not that this file is special. RL with few trained numbers and with few problems is published (see above).
+- No exercise is a test problem. Four MATH test problems share half of their 8-word runs with an exercise; without them the numbers move by 0.2 at most.
+- The practice took 4.3 hours on one T4 (51,200 tries, 15 million written tokens); the two learning rates ran side by side.

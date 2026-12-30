@@ -1,0 +1,254 @@
+{
+ "gsm greedy": {
+  "own": {
+   "right": {
+    "A": 56.4,
+    "R": 77.3,
+    "K": 76.8
+   },
+   "K - A": [
+    20.39,
+    17.21,
+    23.65
+   ],
+   "K - R": [
+    -0.45,
+    -3.03,
+    2.2
+   ],
+   "R - A": [
+    20.85,
+    17.74,
+    23.96
+   ]
+  },
+  "K - R corrected by hand": [
+   -0.45,
+   -3.03,
+   2.2
+  ],
+  "by hand": {
+   "K": {
+    "150 by hand": 79.3,
+    "150 automatic": 79.3,
+    "all, cut-off ones by hand": 76.8
+   },
+   "R": {
+    "150 by hand": 74.7,
+    "150 automatic": 74.7,
+    "all, cut-off ones by hand": 77.3
+   }
+  },
+  "cut off": {
+   "A": 4.9,
+   "R": 0.7,
+   "K": 0.3
+  },
+  "yardstick": true,
+  "practice works": true,
+  "as good as normal RL": true
+ },
+ "gsm makers": {
+  "own": {
+   "right": {
+    "A": 35.4,
+    "R": 76.4,
+    "K": 74.6
+   },
+   "K - A": [
+    39.2,
+    35.71,
+    42.61
+   ],
+   "K - R": [
+    -1.82,
+    -4.55,
+    0.83
+   ],
+   "R - A": [
+    41.02,
+    37.53,
+    44.5
+   ]
+  },
+  "K - R corrected by hand": [
+   -1.15,
+   -4.17,
+   1.94
+  ],
+  "by hand": {
+   "K": {
+    "150 by hand": 76.7,
+    "150 automatic": 76.7,
+    "all, cut-off ones by hand": 74.6
+   },
+   "R": {
+    "150 by hand": 78.0,
+    "150 automatic": 78.7,
+    "all, cut-off ones by hand": 76.4
+   }
+  },
+  "cut off": {
+   "A": 2.4,
+   "R": 0.3,
+   "K": 0.2
+  },
+  "yardstick": true,
+  "practice works": true,
+  "as good as normal RL": true
+ },
+ "math greedy": {
+  "own": {
+   "right": {
+    "A": 30.6,
+    "R": 61.7,
+    "K": 58.9
+   },
+   "K - A": [
+    28.29,
+    24.6,
+    31.87
+   ],
+   "K - R": [
+    -2.79,
+    -5.78,
+    0.0
+   ],
+   "R - A": [
+    31.08,
+    27.39,
+    34.76
+   ]
+  },
+  "kinder": {
+   "right": {
+    "A": 30.3,
+    "R": 61.3,
+    "K": 58.8
+   },
+   "K - A": [
+    28.49,
+    24.9,
+    32.07
+   ],
+   "K - R": [
+    -2.49,
+    -5.38,
+    0.4
+   ],
+   "R - A": [
+    30.98,
+    27.29,
+    34.66
+   ]
+  },
+  "K - R corrected by hand": [
+   -1.82,
+   -5.08,
+   1.5
+  ],
+  "by hand": {
+   "K": {
+    "150 by hand": 60.7,
+    "150 automatic": 60.0,
+    "all, cut-off ones by hand": 58.8
+   },
+   "R": {
+    "150 by hand": 68.0,
+    "150 automatic": 68.0,
+    "all, cut-off ones by hand": 61.3
+   }
+  },
+  "cut off": {
+   "A": 19.6,
+   "R": 6.5,
+   "K": 3.3
+  },
+  "yardstick": true,
+  "practice works": true,
+  "as good as normal RL": true
+ },
+ "math makers": {
+  "own": {
+   "right": {
+    "A": 16.5,
+    "R": 60.0,
+    "K": 57.9
+   },
+   "K - A": [
+    41.33,
+    37.55,
+    45.12
+   ],
+   "K - R": [
+    -2.09,
+    -5.18,
+    1.1
+   ],
+   "R - A": [
+    43.43,
+    39.74,
+    47.01
+   ]
+  },
+  "kinder": {
+   "right": {
+    "A": 17.7,
+    "R": 60.0,
+    "K": 57.9
+   },
+   "K - A": [
+    40.14,
+    36.45,
+    43.92
+   ],
+   "K - R": [
+    -2.09,
+    -5.18,
+    1.1
+   ],
+   "R - A": [
+    42.23,
+    38.55,
+    46.02
+   ]
+  },
+  "K - R corrected by hand": [
+   -2.09,
+   -5.18,
+   1.1
+  ],
+  "by hand": {
+   "K": {
+    "150 by hand": 62.7,
+    "150 automatic": 62.7,
+    "all, cut-off ones by hand": 57.9
+   },
+   "R": {
+    "150 by hand": 64.0,
+    "150 automatic": 64.0,
+    "all, cut-off ones by hand": 60.0
+   }
+  },
+  "cut off": {
+   "A": 7.2,
+   "R": 3.9,
+   "K": 0.7
+  },
+  "yardstick": true,
+  "practice works": true,
+  "as good as normal RL": true
+ },
+ "normal RL helps here": {
+  "greedy": true,
+  "makers": true
+ },
+ "1. practice works": {
+  "greedy": true,
+  "makers": true
+ },
+ "2. as good as normal RL": {
+  "greedy": true,
+  "makers": true
+ }
+}

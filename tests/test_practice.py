@@ -98,9 +98,18 @@ def test_verdict(tmp_path):
     v = make("none", dict(A=100, R=100, K=130))(); assert v["1. practice works"]["greedy"] and v["2. as good as normal RL"]["greedy"] == "no yardstick"
     v = make("dead", dict(A=100, R=200, K=100))(); assert not v["1. practice works"]["greedy"] and v["2. as good as normal RL"]["greedy"] is False
     run = make("good", dict(A=100, R=200, K=198)); assert run()["2. as good as normal RL"]["makers"] == "wait for the marks by hand"
+    blind = lambda lift, cut={}: {f"{s} {w} {k}": {i: int(n < dict(R=200, K=198)[k] or k == "R" and 200 <= n < 200 + lift) for n, i in list(enumerate(ids[s]))[125:275]} for s in ids for w in ("greedy", "makers") for k in "KR"} | {f"{s} {w} {k} cut": cut.get((s, w, k), {}) for s in ids for w in ("greedy", "makers") for k in "KR"}  # noqa: E731
     for lift, want in ((0, True), (30, False)):  # 30 of the 150 answers of R were marked wrong although they are right: the lead of K over R shrinks by 20 points
-        hand = {f"{s} {w} {k}": {i: int(n < dict(R=200, K=198)[k] or k == "R" and 200 <= n < 200 + lift) for n, i in list(enumerate(ids[s]))[125:275]} for s in ids for w in ("greedy", "makers") for k in "KR"}; pr.save(tmp_path / "hand.json", hand)
-        v = run(tmp_path / "hand.json"); assert v["2. as good as normal RL"] == {"greedy": want, "makers": want} and v["1. practice works"] == {"greedy": True, "makers": True}
+        pr.save(tmp_path / "hand.json", blind(lift)); v = run(tmp_path / "hand.json"); assert v["2. as good as normal RL"] == {"greedy": want, "makers": want} and v["1. practice works"] == {"greedy": True, "makers": True}
+    # cut-off answers: 40 of R outside the 150 hold the right result (10 points of 400), and the marks by hand have to count them once
+    f = tmp_path / "good/math_greedy_R.json.gz"; x = pr.load(f); late = [y["id"] for y in x[350:390]]
+    for y in x[350:390]:
+        y["samples"][0]["finish"] = "length"
+    f.unlink(); pr.save(f, x); pr.save(tmp_path / "hand.json", blind(0, {("math", "greedy", "R"): dict.fromkeys(late, 1)})); v = run(tmp_path / "hand.json")
+    assert v["math greedy"]["K - R corrected by hand"][0] == -10.5 and v["gsm greedy"]["K - R corrected by hand"][0] == -0.5 and v["2. as good as normal RL"] == {"greedy": False, "makers": True}
+    pr.save(tmp_path / "hand.json", blind(0))
+    with pytest.raises(AssertionError, match="every cut-off answer"):
+        run(tmp_path / "hand.json")
 
 
 def test_wrong_engine_stops(tmp_path):
