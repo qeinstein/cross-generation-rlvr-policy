@@ -1,0 +1,18 @@
+{
+ "allenai/OLMo-2-0425-1B": {
+  "answers": 1020,
+  "places": 420453,
+  "no_shift_percent": 0.07,
+  "shift_size": 0.3881,
+  "plain_kl": 0.04008,
+  "good": true
+ },
+ "stabilityai/stablelm-2-1_6b": {
+  "answers": 951,
+  "places": 265830,
+  "no_shift_percent": 0.2,
+  "shift_size": 0.4874,
+  "plain_kl": 0.06782,
+  "good": true
+ }
+}

@@ -1,0 +1,75 @@
+{
+  "title": "DRAFT, not locked: does the repaired compiler (v3) beat DPO and SFT?",
+  "status": "Written 2026-12-23, before any v3 adapter exists. Lock as PREREGISTERED_V3.json after job 65 and before any MATH-500 score of a v3 adapter. PREREGISTERED_V2.json stays valid for the first compiler and its results are always reported too.",
+  "what_changed": [
+    "new random batches every epoch",
+    "answers under 8 tokens and purely looping answers removed; looping ends removed unless the build that keeps them wins",
+    "learning rate and number of epochs tuned",
+    "optional second round on the adapted student's own answers",
+    "optional: mixed KL, token weights, or the teachers' top tokens plus leftover probability, each tried alone"
+  ],
+  "unchanged": [
+    "rank 1",
+    "256 unlabelled prompts",
+    "all tokens, raw shift, clip 3.0",
+    "evaluation, grader, seeds, temperatures and confidence intervals of PREREGISTERED_V2.json"
+  ],
+  "tuning": {
+    "problems": "the 300 held-out MATH-train problems only",
+    "budget": "thirteen builds per method, first version included: port 4 old + 9, dpo 3 old + 10, sft 2 old + 11, listed in scripts/gpu_queue/jobs_v3_tune (63, 64, 65). The four old port builds chose the clip and token limit that v3 keeps, on the same 300 problems",
+    "choice": "seed 42, 4 samples per problem, each build at its own best temperature from {0, 0.3, 0.5, 0.7, 1.0}; a tie goes to the first listed",
+    "then": "the chosen settings are built for seeds 42, 123 and 456 under the new names port3, dpo3 and sft3, with 2 held-out samples per problem and seed; each method's temperature is chosen again over all three seeds",
+    "second_round": "if a second round is chosen, seeds 123 and 456 first get their own first-round adapter and that adapter's own answers"
+  },
+  "primary_test": "MATH-500, 8 samples per problem and adapter seed",
+  "v3_wins_only_if_all_hold": [
+    "port - dpo: 95% CI above zero",
+    "port - sft: 95% CI above zero",
+    "port - base: 95% CI above zero"
+  ],
+  "if_it_ties": "Report the tie. On this pair the method is not the contribution; test a pair from another model family.",
+  "scope": "Qwen2.5-7B SimpleRL-Zoo teacher to Qwen3-1.7B-Base only. A pair from another family needs its own entry before it is run.",
+  "first_step": {
+    "jobs": "scripts/gpu_queue/jobs_v3 (58 to 62): on the held-out problems, base and RAST with 4 samples and the first version's port, dpo and sft (3 seeds, 2 samples each), all at five temperatures",
+    "rule": "best RAST score 75.5 or less: no tuning on this pair, go to another family. 77.5 or more: tune. Between: tune only if RAST - dpo (student_1.7b+dpo_s*, each at its best held-out temperature, from job 62) has a 95% CI above zero"
+  },
+  "baselines": {
+    "base": "best of both prompts (simplerl, harness) and the five temperatures on held-out problems, 4 samples; 8 test samples",
+    "rast": "reported next to the port as its ceiling; no part in deciding whether v3 wins",
+    "share_of_rast": "(port - base) / (RAST - base) is reported with its interval. It decides only whether the rest of plan.md goes on: that needs a v3 win and a share of at least 0.8, as in the first brief"
+  },
+  "teacher_number_format": {
+    "added": "2026-12-23, before any RAST score and before any v3 adapter exists",
+    "why": "SimpleRL-Zoo 7B is stored in float32. In bf16 84 to 94% of the changed weights fall back to the base value in the four large matrices checked, and mean KL(RL || base) falls from 0.375 to 0.242 (533 tokens of 12 student answers). Every earlier adapter, and the teacher's own answers and scores, used the bf16 teacher",
+    "port": "the shift is measured with both teachers in float32 (--teacher-dtype float32, names end in _tf32). These four builds take the place of the four bf16 port builds of jobs_v3_tune/63_tune.sh. One bf16 build of the first setting is a control and cannot be chosen",
+    "rast": "the first-step rule is read on RAST in float16 (rast_7b_1.7b_float16), which must pass the engine check against float32 (mean gap at most 0.08, same top token at least 95%). The bf16 version is used only if float16 fails that check",
+    "still_open": "SFT and DPO learn from answers of the bf16 teacher. Before the final comparison they need answers from the unrounded teacher too"
+  },
+  "llama_pair": {
+    "added": "2026-12-23, before any adapter or answer of this pair exists",
+    "pair": "teacher Llama-3.1-8B-SimpleRL-Zoo and its base Llama-3.1-8B, student Qwen3-1.7B-Base (llama8b_1.7b)",
+    "why": "the teacher comes from another family and its base is no better at maths than the student. The port copies only what RL changed; SFT and DPO copy the teacher as a whole",
+    "job": "scripts/gpu_queue/jobs_vast2/72 (replaces jobs_llama/70, which never ran): seed 42, held-out problems, 4 samples, five temperatures, one build per method, 1024 prompts and 3 epochs each. Every method learns from the unrounded teacher. No MATH-500 score",
+    "reading": "each method's best build and temperature on the held-out problems. Choosing among builds on the same problems flatters all three alike, so this is a first look and not the paper's result",
+    "go_on": "seeds 123 and 456 for all three methods if port - base has a 95% CI above zero and port - max(sft, dpo) is above -2 points",
+    "stop": "if port - base has no 95% CI above zero, report that Llama's RL shift does not carry over with this method",
+    "changes_after_seeing_results_elsewhere": "the port's settings may be changed once by what jobs 64 and 65 show on the Qwen pair, before job 70 starts; the change is written here",
+    "change_made": "2026-12-23 16:00 UTC, before any answer or adapter of this pair exists. On the Qwen pair the adapter memorised 256 answers (KL closed: 90% on them, 21 to 32% on unseen ones); 1024 prompts closed 37% and scored best. So every method gets 1024 prompts, 3 epochs, --clean and --cut-after-box, at the learning rate that was best for it on the Qwen pair. One build per method instead of three, because the credit ends",
+    "grading": "Written 2026-12-23 16:55 UTC, after reading the Llama teacher's 1024 training answers and before any score of this pair. None of them has a \\boxed{} answer, none says 'answer is', 224 hit the 2048-token limit, and 20.5% are right (temperature 1). The boxed grader would give SFT and DPO almost zero for their format alone. So on this pair every arm, the plain student included, is graded by its last boxed answer or, without one, by its stated answer or last number (the 'abel' rule of analyze_v2.py). The boxed score is reported beside it"
+  },
+  "go_or_stop": {
+    "added": "2026-12-23 17:45 UTC, before any of these adapters exists. Known by then: port 78.0, SFT 76.4, DPO 74.3, base 65.8 on the Qwen pair (seed 42), and Llama to Qwen at temperature 0 only (lenient: base 65.7, port 40.0, SFT 30.3, DPO 12.7)",
+    "problems": "the 300 held-out problems, 4 samples, five temperatures, 1024 prompts, 3 epochs. No MATH-500 score. Paired 95% CIs over problems at each arm's best temperature decide; the mean over temperatures is reported too",
+    "test_1_is_it_RL": "job 74. port - sharpened control and port - shuffled control on the Qwen pair, seed 42. Passes if both CIs are above zero",
+    "test_2_strong_teacher_other_family": "job 75. Qwen2.5-7B SimpleRL to Llama-3.1-8B (7b_llama8b), seed 42, each method at the settings of the Qwen pair, prompt 'abel' for the student and its lenient grading for all arms. Passes if port - base has a CI above zero. Llama's own published RL version is scored beside it as the reference for real RL",
+    "test_3_against_plain_distillation": "job 74. port against --shift teacher (the teacher's own distribution, no base subtracted). Does not decide go or stop. If plain distillation is clearly better, the paper cannot present the subtraction as the better method",
+    "test_4_three_seeds": "job 76. seeds 123 and 456 for port, SFT and DPO on the Qwen pair, pooled with seed 42. Does not decide go or stop. Unless port - SFT has a CI above zero, the paper says it ties SFT",
+    "go": "tests 1 and 2 pass: go on with the paper about what part of RL is small and portable, to other families too",
+    "narrow": "test 1 passes and test 2 does not: the claim holds inside the Qwen line only. A smaller paper, not aimed at an oral",
+    "stop": "test 1 fails: the gain is mostly confidence and this story ends",
+    "weak_teacher": "Llama to Qwen is reported whatever happens here, as the limit of the method",
+    "predictions": "sharpened 68, shuffled 64, plain distillation 79; Llama-3.1-8B base 15, port 22, SFT 32, DPO 28, its own RL 24",
+    "test_2_changed": "2026-12-23 18:52 UTC, after the audit, with the first port of job 75 fitted and no score of any arm on this pair. (a) The teachers read a prompt that asks for a box and the student one that does not. After its own prompt the RL teacher gives ending an answer without a box a mean log-prob of -9.3 (48 of the student's finished answers), so that port teaches Llama not to stop. The build that decides is now a4_port of the pair 7b_llama8b_same: all three models read 'abel'. The first build, q4_port, is scored and reported too. (b) port - base above zero could come from format or confidence, so both controls are built on this pair. Test 2 now passes only if a4_port - base, a4_port - a4_shuffled and a4_port - a4_sharpen all have a 95% CI above zero, at each arm's best temperature, with the lenient 'abel' grading. Everything else stays",
+    "test_4_note": "seed 42 was used to choose the port's settings on these problems, so seeds 123 and 456 are also reported without it"
+  }
+}

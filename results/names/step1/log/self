@@ -1,0 +1,40 @@
+{'test': 70075, 'choice': 35245, 'fit': 462574} words 16000 plain KL 0.1042
+28s {"choice": 15.36, "step": 900, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.0003, "drop": 0.2, "deep": false}
+48s {"choice": 15.38, "step": 1500, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+69s {"choice": 14.51, "step": 1695, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.0003, "drop": 0.8, "deep": false}
+90s {"choice": 15.33, "step": 350, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.001, "drop": 0.2, "deep": false}
+107s {"choice": 15.38, "step": 550, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.001, "drop": 0.5, "deep": false}
+120s {"choice": 15.18, "step": 1695, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.001, "drop": 0.8, "deep": false}
+139s {"choice": 14.08, "step": 200, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.003, "drop": 0.2, "deep": false}
+160s {"choice": 14.2, "step": 350, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.003, "drop": 0.5, "deep": false}
+181s {"choice": 15.02, "step": 1695, "of": 1695, "seed": 0, "k": 128, "r": 64, "lr": 0.003, "drop": 0.8, "deep": false}
+206s {"choice": 15.8, "step": 800, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.0003, "drop": 0.2, "deep": false}
+232s {"choice": 15.71, "step": 800, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.0003, "drop": 0.5, "deep": false}
+258s {"choice": 15.05, "step": 1695, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.0003, "drop": 0.8, "deep": false}
+282s {"choice": 15.21, "step": 350, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.001, "drop": 0.2, "deep": false}
+308s {"choice": 15.43, "step": 550, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.001, "drop": 0.5, "deep": false}
+333s {"choice": 15.38, "step": 1650, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.001, "drop": 0.8, "deep": false}
+358s {"choice": 12.82, "step": 100, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.003, "drop": 0.2, "deep": false}
+382s {"choice": 13.85, "step": 550, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.003, "drop": 0.5, "deep": false}
+400s {"choice": 15.06, "step": 1550, "of": 1695, "seed": 0, "k": 128, "r": 128, "lr": 0.003, "drop": 0.8, "deep": false}
+421s {"choice": 16.92, "step": 800, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.2, "deep": false}
+444s {"choice": 16.94, "step": 1150, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.5, "deep": false}
+468s {"choice": 16.13, "step": 1695, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.0003, "drop": 0.8, "deep": false}
+491s {"choice": 16.47, "step": 250, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.001, "drop": 0.2, "deep": false}
+514s {"choice": 16.48, "step": 350, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.001, "drop": 0.5, "deep": false}
+537s {"choice": 16.44, "step": 1400, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.001, "drop": 0.8, "deep": false}
+560s {"choice": 13.65, "step": 100, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.003, "drop": 0.2, "deep": false}
+583s {"choice": 13.62, "step": 100, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.003, "drop": 0.5, "deep": false}
+607s {"choice": 15.76, "step": 1695, "of": 1695, "seed": 0, "k": 512, "r": 64, "lr": 0.003, "drop": 0.8, "deep": false}
+634s {"choice": 16.99, "step": 600, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.0003, "drop": 0.2, "deep": false}
+660s {"choice": 17.2, "step": 750, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.0003, "drop": 0.5, "deep": false}
+676s {"choice": 16.81, "step": 1695, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.0003, "drop": 0.8, "deep": false}
+691s {"choice": 16.08, "step": 200, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.001, "drop": 0.2, "deep": false}
+706s {"choice": 16.37, "step": 350, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.001, "drop": 0.5, "deep": false}
+721s {"choice": 16.45, "step": 1600, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.001, "drop": 0.8, "deep": false}
+736s {"choice": 12.18, "step": 100, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.003, "drop": 0.2, "deep": false}
+752s {"choice": 12.88, "step": 100, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.003, "drop": 0.5, "deep": false}
+767s {"choice": 15.69, "step": 1695, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.003, "drop": 0.8, "deep": false}
+FINAL self {"choice": 17.2, "step": 750, "of": 1695, "seed": 0, "k": 512, "r": 128, "lr": 0.0003, "drop": 0.5, "deep": false} test 15.76
+FINAL self {"choice": 16.99, "step": 750, "of": 1695, "seed": 1, "k": 512, "r": 128, "lr": 0.0003, "drop": 0.5, "deep": false} test 15.57
+FINAL self {"choice": 17.19, "step": 800, "of": 1695, "seed": 2, "k": 512, "r": 128, "lr": 0.0003, "drop": 0.5, "deep": false} test 15.59

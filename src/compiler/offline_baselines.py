@@ -31,6 +31,8 @@ from .offline_compiler import (
     _can_omit_right_pad_mask,
     forward_selected_chosen_logprobs,
 )
+from .data_start import sample, start_from_data
+from .fit_passes import PassMemory, micro_batches
 from .rank_adapter import RankKLinear, save_rank_adapters
 
 
@@ -45,6 +47,48 @@ def _make_warmup_cosine_lambda(total_steps: int, warmup_steps: int, lr: float, e
         return min_ratio + 0.5 * (1.0 - min_ratio) * (1.0 + math.cos(math.pi * progress))
 
     return lr_lambda
+
+
+def _load_start(adapters: dict[str, RankKLinear], start: str | Path | None, init: str) -> int:
+    """Copy a saved adapter in. If it has a lower rank it fills the first ranks and stays fixed; the ranks left over learn beside it. Returns how many ranks are fixed."""
+    if start is None:
+        return 0
+    if init != "random":
+        raise ValueError("start already gives the first values; init must stay random")
+    state = torch.load(start, map_location="cpu", weights_only=True)
+    if set(state) != set(adapters):
+        raise ValueError(f"{start} and the attached adapters are for different layers")
+    r = {t["lora_A"].shape[0] for t in state.values()}; full = {ad.rank for ad in adapters.values()}
+    if len(r) != 1 or len(full) != 1 or min(r) > min(full):
+        raise ValueError(f"{start} has ranks {r}, the attached adapters {full}")
+    k = r.pop()
+    with torch.no_grad():
+        for name, ad in adapters.items():
+            ad.lora_A[:k].copy_(state[name]["lora_A"])
+            ad.lora_B[:, :k].copy_(state[name]["lora_B"])
+    return k if k < full.pop() else 0
+
+
+def _gradient(opt, adapters: dict[str, RankKLinear], scale: list[float], checked: bool, fixed: int, backward):
+    """One batch's gradient without the loss scale and with none for fixed ranks. If a scaled gradient overflows, the scale is lowered and this batch is done again."""
+    while True:
+        opt.zero_grad(set_to_none=True)
+        got = backward()
+        params = [p for ad in adapters.values() for p in (ad.lora_A, ad.lora_B)]
+        if not checked or all(torch.isfinite(p.grad).all() for p in params):
+            break
+        if scale[0] < 1:
+            raise FloatingPointError(f"gradient not finite at loss scale {scale[0]}")
+        scale[0] /= 8
+        print(f"gradient not finite; this batch again with loss scale {scale[0]}", flush=True)
+    if scale[0] != 1.0:
+        for p in params:
+            p.grad.div_(scale[0])
+    if fixed:
+        for ad in adapters.values():
+            ad.lora_A.grad[:fixed] = 0.0
+            ad.lora_B.grad[:, :fixed] = 0.0
+    return got
 
 
 def _set_use_cache(model: nn.Module, flag: bool) -> None:
@@ -111,14 +155,22 @@ def fit_rank1_offline_sft(
     device: str = "cuda",
     save_path: str | Path | None = None,
     tracker: ComputeTracker | None = None,
+    pass_tokens: int | None = None,
+    free_tokens: int | None = None,
+    init: str = "random",
+    start: str | Path | None = None,
+    loss_scale: float = 1.0,
 ) -> dict[str, Any]:
-    """Fit a Rank-1 LoRA adapter via response-only NLL SFT on donor M1_RL rollouts."""
+    """Fit a Rank-1 LoRA adapter via response-only NLL SFT on donor M1_RL rollouts.
+
+    start: a saved adapter to go on from (see _load_start). loss_scale: for float16, whose small gradients would vanish; taken out again before the step."""
     torch.manual_seed(seed)
     rng = random.Random(seed)
 
     for ad in adapters.values():
         ad.reset_adapter()
         ad.scale = 1.0
+    fixed, scale = _load_start(adapters, start, init), [float(loss_scale)]
 
     if device.startswith("cuda") and torch.cuda.is_available():
         torch.backends.cuda.matmul.allow_tf32 = True
@@ -143,6 +195,7 @@ def fit_rank1_offline_sft(
             student.enable_input_require_grads()
             student._rlvr_irg = True
         student.gradient_checkpointing_enable()
+    memory = PassMemory(student, free_tokens)
     student.train()
     _set_use_cache(student, False)
 
@@ -151,6 +204,28 @@ def fit_rank1_offline_sft(
     epoch_losses: list[float] = []
     order = list(range(n))
 
+    def _backward(b_idxs: list[int]) -> torch.Tensor:
+        total_toks = max(1, sum(int(teacher_seqs[i]["g_len"]) for i in b_idxs))
+        got = torch.zeros((), dtype=torch.float32, device=device)
+        groups = (micro_batches([len(teacher_seqs[i]["ids"]) for i in b_idxs], pass_tokens) if pass_tokens else
+                  [list(range(s, min(s + micro_batch_size, len(b_idxs)))) for s in range(0, len(b_idxs), micro_batch_size)])
+        for g in groups:
+            mb_seqs = [teacher_seqs[b_idxs[i]] for i in g]
+            memory.set(len(mb_seqs) * max(len(q["ids"]) for q in mb_seqs))
+            seq_sum_lps, g_lens = _batch_sequence_logps(
+                student, mb_seqs, pad_token_id=pad_token_id, device=device, return_mean_per_token=False,
+                chunk_size=lm_chunk,
+            )
+            mb_loss = -seq_sum_lps.sum() / float(total_toks)
+            (mb_loss * scale[0]).backward()
+            got += mb_loss.detach()
+            del seq_sum_lps, mb_loss
+        return got
+
+    if init == "data":
+        some = sample([len(q["ids"]) for q in teacher_seqs])
+        start_from_data(adapters, lambda: _backward(some))
+
     for _ep in range(epochs):
         rng.shuffle(order)
         ep_loss_gpu = torch.zeros((), dtype=torch.float32, device=device)
@@ -158,19 +233,7 @@ def fit_rank1_offline_sft(
         for st in range(0, n, batch_size):
             b_idxs = order[st : st + batch_size]
             b_idxs.sort(key=lambda i: int(len(teacher_seqs[i]["ids"])), reverse=True)
-            total_toks = max(1, sum(int(teacher_seqs[i]["g_len"]) for i in b_idxs))
-
-            opt.zero_grad(set_to_none=True)
-            for mst in range(0, len(b_idxs), micro_batch_size):
-                mb_seqs = [teacher_seqs[i] for i in b_idxs[mst : mst + micro_batch_size]]
-                seq_sum_lps, g_lens = _batch_sequence_logps(
-                    student, mb_seqs, pad_token_id=pad_token_id, device=device, return_mean_per_token=False,
-                    chunk_size=lm_chunk,
-                )
-                mb_loss = -seq_sum_lps.sum() / float(total_toks)
-                mb_loss.backward()
-                ep_loss_gpu += mb_loss.detach()
-                del seq_sum_lps, mb_loss
+            ep_loss_gpu += _gradient(opt, adapters, scale, loss_scale != 1.0, fixed, lambda: _backward(b_idxs))
 
             torch.nn.utils.clip_grad_norm_(params, grad_clip)
             opt.step()
@@ -184,7 +247,7 @@ def fit_rank1_offline_sft(
 
     student.eval()
     _set_use_cache(student, True)
-    if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+    if (grad_checkpointing or memory.layers) and hasattr(student, "gradient_checkpointing_disable"):
         student.gradient_checkpointing_disable()
 
     summary = {
@@ -196,6 +259,8 @@ def fit_rank1_offline_sft(
         "last_epoch_nll": epoch_losses[-1] if epoch_losses else 0.0,
         "epoch_nlls": epoch_losses,
         "fit_sec": fit_sec,
+        "loss_scale": scale[0],
+        "fixed_ranks": fixed,
     }
     if save_path is not None:
         save_rank_adapters(adapters, save_path)
@@ -223,19 +288,27 @@ def fit_rank1_offline_dpo(
     device: str = "cuda",
     save_path: str | Path | None = None,
     tracker: ComputeTracker | None = None,
+    pass_tokens: int | None = None,
+    free_tokens: int | None = None,
+    init: str = "random",
+    start: str | Path | None = None,
+    loss_scale: float = 1.0,
 ) -> dict[str, Any]:
-    """Fit a Rank-1 LoRA adapter via offline DPO on paired (M1_RL chosen, M2_base rejected) rollouts."""
+    """Fit a Rank-1 LoRA adapter via offline DPO on paired (M1_RL chosen, M2_base rejected) rollouts.
+
+    start: a saved adapter to go on from; it is then the reference model too. loss_scale: see fit_rank1_offline_sft."""
     if len(chosen_seqs) != len(rejected_seqs):
         raise ValueError(f"Mismatched DPO pairs: {len(chosen_seqs)} chosen vs {len(rejected_seqs)} rejected")
     n = len(chosen_seqs)
     torch.manual_seed(seed)
     rng = random.Random(seed)
 
-    # 1. Precompute exact zero-copy reference log-probs once (adapter scale = 0.0)
+    # 1. Precompute exact zero-copy reference log-probs once (adapter scale = 0.0, or the adapter we start from)
     t0 = time.time()
     for ad in adapters.values():
         ad.reset_adapter()
-        ad.scale = 0.0
+        ad.scale = 1.0 if start else 0.0
+    fixed, scale = _load_start(adapters, start, init), [float(loss_scale)]
     student.eval()
     _set_use_cache(student, False)
 
@@ -294,11 +367,62 @@ def fit_rank1_offline_dpo(
             student.enable_input_require_grads()
             student._rlvr_irg = True
         student.gradient_checkpointing_enable()
+    memory = PassMemory(student, free_tokens)
     student.train()
 
     epoch_losses: list[float] = []
     epoch_margins: list[float] = []
     order = list(range(n))
+
+    def _backward(b_idxs: list[int]) -> tuple[torch.Tensor, torch.Tensor]:
+        b_len = len(b_idxs)
+        got = torch.zeros((), dtype=torch.float32, device=device)
+        got_margin = torch.zeros((), dtype=torch.float32, device=device)
+        groups = (micro_batches([2 * max(len(chosen_seqs[i]["ids"]), len(rejected_seqs[i]["ids"])) for i in b_idxs],
+                                pass_tokens) if pass_tokens else
+                  [list(range(s, min(s + micro_batch_size, b_len))) for s in range(0, b_len, micro_batch_size)])
+        for g in groups:
+            sub_idxs = [b_idxs[i] for i in g]
+            k_sub = len(sub_idxs)
+            mb_w = [chosen_seqs[i] for i in sub_idxs]
+            mb_l = [rejected_seqs[i] for i in sub_idxs]
+            max_w = max(int(len(s["ids"])) for s in mb_w)
+            max_l = max(int(len(s["ids"])) for s in mb_l)
+            memory.set(k_sub * (max_w + max_l))
+
+            # Smart DPO split: when chosen & rejected lengths differ sharply, splitting avoids padding
+            # all short chosen seqs to max_l (up to 35% fewer FLOPs & 50% lower peak activation VRAM!).
+            if (max_w + max_l) < 1.70 * max(max_w, max_l):
+                pi_w, _ = _batch_sequence_logps(
+                    student, mb_w, pad_token_id=pad_token_id, device=device,
+                    return_mean_per_token=length_normalize, chunk_size=lm_chunk,
+                )
+                pi_l, _ = _batch_sequence_logps(
+                    student, mb_l, pad_token_id=pad_token_id, device=device,
+                    return_mean_per_token=length_normalize, chunk_size=lm_chunk,
+                )
+                pi_both = None
+            else:
+                pi_both, _ = _batch_sequence_logps(
+                    student, mb_w + mb_l, pad_token_id=pad_token_id, device=device,
+                    return_mean_per_token=length_normalize, chunk_size=lm_chunk,
+                )
+                pi_w, pi_l = pi_both[:k_sub], pi_both[k_sub:]
+            rw = ref_lp_w[sub_idxs]
+            rl = ref_lp_l[sub_idxs]
+
+            margin = beta * ((pi_w - rw) - (pi_l - rl))
+            mb_loss = (-F.logsigmoid(margin)).sum() / float(b_len)
+            (mb_loss * scale[0]).backward()
+
+            got += mb_loss.detach()
+            got_margin += margin.detach().sum() / float(b_len)
+            del pi_both, pi_w, pi_l, rw, rl, margin, mb_loss
+        return got, got_margin
+
+    if init == "data":
+        some = sample([max(len(w["ids"]), len(q["ids"])) for w, q in zip(chosen_seqs, rejected_seqs)])
+        start_from_data(adapters, lambda: _backward(some))
 
     for _ep in range(epochs):
         rng.shuffle(order)
@@ -309,45 +433,10 @@ def fit_rank1_offline_dpo(
             b_idxs = order[st : st + batch_size]
             # Sort pairs by max(len(chosen), len(rejected)) inside each step: ~45% less padding, exact same step gradient!
             b_idxs.sort(key=lambda i: max(int(len(chosen_seqs[i]["ids"])), int(len(rejected_seqs[i]["ids"]))), reverse=True)
-            b_len = len(b_idxs)
-            opt.zero_grad(set_to_none=True)
 
-            for mst in range(0, b_len, micro_batch_size):
-                sub_idxs = b_idxs[mst : mst + micro_batch_size]
-                k_sub = len(sub_idxs)
-                mb_w = [chosen_seqs[i] for i in sub_idxs]
-                mb_l = [rejected_seqs[i] for i in sub_idxs]
-                max_w = max(int(len(s["ids"])) for s in mb_w)
-                max_l = max(int(len(s["ids"])) for s in mb_l)
-
-                # Smart DPO split: when chosen & rejected lengths differ sharply, splitting avoids padding
-                # all short chosen seqs to max_l (up to 35% fewer FLOPs & 50% lower peak activation VRAM!).
-                if (max_w + max_l) < 1.70 * max(max_w, max_l):
-                    pi_w, _ = _batch_sequence_logps(
-                        student, mb_w, pad_token_id=pad_token_id, device=device,
-                        return_mean_per_token=length_normalize, chunk_size=lm_chunk,
-                    )
-                    pi_l, _ = _batch_sequence_logps(
-                        student, mb_l, pad_token_id=pad_token_id, device=device,
-                        return_mean_per_token=length_normalize, chunk_size=lm_chunk,
-                    )
-                    pi_both = None
-                else:
-                    pi_both, _ = _batch_sequence_logps(
-                        student, mb_w + mb_l, pad_token_id=pad_token_id, device=device,
-                        return_mean_per_token=length_normalize, chunk_size=lm_chunk,
-                    )
-                    pi_w, pi_l = pi_both[:k_sub], pi_both[k_sub:]
-                rw = ref_lp_w[sub_idxs]
-                rl = ref_lp_l[sub_idxs]
-
-                margin = beta * ((pi_w - rw) - (pi_l - rl))
-                mb_loss = (-F.logsigmoid(margin)).sum() / float(b_len)
-                mb_loss.backward()
-
-                ep_loss_gpu += mb_loss.detach()
-                ep_margin_gpu += margin.detach().sum() / float(b_len)
-                del pi_both, pi_w, pi_l, rw, rl, margin, mb_loss
+            got = _gradient(opt, adapters, scale, loss_scale != 1.0, fixed, lambda: _backward(b_idxs))
+            ep_loss_gpu += got[0]
+            ep_margin_gpu += got[1]
 
             torch.nn.utils.clip_grad_norm_(params, grad_clip)
             opt.step()
@@ -363,7 +452,7 @@ def fit_rank1_offline_dpo(
 
     student.eval()
     _set_use_cache(student, True)
-    if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+    if (grad_checkpointing or memory.layers) and hasattr(student, "gradient_checkpointing_disable"):
         student.gradient_checkpointing_disable()
 
     summary = {
@@ -379,6 +468,8 @@ def fit_rank1_offline_dpo(
         "epoch_losses": epoch_losses,
         "epoch_margins": epoch_margins,
         "fit_sec": fit_sec,
+        "loss_scale": scale[0],
+        "fixed_ranks": fixed,
     }
     if save_path is not None:
         save_rank_adapters(adapters, save_path)

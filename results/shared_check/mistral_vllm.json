@@ -1,0 +1,15 @@
+{
+ "folder": "shared_mistral",
+ "base": "mistralai/Mistral-7B-v0.1",
+ "problems": 1319,
+ "right": {
+  "folder with vLLM": 67.7,
+  "our engine": 67.85
+ },
+ "minus": [
+  -0.15,
+  -1.59,
+  1.29
+ ],
+ "same text": 55.7
+}

@@ -1,0 +1,6 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights:   1%|          | 2/310 [00:00<00:16, 18.54it/s]Loading weights:  12%|█▏        | 38/310 [00:00<00:01, 208.95it/s]Loading weights:  25%|██▍       | 76/310 [00:00<00:00, 283.19it/s]Loading weights:  34%|███▍      | 105/310 [00:00<00:00, 225.67it/s]Loading weights:  55%|█████▌    | 171/310 [00:00<00:00, 355.22it/s]Loading weights:  68%|██████▊   | 210/310 [00:00<00:00, 357.69it/s]Loading weights:  80%|████████  | 248/310 [00:00<00:00, 344.24it/s]Loading weights:  92%|█████████▏| 284/310 [00:00<00:00, 345.96it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 315.64it/s]
+depth 13: first 512 directions hold 85.7%, largest 7.5%
+depth 21: first 512 directions hold 80.3%, largest 6.7%
+depth 27: first 512 directions hold 81.4%, largest 6.1%
+READ Qwen/Qwen3-1.7B-Base: 1006 answers, 567894 places, not finite 0, whitened on 148553 places, 185s

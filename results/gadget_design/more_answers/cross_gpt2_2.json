@@ -1,0 +1,14 @@
+{
+ "('one', 'smol') in source smol": 7.539999961853027,
+ "('one', 'smol') carried": 7.409999847412109,
+ "('one', 'pythia') in source pythia": 7.829999923706055,
+ "('one', 'pythia') carried": 7.940000057220459,
+ "('both',) in source smol": 7.630000114440918,
+ "('both',) in source pythia": 7.869999885559082,
+ "('both',) carried": 8.140000343322754,
+ "('both+agree',) in source smol": 7.380000114440918,
+ "('both+agree',) in source pythia": 7.429999828338623,
+ "('both+agree',) carried": 7.5,
+ "both, names shuffled": 3.369999885559082,
+ "own fit": 7.139999866485596
+}

@@ -1,0 +1,510 @@
+{
+ "unseen": "ibm-granite/granite-3.3-2b-base",
+ "practice": [
+  "Qwen/Qwen3-1.7B-Base",
+  "HuggingFaceTB/SmolLM2-1.7B",
+  "allenai/OLMo-2-0425-1B",
+  "stabilityai/stablelm-2-1_6b"
+ ],
+ "data": {
+  "ibm-granite/granite-3.3-2b-base": {
+   "answers": 1019,
+   "places": 444635,
+   "no_shift_percent": 6.18,
+   "shift_size": 0.8761,
+   "plain_kl": 0.13107,
+   "good": true
+  },
+  "Qwen/Qwen3-1.7B-Base": {
+   "answers": 1023,
+   "places": 661022,
+   "no_shift_percent": 0.0,
+   "shift_size": 0.7492,
+   "plain_kl": 0.08222,
+   "good": true
+  },
+  "HuggingFaceTB/SmolLM2-1.7B": {
+   "answers": 1011,
+   "places": 446294,
+   "no_shift_percent": 7.77,
+   "shift_size": 0.7079,
+   "plain_kl": 0.09087,
+   "good": true
+  },
+  "allenai/OLMo-2-0425-1B": {
+   "answers": 1020,
+   "places": 420453,
+   "no_shift_percent": 0.07,
+   "shift_size": 0.8251,
+   "plain_kl": 0.13846,
+   "good": true
+  },
+  "stabilityai/stablelm-2-1_6b": {
+   "answers": 951,
+   "places": 265830,
+   "no_shift_percent": 0.2,
+   "shift_size": 0.6766,
+   "plain_kl": 0.09847,
+   "good": true
+  }
+ },
+ "closed": {
+  "ibm-granite/granite-3.3-2b-base": {
+   "joint": {
+    "closed": -11.32,
+    "ci95": [
+     -13.48,
+     -9.4
+    ],
+    "per_file": [
+     -15.76,
+     -0.58,
+     -17.62
+    ]
+   },
+   "own": {
+    "closed": 30.52,
+    "ci95": [
+     28.73,
+     32.23
+    ],
+    "per_file": [
+     30.93,
+     30.37,
+     30.26
+    ]
+   },
+   "joint_always_on": {
+    "closed": 1.41,
+    "ci95": [
+     1.24,
+     1.59
+    ],
+    "per_file": [
+     0.93,
+     1.61,
+     1.7
+    ]
+   },
+   "own_always_on": {
+    "closed": 10.44,
+    "ci95": [
+     9.81,
+     11.09
+    ],
+    "per_file": [
+     10.75,
+     10.71,
+     9.87
+    ]
+   },
+   "only_Qwen/Qwen3-1.7B-Base": {
+    "closed": -2.12,
+    "ci95": [
+     -2.59,
+     -1.66
+    ],
+    "per_file": [
+     -1.67,
+     -1.62,
+     -3.05
+    ]
+   },
+   "only_HuggingFaceTB/SmolLM2-1.7B": {
+    "closed": -2.72,
+    "ci95": [
+     -3.65,
+     -1.85
+    ],
+    "per_file": [
+     -2.7,
+     -2.19,
+     -3.26
+    ]
+   },
+   "only_allenai/OLMo-2-0425-1B": {
+    "closed": -17.14,
+    "ci95": [
+     -19.39,
+     -15.07
+    ],
+    "per_file": [
+     -13.51,
+     -24.38,
+     -13.54
+    ]
+   },
+   "only_stabilityai/stablelm-2-1_6b": {
+    "closed": -12.01,
+    "ci95": [
+     -13.89,
+     -10.3
+    ],
+    "per_file": [
+     -14.51,
+     -4.75,
+     -16.78
+    ]
+   },
+   "plain_kl": 0.12701,
+   "joint_of_own": {
+    "percent": -37.1,
+    "ci95": [
+     -46.63,
+     -29.51
+    ]
+   }
+  },
+  "Qwen/Qwen3-1.7B-Base": {
+   "joint": {
+    "closed": 31.95,
+    "ci95": [
+     29.93,
+     34.0
+    ],
+    "per_file": [
+     31.61,
+     32.41,
+     31.81
+    ]
+   },
+   "own": {
+    "closed": 33.29,
+    "ci95": [
+     31.39,
+     35.23
+    ],
+    "per_file": [
+     33.3,
+     33.2,
+     33.38
+    ]
+   },
+   "joint_always_on": {
+    "closed": 7.33,
+    "ci95": [
+     6.76,
+     7.91
+    ],
+    "per_file": [
+     6.9,
+     8.02,
+     7.07
+    ]
+   },
+   "own_always_on": {
+    "closed": 8.07,
+    "ci95": [
+     7.51,
+     8.64
+    ],
+    "per_file": [
+     8.49,
+     7.65,
+     8.07
+    ]
+   },
+   "plain_kl": 0.08847,
+   "joint_of_own": {
+    "percent": 95.9,
+    "ci95": [
+     94.66,
+     97.17
+    ]
+   }
+  },
+  "HuggingFaceTB/SmolLM2-1.7B": {
+   "joint": {
+    "closed": 19.08,
+    "ci95": [
+     17.21,
+     20.97
+    ],
+    "per_file": [
+     19.24,
+     19.01,
+     19.0
+    ]
+   },
+   "own": {
+    "closed": 20.95,
+    "ci95": [
+     19.35,
+     22.58
+    ],
+    "per_file": [
+     21.06,
+     20.68,
+     21.09
+    ]
+   },
+   "joint_always_on": {
+    "closed": 3.74,
+    "ci95": [
+     3.51,
+     3.97
+    ],
+    "per_file": [
+     3.53,
+     3.77,
+     3.94
+    ]
+   },
+   "own_always_on": {
+    "closed": 4.44,
+    "ci95": [
+     4.16,
+     4.7
+    ],
+    "per_file": [
+     3.91,
+     5.13,
+     4.28
+    ]
+   },
+   "plain_kl": 0.09207,
+   "joint_of_own": {
+    "percent": 91.1,
+    "ci95": [
+     88.32,
+     93.56
+    ]
+   }
+  },
+  "allenai/OLMo-2-0425-1B": {
+   "joint": {
+    "closed": 32.52,
+    "ci95": [
+     31.41,
+     33.69
+    ],
+    "per_file": [
+     32.46,
+     32.51,
+     32.59
+    ]
+   },
+   "own": {
+    "closed": 33.04,
+    "ci95": [
+     31.94,
+     34.19
+    ],
+    "per_file": [
+     32.97,
+     33.02,
+     33.13
+    ]
+   },
+   "joint_always_on": {
+    "closed": 6.76,
+    "ci95": [
+     6.41,
+     7.1
+    ],
+    "per_file": [
+     5.98,
+     7.25,
+     7.04
+    ]
+   },
+   "own_always_on": {
+    "closed": 6.45,
+    "ci95": [
+     6.16,
+     6.74
+    ],
+    "per_file": [
+     6.75,
+     6.46,
+     6.14
+    ]
+   },
+   "plain_kl": 0.14146,
+   "joint_of_own": {
+    "percent": 98.4,
+    "ci95": [
+     97.85,
+     98.97
+    ]
+   }
+  },
+  "stabilityai/stablelm-2-1_6b": {
+   "joint": {
+    "closed": 20.52,
+    "ci95": [
+     18.92,
+     22.15
+    ],
+    "per_file": [
+     20.37,
+     20.71,
+     20.49
+    ]
+   },
+   "own": {
+    "closed": 21.42,
+    "ci95": [
+     19.92,
+     22.98
+    ],
+    "per_file": [
+     21.68,
+     21.32,
+     21.27
+    ]
+   },
+   "joint_always_on": {
+    "closed": 2.91,
+    "ci95": [
+     2.67,
+     3.13
+    ],
+    "per_file": [
+     2.84,
+     2.68,
+     3.19
+    ]
+   },
+   "own_always_on": {
+    "closed": 3.06,
+    "ci95": [
+     2.82,
+     3.28
+    ],
+    "per_file": [
+     2.8,
+     3.63,
+     2.74
+    ]
+   },
+   "plain_kl": 0.11211,
+   "joint_of_own": {
+    "percent": 95.8,
+    "ci95": [
+     94.11,
+     97.4
+    ]
+   }
+  }
+ },
+ "checks": {
+  "unseen": {
+   "percent": -37.1,
+   "ci95": [
+    -46.63,
+    -29.51
+   ],
+   "bar": 50,
+   "pass": false,
+   "bar_inside_interval": false
+  },
+  "better_than_one_family": {
+   "against": "only_Qwen/Qwen3-1.7B-Base",
+   "it_reaches_percent_of_joint": 18.7,
+   "points": -9.2,
+   "ci95": [
+    -10.98,
+    -7.55
+   ],
+   "pass": false
+  },
+  "better_than_always_on": {
+   "against": "joint_always_on",
+   "it_reaches_percent_of_joint": -12.5,
+   "points": -12.73,
+   "ci95": [
+    -14.83,
+    -10.83
+   ],
+   "pass": false
+  },
+  "practice": {
+   "percent": 95.3,
+   "ci95": [
+    94.42,
+    96.15
+   ],
+   "bar": 70,
+   "pass": true,
+   "each": {
+    "Qwen/Qwen3-1.7B-Base": 95.9,
+    "HuggingFaceTB/SmolLM2-1.7B": 91.1,
+    "allenai/OLMo-2-0425-1B": 98.4,
+    "stabilityai/stablelm-2-1_6b": 95.8
+   }
+  },
+  "shuffled": {
+   "best": -1.28,
+   "bar": 5,
+   "pass": true,
+   "all": {
+    "joint_lr0.001_s0|shuffle0x1": -24.57,
+    "joint_lr0.001_s0|shuffle0x0.5": -5.04,
+    "joint_lr0.001_s0|shuffle0x0.25": -1.28,
+    "joint_lr0.001_s0|shuffle1x1": -33.18,
+    "joint_lr0.001_s0|shuffle1x0.5": -5.81,
+    "joint_lr0.001_s0|shuffle1x0.25": -1.44,
+    "joint_lr0.001_s0|shuffle2x1": -44.07,
+    "joint_lr0.001_s0|shuffle2x0.5": -6.14,
+    "joint_lr0.001_s0|shuffle2x0.25": -1.58
+   }
+  }
+ },
+ "runs": {
+  "joint": {
+   "best": 0.001,
+   "tried": {
+    "0.0001": 20.1025,
+    "0.0003": 23.945,
+    "0.001": 24.8425,
+    "0.0033": 15.6175
+   },
+   "failed": [],
+   "still_at_the_end": false
+  },
+  "own_unseen": {
+   "best": 0.001,
+   "tried": {
+    "0.0003": 30.72,
+    "0.0001": 27.42,
+    "0.001": 31.01,
+    "0.0033": 28.17
+   },
+   "failed": [],
+   "still_at_the_end": false
+  },
+  "own_0": {
+   "best": 0.0003,
+   "tried": {
+    "0.0003": 32.61
+   },
+   "failed": [],
+   "still_at_the_end": false
+  },
+  "own_1": {
+   "best": 0.0003,
+   "tried": {
+    "0.0003": 19.13
+   },
+   "failed": [],
+   "still_at_the_end": false
+  },
+  "own_2": {
+   "best": 0.0003,
+   "tried": {
+    "0.0003": 32.44
+   },
+   "failed": [],
+   "still_at_the_end": false
+  },
+  "own_3": {
+   "best": 0.0003,
+   "tried": {
+    "0.0003": 21.09
+   },
+   "failed": [],
+   "still_at_the_end": false
+  }
+ }
+}

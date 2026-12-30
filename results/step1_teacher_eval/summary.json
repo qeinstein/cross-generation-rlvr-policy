@@ -1,0 +1,1420 @@
+{
+  "runs": {
+    "student_1.7b__confirm__harness__T0.7__s42": {
+      "model": "student_1.7b",
+      "stage": "confirm",
+      "prompt": "harness",
+      "temperature": 0.7,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 423.3,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 43.1,
+          "acc_grader_v2": 44.9,
+          "acc_first_boxed": 43.0,
+          "acc_last_number_fallback": 47.5,
+          "truncated": 21.2,
+          "boxed": 75.9,
+          "stopped_by_string_before_box": 0.1,
+          "acc_grader_v2_ci95": [
+            41.4,
+            48.4
+          ],
+          "acc_harness_grader_ci95": [
+            39.6,
+            46.6
+          ],
+          "mean_tokens": 474.0
+        },
+        "2048": {
+          "acc_harness_grader": 46.8,
+          "acc_grader_v2": 48.9,
+          "acc_first_boxed": 46.8,
+          "acc_last_number_fallback": 51.3,
+          "truncated": 5.1,
+          "boxed": 89.7,
+          "stopped_by_string_before_box": 0.1,
+          "acc_grader_v2_ci95": [
+            45.5,
+            52.2
+          ],
+          "acc_harness_grader_ci95": [
+            43.4,
+            50.2
+          ],
+          "mean_tokens": 583.2
+        },
+        "4096": {
+          "acc_harness_grader": 46.9,
+          "acc_grader_v2": 48.9,
+          "acc_first_boxed": 46.9,
+          "acc_last_number_fallback": 51.3,
+          "truncated": 4.2,
+          "boxed": 90.2,
+          "stopped_by_string_before_box": 0.1,
+          "acc_grader_v2_ci95": [
+            45.6,
+            52.3
+          ],
+          "acc_harness_grader_ci95": [
+            43.5,
+            50.3
+          ],
+          "mean_tokens": 673.6
+        }
+      }
+    },
+    "student_1.7b__confirm__simplerl__T1.0__s42": {
+      "model": "student_1.7b",
+      "stage": "confirm",
+      "prompt": "simplerl",
+      "temperature": 1.0,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 423.3,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 37.6,
+          "acc_grader_v2": 38.9,
+          "acc_first_boxed": 37.6,
+          "acc_last_number_fallback": 41.8,
+          "truncated": 26.2,
+          "boxed": 68.8,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            35.9,
+            42.0
+          ],
+          "acc_harness_grader_ci95": [
+            34.6,
+            40.8
+          ],
+          "mean_tokens": 496.2
+        },
+        "2048": {
+          "acc_harness_grader": 40.6,
+          "acc_grader_v2": 42.0,
+          "acc_first_boxed": 40.9,
+          "acc_last_number_fallback": 44.1,
+          "truncated": 7.7,
+          "boxed": 84.7,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            39.1,
+            45.1
+          ],
+          "acc_harness_grader_ci95": [
+            37.5,
+            43.7
+          ],
+          "mean_tokens": 653.7
+        },
+        "4096": {
+          "acc_harness_grader": 40.6,
+          "acc_grader_v2": 42.0,
+          "acc_first_boxed": 40.9,
+          "acc_last_number_fallback": 44.3,
+          "truncated": 6.6,
+          "boxed": 85.2,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            39.1,
+            45.2
+          ],
+          "acc_harness_grader_ci95": [
+            37.6,
+            43.7
+          ],
+          "mean_tokens": 797.7
+        }
+      }
+    },
+    "student__confirm__harness__T0.7__s42": {
+      "model": "student",
+      "stage": "confirm",
+      "prompt": "harness",
+      "temperature": 0.7,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 438.8,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 56.5,
+          "acc_grader_v2": 58.7,
+          "acc_first_boxed": 57.0,
+          "acc_last_number_fallback": 59.2,
+          "truncated": 7.5,
+          "boxed": 92.0,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            55.2,
+            62.1
+          ],
+          "acc_harness_grader_ci95": [
+            52.9,
+            60.1
+          ],
+          "mean_tokens": 402.4
+        },
+        "2048": {
+          "acc_harness_grader": 59.5,
+          "acc_grader_v2": 61.9,
+          "acc_first_boxed": 60.0,
+          "acc_last_number_fallback": 62.0,
+          "truncated": 0.9,
+          "boxed": 98.5,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            58.6,
+            65.1
+          ],
+          "acc_harness_grader_ci95": [
+            56.0,
+            62.9
+          ],
+          "mean_tokens": 432.5
+        },
+        "4096": {
+          "acc_harness_grader": 59.7,
+          "acc_grader_v2": 62.1,
+          "acc_first_boxed": 60.2,
+          "acc_last_number_fallback": 62.1,
+          "truncated": 0.4,
+          "boxed": 99.0,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            58.8,
+            65.3
+          ],
+          "acc_harness_grader_ci95": [
+            56.2,
+            63.1
+          ],
+          "mean_tokens": 443.2
+        }
+      }
+    },
+    "student__confirm__simplerl__T1.0__s42": {
+      "model": "student",
+      "stage": "confirm",
+      "prompt": "simplerl",
+      "temperature": 1.0,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 928.8,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 55.4,
+          "acc_grader_v2": 57.5,
+          "acc_first_boxed": 56.0,
+          "acc_last_number_fallback": 58.5,
+          "truncated": 22.7,
+          "boxed": 79.3,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            53.8,
+            61.0
+          ],
+          "acc_harness_grader_ci95": [
+            51.6,
+            58.8
+          ],
+          "mean_tokens": 481.4
+        },
+        "2048": {
+          "acc_harness_grader": 63.4,
+          "acc_grader_v2": 66.1,
+          "acc_first_boxed": 64.3,
+          "acc_last_number_fallback": 66.5,
+          "truncated": 3.7,
+          "boxed": 95.9,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            62.8,
+            69.2
+          ],
+          "acc_harness_grader_ci95": [
+            60.1,
+            66.7
+          ],
+          "mean_tokens": 583.3
+        },
+        "4096": {
+          "acc_harness_grader": 63.7,
+          "acc_grader_v2": 66.5,
+          "acc_first_boxed": 64.6,
+          "acc_last_number_fallback": 66.8,
+          "truncated": 2.5,
+          "boxed": 96.5,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            63.2,
+            69.6
+          ],
+          "acc_harness_grader_ci95": [
+            60.4,
+            67.0
+          ],
+          "mean_tokens": 644.3
+        }
+      }
+    },
+    "teacher_7b__confirm__harness__T0.7__s42": {
+      "model": "teacher_7b",
+      "stage": "confirm",
+      "prompt": "harness",
+      "temperature": 0.7,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 1428.3,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 57.6,
+          "acc_grader_v2": 59.7,
+          "acc_first_boxed": 57.5,
+          "acc_last_number_fallback": 60.7,
+          "truncated": 19.0,
+          "boxed": 82.2,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            56.1,
+            63.1
+          ],
+          "acc_harness_grader_ci95": [
+            54.0,
+            61.2
+          ],
+          "mean_tokens": 467.0
+        },
+        "2048": {
+          "acc_harness_grader": 63.5,
+          "acc_grader_v2": 66.2,
+          "acc_first_boxed": 63.2,
+          "acc_last_number_fallback": 66.4,
+          "truncated": 3.1,
+          "boxed": 96.5,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            62.9,
+            69.6
+          ],
+          "acc_harness_grader_ci95": [
+            60.2,
+            67.0
+          ],
+          "mean_tokens": 548.5
+        },
+        "4096": {
+          "acc_harness_grader": 63.5,
+          "acc_grader_v2": 66.2,
+          "acc_first_boxed": 63.2,
+          "acc_last_number_fallback": 66.4,
+          "truncated": 2.5,
+          "boxed": 96.9,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            62.9,
+            69.6
+          ],
+          "acc_harness_grader_ci95": [
+            60.2,
+            67.0
+          ],
+          "mean_tokens": 604.1
+        }
+      }
+    },
+    "teacher_7b__confirm__simplerl__T1.0__s42": {
+      "model": "teacher_7b",
+      "stage": "confirm",
+      "prompt": "simplerl",
+      "temperature": 1.0,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 1177.9,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 61.6,
+          "acc_grader_v2": 64.3,
+          "acc_first_boxed": 60.5,
+          "acc_last_number_fallback": 65.5,
+          "truncated": 26.4,
+          "boxed": 74.4,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            60.4,
+            68.1
+          ],
+          "acc_harness_grader_ci95": [
+            57.6,
+            65.5
+          ],
+          "mean_tokens": 530.0
+        },
+        "2048": {
+          "acc_harness_grader": 72.5,
+          "acc_grader_v2": 76.2,
+          "acc_first_boxed": 71.5,
+          "acc_last_number_fallback": 76.3,
+          "truncated": 0.9,
+          "boxed": 99.1,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            73.0,
+            79.5
+          ],
+          "acc_harness_grader_ci95": [
+            69.0,
+            76.0
+          ],
+          "mean_tokens": 613.8
+        },
+        "4096": {
+          "acc_harness_grader": 72.7,
+          "acc_grader_v2": 76.3,
+          "acc_first_boxed": 71.6,
+          "acc_last_number_fallback": 76.3,
+          "truncated": 0.4,
+          "boxed": 99.6,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            73.1,
+            79.7
+          ],
+          "acc_harness_grader_ci95": [
+            69.2,
+            76.2
+          ],
+          "mean_tokens": 623.3
+        }
+      }
+    },
+    "teacher_7b__dev__harness__T0.7__s42": {
+      "model": "teacher_7b",
+      "stage": "dev",
+      "prompt": "harness",
+      "temperature": 0.7,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 781.7,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 67.8,
+          "acc_grader_v2": 69.2,
+          "acc_first_boxed": 67.5,
+          "acc_last_number_fallback": 70.0,
+          "truncated": 16.8,
+          "boxed": 84.7,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            64.8,
+            73.4
+          ],
+          "acc_harness_grader_ci95": [
+            63.3,
+            72.0
+          ],
+          "mean_tokens": 459.7
+        },
+        "2048": {
+          "acc_harness_grader": 73.4,
+          "acc_grader_v2": 75.8,
+          "acc_first_boxed": 73.2,
+          "acc_last_number_fallback": 75.8,
+          "truncated": 2.2,
+          "boxed": 97.5,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            71.8,
+            79.4
+          ],
+          "acc_harness_grader_ci95": [
+            69.1,
+            77.3
+          ],
+          "mean_tokens": 527.1
+        },
+        "4096": {
+          "acc_harness_grader": 73.4,
+          "acc_grader_v2": 75.8,
+          "acc_first_boxed": 73.2,
+          "acc_last_number_fallback": 75.8,
+          "truncated": 1.8,
+          "boxed": 97.6,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            71.8,
+            79.4
+          ],
+          "acc_harness_grader_ci95": [
+            69.1,
+            77.3
+          ],
+          "mean_tokens": 566.5
+        }
+      }
+    },
+    "teacher_7b__dev__harness__T1.0__s42": {
+      "model": "teacher_7b",
+      "stage": "dev",
+      "prompt": "harness",
+      "temperature": 1.0,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 707.7,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 64.4,
+          "acc_grader_v2": 65.8,
+          "acc_first_boxed": 63.6,
+          "acc_last_number_fallback": 66.2,
+          "truncated": 14.2,
+          "boxed": 87.7,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            61.3,
+            70.1
+          ],
+          "acc_harness_grader_ci95": [
+            59.8,
+            68.9
+          ],
+          "mean_tokens": 445.8
+        },
+        "2048": {
+          "acc_harness_grader": 68.4,
+          "acc_grader_v2": 70.2,
+          "acc_first_boxed": 67.5,
+          "acc_last_number_fallback": 70.3,
+          "truncated": 1.8,
+          "boxed": 97.4,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            65.9,
+            74.2
+          ],
+          "acc_harness_grader_ci95": [
+            63.9,
+            72.6
+          ],
+          "mean_tokens": 505.8
+        },
+        "4096": {
+          "acc_harness_grader": 68.7,
+          "acc_grader_v2": 70.4,
+          "acc_first_boxed": 67.8,
+          "acc_last_number_fallback": 70.6,
+          "truncated": 1.2,
+          "boxed": 97.7,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            66.2,
+            74.3
+          ],
+          "acc_harness_grader_ci95": [
+            64.2,
+            72.9
+          ],
+          "mean_tokens": 532.4
+        }
+      }
+    },
+    "teacher_7b__dev__simplerl__T0.7__s42": {
+      "model": "teacher_7b",
+      "stage": "dev",
+      "prompt": "simplerl",
+      "temperature": 0.7,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 735.9,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 72.3,
+          "acc_grader_v2": 73.9,
+          "acc_first_boxed": 71.6,
+          "acc_last_number_fallback": 75.2,
+          "truncated": 22.2,
+          "boxed": 78.1,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            69.2,
+            78.6
+          ],
+          "acc_harness_grader_ci95": [
+            67.6,
+            77.0
+          ],
+          "mean_tokens": 524.0
+        },
+        "2048": {
+          "acc_harness_grader": 83.5,
+          "acc_grader_v2": 86.8,
+          "acc_first_boxed": 82.7,
+          "acc_last_number_fallback": 86.8,
+          "truncated": 0.5,
+          "boxed": 99.5,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            83.2,
+            89.9
+          ],
+          "acc_harness_grader_ci95": [
+            79.5,
+            87.3
+          ],
+          "mean_tokens": 587.8
+        },
+        "4096": {
+          "acc_harness_grader": 83.5,
+          "acc_grader_v2": 86.8,
+          "acc_first_boxed": 82.7,
+          "acc_last_number_fallback": 86.8,
+          "truncated": 0.3,
+          "boxed": 99.6,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            83.2,
+            89.9
+          ],
+          "acc_harness_grader_ci95": [
+            79.5,
+            87.3
+          ],
+          "mean_tokens": 596.4
+        }
+      }
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42": {
+      "model": "teacher_7b",
+      "stage": "dev",
+      "prompt": "simplerl",
+      "temperature": 1.0,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 745.7,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 71.5,
+          "acc_grader_v2": 73.2,
+          "acc_first_boxed": 70.8,
+          "acc_last_number_fallback": 74.2,
+          "truncated": 22.3,
+          "boxed": 77.9,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            68.5,
+            77.8
+          ],
+          "acc_harness_grader_ci95": [
+            66.7,
+            76.2
+          ],
+          "mean_tokens": 528.2
+        },
+        "2048": {
+          "acc_harness_grader": 83.2,
+          "acc_grader_v2": 86.3,
+          "acc_first_boxed": 82.3,
+          "acc_last_number_fallback": 86.3,
+          "truncated": 0.6,
+          "boxed": 99.4,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            82.8,
+            89.6
+          ],
+          "acc_harness_grader_ci95": [
+            79.2,
+            86.9
+          ],
+          "mean_tokens": 589.1
+        },
+        "4096": {
+          "acc_harness_grader": 83.2,
+          "acc_grader_v2": 86.4,
+          "acc_first_boxed": 82.4,
+          "acc_last_number_fallback": 86.4,
+          "truncated": 0.2,
+          "boxed": 99.6,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            82.9,
+            89.7
+          ],
+          "acc_harness_grader_ci95": [
+            79.3,
+            86.9
+          ],
+          "mean_tokens": 597.1
+        }
+      }
+    },
+    "teacher_7b_base__confirm__harness__T0.7__s42": {
+      "model": "teacher_7b_base",
+      "stage": "confirm",
+      "prompt": "harness",
+      "temperature": 0.7,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 444.2,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 47.1,
+          "acc_grader_v2": 48.9,
+          "acc_first_boxed": 47.1,
+          "acc_last_number_fallback": 50.2,
+          "truncated": 15.3,
+          "boxed": 84.0,
+          "stopped_by_string_before_box": 0.1,
+          "acc_grader_v2_ci95": [
+            45.6,
+            52.2
+          ],
+          "acc_harness_grader_ci95": [
+            43.9,
+            50.6
+          ],
+          "mean_tokens": 419.6
+        },
+        "2048": {
+          "acc_harness_grader": 50.6,
+          "acc_grader_v2": 53.0,
+          "acc_first_boxed": 50.5,
+          "acc_last_number_fallback": 53.8,
+          "truncated": 2.8,
+          "boxed": 94.0,
+          "stopped_by_string_before_box": 0.1,
+          "acc_grader_v2_ci95": [
+            49.9,
+            56.2
+          ],
+          "acc_harness_grader_ci95": [
+            47.3,
+            54.0
+          ],
+          "mean_tokens": 489.9
+        },
+        "4096": {
+          "acc_harness_grader": 50.6,
+          "acc_grader_v2": 53.0,
+          "acc_first_boxed": 50.5,
+          "acc_last_number_fallback": 53.8,
+          "truncated": 2.1,
+          "boxed": 94.4,
+          "stopped_by_string_before_box": 0.1,
+          "acc_grader_v2_ci95": [
+            49.9,
+            56.2
+          ],
+          "acc_harness_grader_ci95": [
+            47.3,
+            54.0
+          ],
+          "mean_tokens": 537.1
+        }
+      }
+    },
+    "teacher_7b_base__confirm__simplerl__T1.0__s42": {
+      "model": "teacher_7b_base",
+      "stage": "confirm",
+      "prompt": "simplerl",
+      "temperature": 1.0,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 444.2,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 43.5,
+          "acc_grader_v2": 45.3,
+          "acc_first_boxed": 41.5,
+          "acc_last_number_fallback": 48.7,
+          "truncated": 20.8,
+          "boxed": 69.6,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            42.0,
+            48.5
+          ],
+          "acc_harness_grader_ci95": [
+            40.2,
+            46.8
+          ],
+          "mean_tokens": 477.7
+        },
+        "2048": {
+          "acc_harness_grader": 46.9,
+          "acc_grader_v2": 48.9,
+          "acc_first_boxed": 45.6,
+          "acc_last_number_fallback": 51.7,
+          "truncated": 3.0,
+          "boxed": 83.5,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            45.9,
+            52.0
+          ],
+          "acc_harness_grader_ci95": [
+            43.8,
+            50.1
+          ],
+          "mean_tokens": 569.2
+        },
+        "4096": {
+          "acc_harness_grader": 47.0,
+          "acc_grader_v2": 49.0,
+          "acc_first_boxed": 45.8,
+          "acc_last_number_fallback": 51.7,
+          "truncated": 1.4,
+          "boxed": 84.0,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            45.9,
+            52.0
+          ],
+          "acc_harness_grader_ci95": [
+            43.9,
+            50.1
+          ],
+          "mean_tokens": 609.9
+        }
+      }
+    },
+    "teacher__confirm__harness__T0.7__s42": {
+      "model": "teacher",
+      "stage": "confirm",
+      "prompt": "harness",
+      "temperature": 0.7,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 814.2,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 58.5,
+          "acc_grader_v2": 60.7,
+          "acc_first_boxed": 58.5,
+          "acc_last_number_fallback": 61.7,
+          "truncated": 18.2,
+          "boxed": 84.2,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            57.1,
+            64.2
+          ],
+          "acc_harness_grader_ci95": [
+            54.8,
+            62.1
+          ],
+          "mean_tokens": 448.7
+        },
+        "2048": {
+          "acc_harness_grader": 64.1,
+          "acc_grader_v2": 66.8,
+          "acc_first_boxed": 64.0,
+          "acc_last_number_fallback": 67.0,
+          "truncated": 2.2,
+          "boxed": 97.2,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            63.5,
+            70.2
+          ],
+          "acc_harness_grader_ci95": [
+            60.6,
+            67.6
+          ],
+          "mean_tokens": 523.3
+        },
+        "4096": {
+          "acc_harness_grader": 64.2,
+          "acc_grader_v2": 67.0,
+          "acc_first_boxed": 64.1,
+          "acc_last_number_fallback": 67.2,
+          "truncated": 1.3,
+          "boxed": 97.4,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            63.6,
+            70.3
+          ],
+          "acc_harness_grader_ci95": [
+            60.7,
+            67.7
+          ],
+          "mean_tokens": 560.2
+        }
+      }
+    },
+    "teacher__confirm__simplerl__T1.0__s42": {
+      "model": "teacher",
+      "stage": "confirm",
+      "prompt": "simplerl",
+      "temperature": 1.0,
+      "max_tokens": 4096,
+      "seed": 42,
+      "wall_sec": 646.4,
+      "by_token_limit": {
+        "768": {
+          "acc_harness_grader": 64.6,
+          "acc_grader_v2": 67.7,
+          "acc_first_boxed": 64.2,
+          "acc_last_number_fallback": 69.2,
+          "truncated": 24.4,
+          "boxed": 75.8,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            63.8,
+            71.3
+          ],
+          "acc_harness_grader_ci95": [
+            60.7,
+            68.4
+          ],
+          "mean_tokens": 515.1
+        },
+        "2048": {
+          "acc_harness_grader": 76.0,
+          "acc_grader_v2": 79.8,
+          "acc_first_boxed": 75.6,
+          "acc_last_number_fallback": 79.8,
+          "truncated": 1.1,
+          "boxed": 98.9,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            76.5,
+            82.9
+          ],
+          "acc_harness_grader_ci95": [
+            72.5,
+            79.3
+          ],
+          "mean_tokens": 592.3
+        },
+        "4096": {
+          "acc_harness_grader": 76.1,
+          "acc_grader_v2": 80.0,
+          "acc_first_boxed": 75.7,
+          "acc_last_number_fallback": 80.0,
+          "truncated": 0.0,
+          "boxed": 99.4,
+          "stopped_by_string_before_box": 0.0,
+          "acc_grader_v2_ci95": [
+            76.8,
+            83.0
+          ],
+          "acc_harness_grader_ci95": [
+            72.7,
+            79.5
+          ],
+          "mean_tokens": 598.1
+        }
+      }
+    }
+  },
+  "paired_differences": {
+    "student_1.7b__confirm__harness__T0.7__s42 @2048 minus student_1.7b__confirm__harness__T0.7__s42 @768": {
+      "points": 3.6,
+      "ci95": [
+        2.7,
+        4.7
+      ]
+    },
+    "student_1.7b__confirm__harness__T0.7__s42 @2048 minus student_1.7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.0,
+      "ci95": [
+        3.0,
+        5.1
+      ]
+    },
+    "student_1.7b__confirm__harness__T0.7__s42 @4096 minus student_1.7b__confirm__harness__T0.7__s42 @768": {
+      "points": 3.8,
+      "ci95": [
+        2.8,
+        4.9
+      ]
+    },
+    "student_1.7b__confirm__harness__T0.7__s42 @4096 minus student_1.7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.1,
+      "ci95": [
+        3.0,
+        5.2
+      ]
+    },
+    "student_1.7b__confirm__simplerl__T1.0__s42 @768 minus student_1.7b__confirm__harness__T0.7__s42 @768": {
+      "points": -5.5,
+      "ci95": [
+        -7.9,
+        -3.1
+      ]
+    },
+    "student_1.7b__confirm__simplerl__T1.0__s42 @768 minus student_1.7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": -5.9,
+      "ci95": [
+        -8.5,
+        -3.5
+      ]
+    },
+    "student_1.7b__confirm__simplerl__T1.0__s42 @2048 minus student_1.7b__confirm__harness__T0.7__s42 @768": {
+      "points": -2.5,
+      "ci95": [
+        -5.0,
+        -0.1
+      ]
+    },
+    "student_1.7b__confirm__simplerl__T1.0__s42 @2048 minus student_1.7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": -2.9,
+      "ci95": [
+        -5.3,
+        -0.4
+      ]
+    },
+    "student_1.7b__confirm__simplerl__T1.0__s42 @4096 minus student_1.7b__confirm__harness__T0.7__s42 @768": {
+      "points": -2.5,
+      "ci95": [
+        -5.0,
+        -0.1
+      ]
+    },
+    "student_1.7b__confirm__simplerl__T1.0__s42 @4096 minus student_1.7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": -2.8,
+      "ci95": [
+        -5.3,
+        -0.3
+      ]
+    },
+    "student__confirm__harness__T0.7__s42 @2048 minus student__confirm__harness__T0.7__s42 @768": {
+      "points": 3.0,
+      "ci95": [
+        2.1,
+        3.9
+      ]
+    },
+    "student__confirm__harness__T0.7__s42 @2048 minus student__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 3.1,
+      "ci95": [
+        2.3,
+        4.0
+      ]
+    },
+    "student__confirm__harness__T0.7__s42 @4096 minus student__confirm__harness__T0.7__s42 @768": {
+      "points": 3.2,
+      "ci95": [
+        2.4,
+        4.1
+      ]
+    },
+    "student__confirm__harness__T0.7__s42 @4096 minus student__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 3.4,
+      "ci95": [
+        2.5,
+        4.3
+      ]
+    },
+    "student__confirm__simplerl__T1.0__s42 @768 minus student__confirm__harness__T0.7__s42 @768": {
+      "points": -1.1,
+      "ci95": [
+        -3.5,
+        1.2
+      ]
+    },
+    "student__confirm__simplerl__T1.0__s42 @768 minus student__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": -1.2,
+      "ci95": [
+        -3.6,
+        1.1
+      ]
+    },
+    "student__confirm__simplerl__T1.0__s42 @2048 minus student__confirm__harness__T0.7__s42 @768": {
+      "points": 7.0,
+      "ci95": [
+        4.4,
+        9.5
+      ]
+    },
+    "student__confirm__simplerl__T1.0__s42 @2048 minus student__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 7.4,
+      "ci95": [
+        4.8,
+        9.9
+      ]
+    },
+    "student__confirm__simplerl__T1.0__s42 @4096 minus student__confirm__harness__T0.7__s42 @768": {
+      "points": 7.2,
+      "ci95": [
+        4.7,
+        9.8
+      ]
+    },
+    "student__confirm__simplerl__T1.0__s42 @4096 minus student__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 7.8,
+      "ci95": [
+        5.1,
+        10.3
+      ]
+    },
+    "teacher_7b__confirm__harness__T0.7__s42 @2048 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
+      "points": 5.9,
+      "ci95": [
+        4.7,
+        7.3
+      ]
+    },
+    "teacher_7b__confirm__harness__T0.7__s42 @2048 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.6,
+      "ci95": [
+        5.2,
+        8.1
+      ]
+    },
+    "teacher_7b__confirm__harness__T0.7__s42 @4096 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
+      "points": 5.9,
+      "ci95": [
+        4.7,
+        7.3
+      ]
+    },
+    "teacher_7b__confirm__harness__T0.7__s42 @4096 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.6,
+      "ci95": [
+        5.2,
+        8.1
+      ]
+    },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @768 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
+      "points": 4.0,
+      "ci95": [
+        1.8,
+        6.2
+      ]
+    },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @768 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.7,
+      "ci95": [
+        2.4,
+        6.9
+      ]
+    },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @2048 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
+      "points": 14.9,
+      "ci95": [
+        12.4,
+        17.4
+      ]
+    },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @2048 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 16.6,
+      "ci95": [
+        14.0,
+        19.1
+      ]
+    },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @4096 minus teacher_7b__confirm__harness__T0.7__s42 @768": {
+      "points": 15.1,
+      "ci95": [
+        12.6,
+        17.6
+      ]
+    },
+    "teacher_7b__confirm__simplerl__T1.0__s42 @4096 minus teacher_7b__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 16.7,
+      "ci95": [
+        14.1,
+        19.4
+      ]
+    },
+    "teacher_7b__dev__harness__T0.7__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 5.7,
+      "ci95": [
+        4.1,
+        7.4
+      ]
+    },
+    "teacher_7b__dev__harness__T0.7__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.6,
+      "ci95": [
+        4.9,
+        8.5
+      ]
+    },
+    "teacher_7b__dev__harness__T0.7__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 5.7,
+      "ci95": [
+        4.1,
+        7.4
+      ]
+    },
+    "teacher_7b__dev__harness__T0.7__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.6,
+      "ci95": [
+        4.9,
+        8.5
+      ]
+    },
+    "teacher_7b__dev__harness__T1.0__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": -3.3,
+      "ci95": [
+        -5.8,
+        -0.9
+      ]
+    },
+    "teacher_7b__dev__harness__T1.0__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": -3.3,
+      "ci95": [
+        -5.8,
+        -0.9
+      ]
+    },
+    "teacher_7b__dev__harness__T1.0__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 0.7,
+      "ci95": [
+        -1.9,
+        3.2
+      ]
+    },
+    "teacher_7b__dev__harness__T1.0__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 1.0,
+      "ci95": [
+        -1.7,
+        3.7
+      ]
+    },
+    "teacher_7b__dev__harness__T1.0__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 0.9,
+      "ci95": [
+        -1.7,
+        3.5
+      ]
+    },
+    "teacher_7b__dev__harness__T1.0__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 1.2,
+      "ci95": [
+        -1.4,
+        3.9
+      ]
+    },
+    "teacher_7b__dev__simplerl__T0.7__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 4.6,
+      "ci95": [
+        1.8,
+        7.3
+      ]
+    },
+    "teacher_7b__dev__simplerl__T0.7__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.8,
+      "ci95": [
+        2.1,
+        7.5
+      ]
+    },
+    "teacher_7b__dev__simplerl__T0.7__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 15.8,
+      "ci95": [
+        12.8,
+        19.0
+      ]
+    },
+    "teacher_7b__dev__simplerl__T0.7__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 17.6,
+      "ci95": [
+        14.5,
+        20.9
+      ]
+    },
+    "teacher_7b__dev__simplerl__T0.7__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 15.8,
+      "ci95": [
+        12.8,
+        19.0
+      ]
+    },
+    "teacher_7b__dev__simplerl__T0.7__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 17.6,
+      "ci95": [
+        14.5,
+        20.9
+      ]
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 3.8,
+      "ci95": [
+        1.2,
+        6.3
+      ]
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42 @768 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.1,
+      "ci95": [
+        1.5,
+        6.7
+      ]
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 15.4,
+      "ci95": [
+        12.5,
+        18.5
+      ]
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42 @2048 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 17.2,
+      "ci95": [
+        14.2,
+        20.3
+      ]
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768": {
+      "points": 15.5,
+      "ci95": [
+        12.6,
+        18.6
+      ]
+    },
+    "teacher_7b__dev__simplerl__T1.0__s42 @4096 minus teacher_7b__dev__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 17.2,
+      "ci95": [
+        14.2,
+        20.4
+      ]
+    },
+    "teacher_7b_base__confirm__harness__T0.7__s42 @2048 minus teacher_7b_base__confirm__harness__T0.7__s42 @768": {
+      "points": 3.5,
+      "ci95": [
+        2.6,
+        4.5
+      ]
+    },
+    "teacher_7b_base__confirm__harness__T0.7__s42 @2048 minus teacher_7b_base__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.1,
+      "ci95": [
+        3.1,
+        5.1
+      ]
+    },
+    "teacher_7b_base__confirm__harness__T0.7__s42 @4096 minus teacher_7b_base__confirm__harness__T0.7__s42 @768": {
+      "points": 3.5,
+      "ci95": [
+        2.6,
+        4.5
+      ]
+    },
+    "teacher_7b_base__confirm__harness__T0.7__s42 @4096 minus teacher_7b_base__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 4.1,
+      "ci95": [
+        3.1,
+        5.1
+      ]
+    },
+    "teacher_7b_base__confirm__simplerl__T1.0__s42 @768 minus teacher_7b_base__confirm__harness__T0.7__s42 @768": {
+      "points": -3.6,
+      "ci95": [
+        -6.0,
+        -1.3
+      ]
+    },
+    "teacher_7b_base__confirm__simplerl__T1.0__s42 @768 minus teacher_7b_base__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": -3.6,
+      "ci95": [
+        -6.0,
+        -1.2
+      ]
+    },
+    "teacher_7b_base__confirm__simplerl__T1.0__s42 @2048 minus teacher_7b_base__confirm__harness__T0.7__s42 @768": {
+      "points": -0.2,
+      "ci95": [
+        -2.8,
+        2.2
+      ]
+    },
+    "teacher_7b_base__confirm__simplerl__T1.0__s42 @2048 minus teacher_7b_base__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 0.1,
+      "ci95": [
+        -2.5,
+        2.6
+      ]
+    },
+    "teacher_7b_base__confirm__simplerl__T1.0__s42 @4096 minus teacher_7b_base__confirm__harness__T0.7__s42 @768": {
+      "points": -0.1,
+      "ci95": [
+        -2.7,
+        2.4
+      ]
+    },
+    "teacher_7b_base__confirm__simplerl__T1.0__s42 @4096 minus teacher_7b_base__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 0.1,
+      "ci95": [
+        -2.5,
+        2.6
+      ]
+    },
+    "teacher__confirm__harness__T0.7__s42 @2048 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 5.7,
+      "ci95": [
+        4.4,
+        7.1
+      ]
+    },
+    "teacher__confirm__harness__T0.7__s42 @2048 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.2,
+      "ci95": [
+        4.8,
+        7.6
+      ]
+    },
+    "teacher__confirm__harness__T0.7__s42 @4096 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 5.8,
+      "ci95": [
+        4.5,
+        7.2
+      ]
+    },
+    "teacher__confirm__harness__T0.7__s42 @4096 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 6.2,
+      "ci95": [
+        4.9,
+        7.8
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @768 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 6.2,
+      "ci95": [
+        3.9,
+        8.6
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @768 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 7.0,
+      "ci95": [
+        4.7,
+        9.3
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @2048 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 17.6,
+      "ci95": [
+        14.6,
+        20.5
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @2048 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 19.1,
+      "ci95": [
+        16.2,
+        21.9
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @4096 minus teacher__confirm__harness__T0.7__s42 @768": {
+      "points": 17.7,
+      "ci95": [
+        14.8,
+        20.6
+      ]
+    },
+    "teacher__confirm__simplerl__T1.0__s42 @4096 minus teacher__confirm__harness__T0.7__s42 @768 (grader v2)": {
+      "points": 19.2,
+      "ci95": [
+        16.4,
+        22.1
+      ]
+    }
+  }
+}

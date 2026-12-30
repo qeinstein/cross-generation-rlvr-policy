@@ -308,6 +308,7 @@ def test_sandbox_concurrency_never_exceeds_cpu_slots(monkeypatch):
                     live[0] -= 1
 
     monkeypatch.setattr(V.subprocess, "Popen", Spy)
+    monkeypatch.setattr(V, "passes", lambda s, **kw: V.run_code_test_isolated(s, **kw)[0])  # one process per program
     res = V.verify_code_scripts_parallel([f"import time; time.sleep(0.2)  # {i}" for i in range(8)], max_workers=8)
     assert all(res) and peak[0] == 2
     assert V.effective_cpu_count() >= 1
@@ -317,13 +318,13 @@ def test_code_verification_dedups_identical_programs_and_preserves_order(monkeyp
     import src.eval_harness.verifiers as V
 
     calls = []
-    real = V.run_code_test_isolated
+    real = V.passes
 
     def spy(script, **kw):
         calls.append(script)
         return real(script, **kw)
 
-    monkeypatch.setattr(V, "run_code_test_isolated", spy)
+    monkeypatch.setattr(V, "passes", spy)
     scripts = ["assert True", "assert False", "assert True", "assert 1 == 1", "assert False"]
     assert V.verify_code_scripts_parallel(scripts, max_workers=3) == [True, False, True, True, False]
     assert sorted(calls) == sorted({*scripts})  # each distinct program executed exactly once

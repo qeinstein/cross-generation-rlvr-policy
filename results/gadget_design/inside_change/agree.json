@@ -1,0 +1,34 @@
+{
+ "all": {
+  "problems": 817,
+  "places": 462574,
+  "filled": 1.0,
+  "alike": [
+   0.22,
+   0.213,
+   0.227
+  ],
+  "alike_without_sharpening": [
+   0.062,
+   0.054,
+   0.069
+  ],
+  "size_llama_over_qwen": 0.95
+ },
+ "unsure": {
+  "problems": 817,
+  "places": 99264,
+  "filled": 1.0,
+  "alike": [
+   0.171,
+   0.163,
+   0.178
+  ],
+  "alike_without_sharpening": [
+   0.057,
+   0.049,
+   0.065
+  ],
+  "size_llama_over_qwen": 0.94
+ }
+}

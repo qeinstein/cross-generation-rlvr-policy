@@ -1,0 +1,299 @@
+<string>:1: SymPyDeprecationWarning: 
+
+Using non-Expr arguments in Mul is deprecated (in this case, one of
+the arguments has type 'Tuple').
+
+If you really did intend to use a multiplication or addition operation with
+this object, use the * or + operator instead.
+
+See https://docs.sympy.org/latest/explanation/active-deprecations.html#non-expr-args-deprecated
+for details.
+
+This has been deprecated since SymPy version 1.7. It
+will be removed in a future version of SymPy.
+
+<string>:1: SymPyDeprecationWarning: 
+
+Using non-Expr arguments in Pow is deprecated (in this case, one of the
+arguments is of type 'Tuple').
+
+If you really did intend to construct a power with this base, use the **
+operator instead.
+
+See https://docs.sympy.org/latest/explanation/active-deprecations.html#non-expr-args-deprecated
+for details.
+
+This has been deprecated since SymPy version 1.7. It
+will be removed in a future version of SymPy.
+
+/home/fluxx/.cache/uv/archive-v0/l8p-d97q7gmAmxTb/lib/python3.12/site-packages/sympy/core/power.py:1257: SymPyDeprecationWarning: 
+
+Using non-Expr arguments in Pow is deprecated (in this case, one of the
+arguments is of type 'Tuple').
+
+If you really did intend to construct a power with this base, use the **
+operator instead.
+
+See https://docs.sympy.org/latest/explanation/active-deprecations.html#non-expr-args-deprecated
+for details.
+
+This has been deprecated since SymPy version 1.7. It
+will be removed in a future version of SymPy.
+
+  p = self.func(*self.as_base_exp())  # in case it's unevaluated
+<string>:1: SymPyDeprecationWarning: 
+
+Using non-Expr arguments in Mul is deprecated (in this case, one of
+the arguments has type 'Tuple').
+
+If you really did intend to use a multiplication or addition operation with
+this object, use the * or + operator instead.
+
+See https://docs.sympy.org/latest/explanation/active-deprecations.html#non-expr-args-deprecated
+for details.
+
+This has been deprecated since SymPy version 1.7. It
+will be removed in a future version of SymPy.
+
+/home/fluxx/.cache/uv/archive-v0/l8p-d97q7gmAmxTb/lib/python3.12/site-packages/sympy/core/add.py:354: SymPyDeprecationWarning: 
+
+Using non-Expr arguments in Mul is deprecated (in this case, one of
+the arguments has type 'Tuple').
+
+If you really did intend to use a multiplication or addition operation with
+this object, use the * or + operator instead.
+
+See https://docs.sympy.org/latest/explanation/active-deprecations.html#non-expr-args-deprecated
+for details.
+
+This has been deprecated since SymPy version 1.7. It
+will be removed in a future version of SymPy.
+
+  newseq.append(Mul(c, s))
+<string>:1: SymPyDeprecationWarning: 
+
+Using non-Expr arguments in Mul is deprecated (in this case, one of
+the arguments has type 'Tuple').
+
+If you really did intend to use a multiplication or addition operation with
+this object, use the * or + operator instead.
+
+See https://docs.sympy.org/latest/explanation/active-deprecations.html#non-expr-args-deprecated
+for details.
+
+This has been deprecated since SymPy version 1.7. It
+will be removed in a future version of SymPy.
+
+/home/fluxx/.cache/uv/archive-v0/l8p-d97q7gmAmxTb/lib/python3.12/site-packages/sympy/simplify/radsimp.py:1138: SymPyDeprecationWarning: 
+
+Using non-Expr arguments in Mul is deprecated (in this case, one of
+the arguments has type 'Tuple').
+
+If you really did intend to use a multiplication or addition operation with
+this object, use the * or + operator instead.
+
+See https://docs.sympy.org/latest/explanation/active-deprecations.html#non-expr-args-deprecated
+for details.
+
+This has been deprecated since SymPy version 1.7. It
+will be removed in a future version of SymPy.
+
+  return Mul(*numer, evaluate=not exact), Mul(*denom, evaluate=not exact)
+{
+ "as written in the rule": {
+  "problems": 1004,
+  "right": {
+   "A": {
+    "judged": 9.2,
+    "ci": [
+     7.2,
+     11.4
+    ],
+    "cut off": 46.6,
+    "with a box": 2.5
+   },
+   "S": {
+    "judged": 27.5,
+    "ci": [
+     24.3,
+     30.6
+    ],
+    "cut off": 18.6,
+    "with a box": 81.5
+   },
+   "P": {
+    "judged": 12.2,
+    "ci": [
+     9.9,
+     14.4
+    ],
+    "cut off": 73.8,
+    "with a box": 24.2
+   },
+   "R": {
+    "judged": 16.9,
+    "ci": [
+     14.2,
+     19.6
+    ],
+    "cut off": 15.8,
+    "with a box": 0.3
+   }
+  },
+  "minus": {
+   "R - A": {
+    "points": 7.77,
+    "ci": [
+     4.9,
+     10.7
+    ]
+   },
+   "S - A": {
+    "points": 18.33,
+    "ci": [
+     14.9,
+     21.7
+    ]
+   },
+   "P - A": {
+    "points": 2.99,
+    "ci": [
+     0.2,
+     5.9
+    ]
+   },
+   "S - R": {
+    "points": 10.56,
+    "ci": [
+     7.2,
+     13.8
+    ]
+   },
+   "P - R": {
+    "points": -4.78,
+    "ci": [
+     -7.8,
+     -1.8
+    ]
+   },
+   "P - S": {
+    "points": -15.34,
+    "ci": [
+     -18.6,
+     -12.1
+    ]
+   }
+  },
+  "1. normal RL helps here": "yes",
+  "2. a file carries across families": [
+   "S"
+  ],
+  "3. as good as normal RL": [
+   "S"
+  ],
+  "4. our method is what does it": "not shown"
+ },
+ "kinder to answers without a box": {
+  "problems": 1004,
+  "right": {
+   "A": {
+    "judged": 14.1,
+    "ci": [
+     11.8,
+     16.6
+    ],
+    "cut off": 46.6,
+    "with a box": 2.5
+   },
+   "S": {
+    "judged": 27.2,
+    "ci": [
+     24.1,
+     30.3
+    ],
+    "cut off": 18.6,
+    "with a box": 81.5
+   },
+   "P": {
+    "judged": 11.7,
+    "ci": [
+     9.5,
+     14.0
+    ],
+    "cut off": 73.8,
+    "with a box": 24.2
+   },
+   "R": {
+    "judged": 25.5,
+    "ci": [
+     22.4,
+     28.7
+    ],
+    "cut off": 15.8,
+    "with a box": 0.3
+   }
+  },
+  "minus": {
+   "R - A": {
+    "points": 11.35,
+    "ci": [
+     8.3,
+     14.4
+    ]
+   },
+   "S - A": {
+    "points": 13.05,
+    "ci": [
+     9.8,
+     16.4
+    ]
+   },
+   "P - A": {
+    "points": -2.49,
+    "ci": [
+     -5.4,
+     0.5
+    ]
+   },
+   "S - R": {
+    "points": 1.69,
+    "ci": [
+     -1.7,
+     5.0
+    ]
+   },
+   "P - R": {
+    "points": -13.84,
+    "ci": [
+     -17.0,
+     -10.7
+    ]
+   },
+   "P - S": {
+    "points": -15.54,
+    "ci": [
+     -18.7,
+     -12.3
+    ]
+   }
+  },
+  "1. normal RL helps here": "yes",
+  "2. a file carries across families": [
+   "S"
+  ],
+  "3. as good as normal RL": [
+   "S"
+  ],
+  "4. our method is what does it": "not shown"
+ },
+ "holds under both": {
+  "1. normal RL helps here": "yes",
+  "2. a file carries across families": [
+   "S"
+  ],
+  "3. as good as normal RL": [
+   "S"
+  ],
+  "4. our method is what does it": "not shown"
+ }
+}

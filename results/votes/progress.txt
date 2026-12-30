@@ -1,0 +1,9 @@
+NVIDIA L4, 23034 MiB
+10:12:51 52s ready
+10:55:02 2583s none write done
+11:43:19 5480s shift write done
+12:48:28 9389s none train done
+13:55:16 13397s shift train done
+14:29:28 15449s none judge done
+15:01:55 17396s shift judge done
+15:01:57 17398s VOTESEND

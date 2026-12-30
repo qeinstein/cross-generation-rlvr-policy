@@ -1,0 +1,14 @@
+{
+ "('one', 'gpt2') in source gpt2": 5.480000019073486,
+ "('one', 'gpt2') carried": 6.630000114440918,
+ "('one', 'pythia') in source pythia": 6.989999771118164,
+ "('one', 'pythia') carried": 7.849999904632568,
+ "('both',) in source gpt2": 6.789999961853027,
+ "('both',) in source pythia": 7.179999828338623,
+ "('both',) carried": 7.579999923706055,
+ "('both+agree',) in source gpt2": 5.039999961853027,
+ "('both+agree',) in source pythia": 5.329999923706055,
+ "('both+agree',) carried": 5.860000133514404,
+ "both, names shuffled": 3.240000009536743,
+ "own fit": 6.230000019073486
+}

@@ -1,0 +1,14 @@
+{
+ "('one', 'smol') in source smol": 7.539999961853027,
+ "('one', 'smol') carried": 7.300000190734863,
+ "('one', 'gpt2') in source gpt2": 7.139999866485596,
+ "('one', 'gpt2') carried": 7.809999942779541,
+ "('both',) in source smol": 7.409999847412109,
+ "('both',) in source gpt2": 7.090000152587891,
+ "('both',) carried": 7.900000095367432,
+ "('both+agree',) in source smol": 7.070000171661377,
+ "('both+agree',) in source gpt2": 6.909999847412109,
+ "('both+agree',) carried": 7.349999904632568,
+ "both, names shuffled": 3.4600000381469727,
+ "own fit": 7.829999923706055
+}

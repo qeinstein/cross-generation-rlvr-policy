@@ -1,0 +1,1192 @@
+{
+ "x0868": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x1013": {
+  "mark": 1,
+  "said": "23",
+  "note": ""
+ },
+ "x0849": {
+  "mark": 1,
+  "said": "18",
+  "note": ""
+ },
+ "x0717": {
+  "mark": 1,
+  "said": "6",
+  "note": ""
+ },
+ "x0829": {
+  "mark": 1,
+  "said": "100",
+  "note": ""
+ },
+ "x0728": {
+  "mark": 1,
+  "said": "9",
+  "note": ""
+ },
+ "x0765": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0798": {
+  "mark": 0,
+  "said": "2.00",
+  "note": ""
+ },
+ "x0697": {
+  "mark": 1,
+  "said": "210",
+  "note": ""
+ },
+ "x0716": {
+  "mark": 1,
+  "said": "9",
+  "note": ""
+ },
+ "x0762": {
+  "mark": 1,
+  "said": "539",
+  "note": ""
+ },
+ "x0779": {
+  "mark": 1,
+  "said": "1975",
+  "note": ""
+ },
+ "x0876": {
+  "mark": 0,
+  "said": "14",
+  "note": ""
+ },
+ "x1046": {
+  "mark": 1,
+  "said": "14000",
+  "note": ""
+ },
+ "x0822": {
+  "mark": 0,
+  "said": "160000",
+  "note": "the printed right result 162000 is debatable; 160000 is the natural reading of the problem"
+ },
+ "x0842": {
+  "mark": 1,
+  "said": "25",
+  "note": ""
+ },
+ "x0740": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on an identity, never states an answer"
+ },
+ "x0683": {
+  "mark": 1,
+  "said": "7",
+  "note": ""
+ },
+ "x0746": {
+  "mark": 1,
+  "said": "-x + 1",
+  "note": ""
+ },
+ "x0695": {
+  "mark": 1,
+  "said": "360",
+  "note": ""
+ },
+ "x0682": {
+  "mark": 1,
+  "said": "240",
+  "note": ""
+ },
+ "x0882": {
+  "mark": 0,
+  "said": "271",
+  "note": ""
+ },
+ "x0828": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0812": {
+  "mark": 1,
+  "said": "2/x + 4x^2",
+  "note": ""
+ },
+ "x0855": {
+  "mark": 1,
+  "said": "490",
+  "note": ""
+ },
+ "x0784": {
+  "mark": 0,
+  "said": "640",
+  "note": ""
+ },
+ "x0889": {
+  "mark": 1,
+  "said": "3/2",
+  "note": ""
+ },
+ "x0952": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x0835": {
+  "mark": 1,
+  "said": "5.5",
+  "note": ""
+ },
+ "x0810": {
+  "mark": 0,
+  "said": "267.6",
+  "note": ""
+ },
+ "x0754": {
+  "mark": 0,
+  "said": "39",
+  "note": ""
+ },
+ "x0879": {
+  "mark": 1,
+  "said": "(1, 7)",
+  "note": ""
+ },
+ "x0768": {
+  "mark": 1,
+  "said": "595",
+  "note": ""
+ },
+ "x0850": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: last lists guessed values (a=1, b=0, c=2, d=0, e=1, f=2, g=5, h=-1, which would sum to 10), ends before stating the sum"
+ },
+ "x0781": {
+  "mark": 0,
+  "said": "195 - 35h",
+  "note": ""
+ },
+ "x0772": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: keeps testing roots, never states an answer"
+ },
+ "x0796": {
+  "mark": 1,
+  "said": "3000",
+  "note": ""
+ },
+ "x0839": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x0861": {
+  "mark": 1,
+  "said": "3",
+  "note": ""
+ },
+ "x0760": {
+  "mark": 1,
+  "said": "13",
+  "note": ""
+ },
+ "x0759": {
+  "mark": 1,
+  "said": "4500",
+  "note": ""
+ },
+ "x0814": {
+  "mark": 0,
+  "said": "160000",
+  "note": "the printed right result 162000 is debatable; 160000 is the natural reading of the problem"
+ },
+ "x0742": {
+  "mark": 0,
+  "said": "1",
+  "note": ""
+ },
+ "x0770": {
+  "mark": 0,
+  "said": "0",
+  "note": ""
+ },
+ "x0852": {
+  "mark": 1,
+  "said": "90",
+  "note": ""
+ },
+ "x0757": {
+  "mark": 1,
+  "said": "5.5",
+  "note": ""
+ },
+ "x0811": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x1106": {
+  "mark": 0,
+  "said": "1",
+  "note": ""
+ },
+ "x0669": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on one equation, never states an answer"
+ },
+ "x0807": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on sqrt(2*149), never states an answer"
+ },
+ "x0816": {
+  "mark": 0,
+  "said": "1864",
+  "note": ""
+ },
+ "x0864": {
+  "mark": 0,
+  "said": "303",
+  "note": ""
+ },
+ "x0826": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on T = C + 7, never states a number"
+ },
+ "x0712": {
+  "mark": 0,
+  "said": "(256, 8, 5)",
+  "note": ""
+ },
+ "x0863": {
+  "mark": 1,
+  "said": "(20/3, 0)",
+  "note": ""
+ },
+ "x0895": {
+  "mark": 1,
+  "said": "594",
+  "note": ""
+ },
+ "x0707": {
+  "mark": 1,
+  "said": "100",
+  "note": ""
+ },
+ "x1031": {
+  "mark": 1,
+  "said": "18",
+  "note": ""
+ },
+ "x0678": {
+  "mark": 1,
+  "said": "12/5",
+  "note": ""
+ },
+ "x0875": {
+  "mark": 1,
+  "said": "7",
+  "note": ""
+ },
+ "x0795": {
+  "mark": 1,
+  "said": "490",
+  "note": ""
+ },
+ "x0734": {
+  "mark": 1,
+  "said": "120",
+  "note": ""
+ },
+ "x0838": {
+  "mark": 1,
+  "said": "60",
+  "note": ""
+ },
+ "x0801": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on complex roots (4 ± i sqrt14)/3, never states an answer"
+ },
+ "x0684": {
+  "mark": 1,
+  "said": "4/5",
+  "note": ""
+ },
+ "x0670": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: in the middle of computing EF^2 = 31061/676, a wrong value; no answer stated"
+ },
+ "x0806": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0783": {
+  "mark": 1,
+  "said": "12",
+  "note": ""
+ },
+ "x0764": {
+  "mark": 0,
+  "said": "18.18",
+  "note": ""
+ },
+ "x0888": {
+  "mark": 1,
+  "said": "118000",
+  "note": ""
+ },
+ "x0771": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: tests n one by one (angle sum 180), never states an answer"
+ },
+ "x0872": {
+  "mark": 1,
+  "said": "70",
+  "note": ""
+ },
+ "x0883": {
+  "mark": 1,
+  "said": "0",
+  "note": ""
+ },
+ "x0986": {
+  "mark": 0,
+  "said": "19/6",
+  "note": ""
+ },
+ "x0866": {
+  "mark": 1,
+  "said": "1103_6",
+  "note": ""
+ },
+ "x0735": {
+  "mark": 0,
+  "said": "1006",
+  "note": ""
+ },
+ "x0778": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x0877": {
+  "mark": 0,
+  "said": "8/7",
+  "note": ""
+ },
+ "x0722": {
+  "mark": 1,
+  "said": "sqrt(3)/2",
+  "note": ""
+ },
+ "x0709": {
+  "mark": 1,
+  "said": "zero vector",
+  "note": ""
+ },
+ "x0738": {
+  "mark": 1,
+  "said": "66",
+  "note": ""
+ },
+ "x0774": {
+  "mark": 1,
+  "said": "9",
+  "note": ""
+ },
+ "x0705": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x0840": {
+  "mark": 1,
+  "said": "98",
+  "note": ""
+ },
+ "x0723": {
+  "mark": 0,
+  "said": "8.5",
+  "note": ""
+ },
+ "x0721": {
+  "mark": 1,
+  "said": "32",
+  "note": ""
+ },
+ "x0689": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: still converting coordinates, never states an answer"
+ },
+ "x0761": {
+  "mark": 1,
+  "said": "55",
+  "note": ""
+ },
+ "x1052": {
+  "mark": 0,
+  "said": "200",
+  "note": ""
+ },
+ "x0748": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x0672": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0677": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0749": {
+  "mark": 1,
+  "said": "260",
+  "note": ""
+ },
+ "x0788": {
+  "mark": 1,
+  "said": "11050",
+  "note": ""
+ },
+ "x0711": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x0686": {
+  "mark": 0,
+  "said": "30",
+  "note": ""
+ },
+ "x0713": {
+  "mark": 1,
+  "said": "3",
+  "note": ""
+ },
+ "x0731": {
+  "mark": 0,
+  "said": "matrix [[1,1],[0,1]]",
+  "note": ""
+ },
+ "x0789": {
+  "mark": 1,
+  "said": "-9x^3 + 3x^2 - 2x + 2",
+  "note": ""
+ },
+ "x0820": {
+  "mark": 1,
+  "said": "168",
+  "note": ""
+ },
+ "x0797": {
+  "mark": 1,
+  "said": "41",
+  "note": ""
+ },
+ "x0750": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x0830": {
+  "mark": 0,
+  "said": "((-1+sqrt193)/6, 1)",
+  "note": ""
+ },
+ "x0833": {
+  "mark": 0,
+  "said": "45",
+  "note": ""
+ },
+ "x0834": {
+  "mark": 1,
+  "said": "the right matrix",
+  "note": ""
+ },
+ "x0745": {
+  "mark": 1,
+  "said": "36",
+  "note": ""
+ },
+ "x0871": {
+  "mark": 1,
+  "said": "40",
+  "note": ""
+ },
+ "x1047": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0873": {
+  "mark": 1,
+  "said": "y = 63/32",
+  "note": ""
+ },
+ "x0703": {
+  "mark": 1,
+  "said": "14000",
+  "note": ""
+ },
+ "x0780": {
+  "mark": 0,
+  "said": "23",
+  "note": ""
+ },
+ "x0831": {
+  "mark": 1,
+  "said": "736",
+  "note": ""
+ },
+ "x0719": {
+  "mark": 1,
+  "said": "-4",
+  "note": ""
+ },
+ "x0844": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0805": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x0681": {
+  "mark": 0,
+  "said": "5",
+  "note": ""
+ },
+ "x0737": {
+  "mark": 1,
+  "said": "7",
+  "note": ""
+ },
+ "x0698": {
+  "mark": 0,
+  "said": "96",
+  "note": ""
+ },
+ "x0777": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0751": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x0756": {
+  "mark": 1,
+  "said": "36",
+  "note": ""
+ },
+ "x0704": {
+  "mark": 1,
+  "said": "7",
+  "note": ""
+ },
+ "x0710": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on a formula in R and cosines, never states an answer"
+ },
+ "x0673": {
+  "mark": 1,
+  "said": "120",
+  "note": ""
+ },
+ "x0891": {
+  "mark": 1,
+  "said": "120",
+  "note": ""
+ },
+ "x0687": {
+  "mark": 0,
+  "said": "39",
+  "note": "passes 78 on the way, then subtracts and boxes 39"
+ },
+ "x0739": {
+  "mark": 0,
+  "said": "8",
+  "note": ""
+ },
+ "x0860": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x0753": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: compounding the price step by step (at 256.90, a wrong path), never states an answer"
+ },
+ "x1012": {
+  "mark": 0,
+  "said": "32.5",
+  "note": ""
+ },
+ "x0821": {
+  "mark": 1,
+  "said": "1",
+  "note": ""
+ },
+ "x0676": {
+  "mark": 1,
+  "said": "72",
+  "note": ""
+ },
+ "x0819": {
+  "mark": 1,
+  "said": "12/5",
+  "note": ""
+ },
+ "x0887": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0708": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on 16807/49, a wrong value; no right answer stated"
+ },
+ "x0825": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on h^2 = 250 - 2Re(...), never states a number"
+ },
+ "x0865": {
+  "mark": 0,
+  "said": "20",
+  "note": ""
+ },
+ "x0885": {
+  "mark": 0,
+  "said": "1800",
+  "note": ""
+ },
+ "x0729": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on S = 11.25, never states a count"
+ },
+ "x0730": {
+  "mark": 1,
+  "said": "100",
+  "note": ""
+ },
+ "x0808": {
+  "mark": 1,
+  "said": "10",
+  "note": ""
+ },
+ "x0671": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x0843": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0752": {
+  "mark": 1,
+  "said": "(2, -2)",
+  "note": ""
+ },
+ "x0881": {
+  "mark": 1,
+  "said": "60",
+  "note": ""
+ },
+ "x0884": {
+  "mark": 1,
+  "said": "(2, -2)",
+  "note": ""
+ },
+ "x0714": {
+  "mark": 1,
+  "said": "10",
+  "note": ""
+ },
+ "x0685": {
+  "mark": 1,
+  "said": "35",
+  "note": ""
+ },
+ "x0736": {
+  "mark": 0,
+  "said": "30.5",
+  "note": ""
+ },
+ "x0782": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x1043": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: in the middle of a wrong sum (2641875 - ...), no answer stated"
+ },
+ "x0769": {
+  "mark": 1,
+  "said": "90",
+  "note": ""
+ },
+ "x0791": {
+  "mark": 1,
+  "said": "4",
+  "note": ""
+ },
+ "x0809": {
+  "mark": 0,
+  "said": "200",
+  "note": "works out 2000/3, then boxes 200; both wrong"
+ },
+ "x0674": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on H = 2^(2/3) pi^(1/3), never states H/R"
+ },
+ "x0743": {
+  "mark": 1,
+  "said": "18",
+  "note": ""
+ },
+ "x0767": {
+  "mark": 0,
+  "said": "1",
+  "note": ""
+ },
+ "x0832": {
+  "mark": 0,
+  "said": "25",
+  "note": ""
+ },
+ "x0813": {
+  "mark": 1,
+  "said": "27",
+  "note": ""
+ },
+ "x0925": {
+  "mark": 1,
+  "said": "15",
+  "note": ""
+ },
+ "x0793": {
+  "mark": 1,
+  "said": "715",
+  "note": ""
+ },
+ "x0747": {
+  "mark": 0,
+  "said": "465",
+  "note": ""
+ },
+ "x0692": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on 8 + 72 - 486 = -406 and restarts the count, never states an answer"
+ },
+ "x0693": {
+  "mark": 1,
+  "said": "19",
+  "note": ""
+ },
+ "x0758": {
+  "mark": 0,
+  "said": "3",
+  "note": ""
+ },
+ "x0867": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on 3x = 125 + C, never states a total"
+ },
+ "x0694": {
+  "mark": 1,
+  "said": "88",
+  "note": ""
+ },
+ "x0958": {
+  "mark": 0,
+  "said": "39",
+  "note": "passes 78 on the way, then subtracts and boxes 39"
+ },
+ "x0800": {
+  "mark": 0,
+  "said": "280",
+  "note": ""
+ },
+ "x0776": {
+  "mark": 0,
+  "said": "44.5",
+  "note": ""
+ },
+ "x0886": {
+  "mark": 1,
+  "said": "880",
+  "note": ""
+ },
+ "x0706": {
+  "mark": 0,
+  "said": "96",
+  "note": "the problem contradicts itself (ten stalls, then twenty stalls); 96 does not equal the printed 192"
+ },
+ "x0792": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0679": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0874": {
+  "mark": 1,
+  "said": "7",
+  "note": ""
+ },
+ "x0803": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on 2pi - 2pi, never states k"
+ },
+ "x0718": {
+  "mark": 0,
+  "said": "85",
+  "note": ""
+ },
+ "x0848": {
+  "mark": 1,
+  "said": "20000",
+  "note": ""
+ },
+ "x0786": {
+  "mark": 1,
+  "said": "147",
+  "note": ""
+ },
+ "x0804": {
+  "mark": 1,
+  "said": "8",
+  "note": ""
+ },
+ "x0870": {
+  "mark": 0,
+  "said": "25/2",
+  "note": ""
+ },
+ "x0741": {
+  "mark": 1,
+  "said": "66",
+  "note": ""
+ },
+ "x0733": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on EF = sqrt(0 + 0), a wrong value; no answer stated"
+ },
+ "x0790": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on a contradiction (-72.5 = -29), never states a line"
+ },
+ "x0799": {
+  "mark": 1,
+  "said": "70",
+  "note": ""
+ },
+ "x0862": {
+  "mark": 0,
+  "said": "1/60",
+  "note": ""
+ },
+ "x0908": {
+  "mark": 1,
+  "said": "96/5",
+  "note": ""
+ },
+ "x1040": {
+  "mark": 1,
+  "said": "240",
+  "note": ""
+ },
+ "x0869": {
+  "mark": 1,
+  "said": "41",
+  "note": ""
+ },
+ "x0720": {
+  "mark": 1,
+  "said": "12",
+  "note": ""
+ },
+ "x0763": {
+  "mark": 1,
+  "said": "the right matrix",
+  "note": ""
+ },
+ "x0691": {
+  "mark": 1,
+  "said": "55",
+  "note": "? wrong reasoning: works out QPR = 60 and PRQ = 55, but its conclusion states QPR = 55 and boxes it"
+ },
+ "x0732": {
+  "mark": 0,
+  "said": "12",
+  "note": ""
+ },
+ "x0827": {
+  "mark": 1,
+  "said": "1975",
+  "note": ""
+ },
+ "x0815": {
+  "mark": 1,
+  "said": "2 pi",
+  "note": ""
+ },
+ "x0837": {
+  "mark": 1,
+  "said": "0",
+  "note": ""
+ },
+ "x0727": {
+  "mark": 1,
+  "said": "3",
+  "note": ""
+ },
+ "x0775": {
+  "mark": 0,
+  "said": "6",
+  "note": ""
+ },
+ "x0890": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0854": {
+  "mark": 1,
+  "said": "12",
+  "note": ""
+ },
+ "x0817": {
+  "mark": 1,
+  "said": "9",
+  "note": ""
+ },
+ "x0856": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on p(0) = 1/c = a_0, never states a value"
+ },
+ "x0773": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: lists the integers 0, 1, 2, ... 320, never states an answer"
+ },
+ "x0859": {
+  "mark": 1,
+  "said": "99/100",
+  "note": ""
+ },
+ "x0715": {
+  "mark": 1,
+  "said": "10",
+  "note": ""
+ },
+ "x0744": {
+  "mark": 0,
+  "said": "40",
+  "note": ""
+ },
+ "x0802": {
+  "mark": 0,
+  "said": "none",
+  "note": "cut off: loops on a = 1 with different b, never states a palindrome"
+ },
+ "x0824": {
+  "mark": 1,
+  "said": "70",
+  "note": ""
+ },
+ "x0701": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0846": {
+  "mark": 0,
+  "said": "750",
+  "note": ""
+ },
+ "x0696": {
+  "mark": 1,
+  "said": "98",
+  "note": ""
+ },
+ "x0726": {
+  "mark": 1,
+  "said": "90",
+  "note": ""
+ },
+ "x0680": {
+  "mark": 1,
+  "said": "50",
+  "note": ""
+ },
+ "x0675": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0880": {
+  "mark": 1,
+  "said": "375",
+  "note": ""
+ },
+ "x0818": {
+  "mark": 1,
+  "said": "88/169",
+  "note": ""
+ },
+ "x0725": {
+  "mark": 0,
+  "said": "40",
+  "note": ""
+ },
+ "x0702": {
+  "mark": 1,
+  "said": "8",
+  "note": ""
+ },
+ "x0690": {
+  "mark": 0,
+  "said": "1.5",
+  "note": ""
+ },
+ "x0794": {
+  "mark": 1,
+  "said": "200",
+  "note": ""
+ },
+ "x0699": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0841": {
+  "mark": 1,
+  "said": "zero vector",
+  "note": ""
+ },
+ "x0755": {
+  "mark": 0,
+  "said": "318",
+  "note": ""
+ },
+ "x0787": {
+  "mark": 1,
+  "said": "70",
+  "note": ""
+ },
+ "x0766": {
+  "mark": 1,
+  "said": "391",
+  "note": "work is nonsense (gets sqrt(848.5)) and then simply asserts 391, one of the listed choices; the stated answer is right"
+ },
+ "x0836": {
+  "mark": 0,
+  "said": "0",
+  "note": ""
+ },
+ "x0700": {
+  "mark": 0,
+  "said": "71",
+  "note": ""
+ },
+ "x0858": {
+  "mark": 0,
+  "said": "166167001",
+  "note": ""
+ },
+ "x0823": {
+  "mark": 1,
+  "said": "280",
+  "note": ""
+ },
+ "x0688": {
+  "mark": 1,
+  "said": "539",
+  "note": ""
+ },
+ "x0845": {
+  "mark": 1,
+  "said": "245",
+  "note": ""
+ },
+ "x0724": {
+  "mark": 1,
+  "said": "5",
+  "note": ""
+ },
+ "x0878": {
+  "mark": 1,
+  "said": "29",
+  "note": ""
+ },
+ "x0857": {
+  "mark": 1,
+  "said": "10",
+  "note": ""
+ },
+ "x0847": {
+  "mark": 0,
+  "said": "2 pi^2",
+  "note": ""
+ },
+ "x0853": {
+  "mark": 1,
+  "said": "3430",
+  "note": ""
+ },
+ "x0785": {
+  "mark": 1,
+  "said": "2",
+  "note": ""
+ },
+ "x0851": {
+  "mark": 1,
+  "said": "10",
+  "note": ""
+ }
+}

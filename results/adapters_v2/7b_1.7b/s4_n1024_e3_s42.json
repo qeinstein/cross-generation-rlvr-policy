@@ -1,0 +1,69 @@
+{
+  "clean_teacher": {
+    "dropped_short": 0,
+    "loops_cut": 4,
+    "loop_tokens_cut": 3676
+  },
+  "cut_after_box_teacher": {
+    "cut_after_box": 20,
+    "tokens_cut_after_box": 4419
+  },
+  "fit": {
+    "method": "rank1_offline_sft",
+    "n_seqs": 1024,
+    "epochs": 3,
+    "lr": 0.001,
+    "first_epoch_nll": 0.12388,
+    "last_epoch_nll": 0.08432,
+    "epoch_nlls": [
+      0.12388,
+      0.10394,
+      0.08432
+    ],
+    "fit_sec": 220.34
+  },
+  "seed": 42,
+  "seconds": 220.4,
+  "micro_batch": 8,
+  "config": {
+    "cmd": "fit",
+    "arm": "sft",
+    "name": "s4_n1024_e3",
+    "like": null,
+    "max_new_tokens": 2048,
+    "clip": 3.0,
+    "top_k": 32,
+    "rank": 1,
+    "shift": "rl",
+    "epochs": 3,
+    "loss": "forward",
+    "weight_power": 0.0,
+    "support": "top",
+    "teacher_dtype": "bfloat16",
+    "init": "random",
+    "shift_scale": 1.0,
+    "kl_cap": 0.0,
+    "teacher_answers": "teacher_f16",
+    "length_normalize": false,
+    "lr": 0.001,
+    "beta": 0.1,
+    "micro_batch": 8,
+    "cache_batch": 8,
+    "reshuffle": false,
+    "clean": true,
+    "cut_after_box": true,
+    "answers": [
+      "student"
+    ],
+    "grad_ckpt": false,
+    "pass_tokens": 8800,
+    "pair": "7b_1.7b",
+    "seeds": [
+      42
+    ],
+    "n_prompts": 1024,
+    "cap": 2048,
+    "fn": null,
+    "scoring": 1
+  }
+}

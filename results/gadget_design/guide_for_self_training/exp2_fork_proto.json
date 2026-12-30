@@ -1,0 +1,35 @@
+{
+  "opt": {
+    "n_pairs": 35,
+    "n_shared_words": 212,
+    "free_conf": 0.6286,
+    "free_ent": 0.5714,
+    "rival3_unigram": 0.3429,
+    "forkproto_proc_dom": 0.5143,
+    "forkproto_ridge_wh": 0.4286,
+    "shuffled_align": 0.4571,
+    "own_target_ceil": 0.5997
+  },
+  "gpt2": {
+    "n_pairs": 39,
+    "n_shared_words": 212,
+    "free_conf": 0.4615,
+    "free_ent": 0.5128,
+    "rival3_unigram": 0.5128,
+    "forkproto_proc_dom": 0.4359,
+    "forkproto_ridge_wh": 0.5128,
+    "shuffled_align": 0.5897,
+    "own_target_ceil": 0.7684
+  },
+  "pythia": {
+    "n_pairs": 43,
+    "n_shared_words": 215,
+    "free_conf": 0.6279,
+    "free_ent": 0.5581,
+    "rival3_unigram": 0.4884,
+    "forkproto_proc_dom": 0.6047,
+    "forkproto_ridge_wh": 0.5116,
+    "shuffled_align": 0.5581,
+    "own_target_ceil": 0.4903
+  }
+}

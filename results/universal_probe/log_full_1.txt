@@ -1,0 +1,26 @@
+full 1 parameters 1466838 answers 817 63 126
+epoch 1 23s dev {'kl_closed_%': 8.38, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 11.8, 'wrong_changes_%': 0.54}
+epoch 2 45s dev {'kl_closed_%': 9.65, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 13.3, 'wrong_changes_%': 0.53}
+epoch 3 67s dev {'kl_closed_%': 10.53, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 13.4, 'wrong_changes_%': 0.56}
+epoch 4 88s dev {'kl_closed_%': 9.38, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 19.3, 'wrong_changes_%': 0.93}
+epoch 5 110s dev {'kl_closed_%': 11.91, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 17.6, 'wrong_changes_%': 0.68}
+epoch 6 132s dev {'kl_closed_%': 11.48, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 19.4, 'wrong_changes_%': 0.87}
+epoch 7 154s dev {'kl_closed_%': 12.33, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 17.7, 'wrong_changes_%': 0.75}
+epoch 8 175s dev {'kl_closed_%': 12.91, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 15.6, 'wrong_changes_%': 0.63}
+epoch 9 197s dev {'kl_closed_%': 12.78, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 18.9, 'wrong_changes_%': 0.71}
+epoch 10 219s dev {'kl_closed_%': 12.28, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 21.2, 'wrong_changes_%': 0.89}
+epoch 11 241s dev {'kl_closed_%': 13.42, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 19.2, 'wrong_changes_%': 0.75}
+epoch 12 262s dev {'kl_closed_%': 13.91, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 19.0, 'wrong_changes_%': 0.81}
+epoch 13 284s dev {'kl_closed_%': 13.41, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 21.1, 'wrong_changes_%': 0.91}
+epoch 14 306s dev {'kl_closed_%': 13.25, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 21.5, 'wrong_changes_%': 0.92}
+epoch 15 328s dev {'kl_closed_%': 13.63, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 21.0, 'wrong_changes_%': 0.83}
+epoch 16 349s dev {'kl_closed_%': 12.65, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 23.4, 'wrong_changes_%': 1.04}
+epoch 17 371s dev {'kl_closed_%': 12.34, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 23.1, 'wrong_changes_%': 1.11}
+epoch 18 393s dev {'kl_closed_%': 12.7, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 22.5, 'wrong_changes_%': 0.99}
+epoch 19 415s dev {'kl_closed_%': 11.32, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 23.9, 'wrong_changes_%': 1.09}
+epoch 20 436s dev {'kl_closed_%': 10.8, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 25.2, 'wrong_changes_%': 1.19}
+epoch 21 458s dev {'kl_closed_%': 10.64, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 24.2, 'wrong_changes_%': 1.18}
+epoch 22 479s dev {'kl_closed_%': 10.34, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 24.7, 'wrong_changes_%': 1.24}
+epoch 23 500s dev {'kl_closed_%': 9.92, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 24.7, 'wrong_changes_%': 1.23}
+epoch 24 513s dev {'kl_closed_%': 10.04, 'kl_before': 0.1029, 'first_choice_changes_%': 6.4, 'of_these_right_%': 24.6, 'wrong_changes_%': 1.22}
+RESULT {"kind": "full", "seed": 1, "best_epoch": 12, "epochs": 24, "emb_lr": 0.001, "drop": 0.2, "choice_problems": 13.91, "test": {"kl_closed_%": 13.68, "kl_before": 0.1042, "first_choice_changes_%": 6.9, "of_these_right_%": 20.3, "wrong_changes_%": 0.83}, "test_95": [11.99, 15.34], "on_100_training_answers": {"kl_closed_%": 19.75, "kl_before": 0.1068, "first_choice_changes_%": 7.0, "of_these_right_%": 21.5, "wrong_changes_%": 0.68}, "same_nudge_scored_on_the_other_teacher": {"kl_closed_%": -22.23, "kl_before": 0.1203, "first_choice_changes_%": 7.9, "of_these_right_%": 10.0, "wrong_changes_%": 1.28}}

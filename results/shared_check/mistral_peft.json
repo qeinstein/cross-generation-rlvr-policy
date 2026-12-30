@@ -1,0 +1,14 @@
+{
+ "folder": "shared_mistral",
+ "base": "mistralai/Mistral-7B-v0.1",
+ "cost of our answers, per token": {
+  "plain": 0.4956724187359214,
+  "folder with PEFT": 0.0699934694566764,
+  "our file, added to the weights": 0.06994376768125221
+ },
+ "written with PEFT": 12,
+ "right": 7,
+ "right in our engine": 7,
+ "same first 200 characters": 12,
+ "fits": true
+}

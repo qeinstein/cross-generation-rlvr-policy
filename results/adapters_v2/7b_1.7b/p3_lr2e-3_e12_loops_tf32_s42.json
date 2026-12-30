@@ -1,0 +1,56 @@
+{
+  "shift": {
+    "tokens": 177220,
+    "student_mass_in_top_k": 0.9899,
+    "positions_with_a_clipped_token": 0.9233,
+    "student_mass_clipped": 0.04092,
+    "mean_abs_shift_top1": 0.2877
+  },
+  "fit": {
+    "n_seqs": 256,
+    "steps": 192,
+    "lr_used": 0.002,
+    "kl_init": 0.085307,
+    "first_kl": 0.085344,
+    "last_kl": 0.008264,
+    "n_trainable_params": 1089536,
+    "adapter_bytes": 4492865
+  },
+  "seed": 42,
+  "seconds": 243.3,
+  "micro_batch": 8,
+  "config": {
+    "cmd": "fit",
+    "arm": "port",
+    "name": "p3_lr2e-3_e12_loops_tf32",
+    "like": null,
+    "max_new_tokens": 2048,
+    "clip": 3.0,
+    "top_k": 32,
+    "rank": 1,
+    "shift": "rl",
+    "epochs": 12,
+    "loss": "forward",
+    "weight_power": 0.0,
+    "support": "top",
+    "teacher_dtype": "float32",
+    "length_normalize": false,
+    "lr": 0.002,
+    "beta": 0.1,
+    "micro_batch": 8,
+    "cache_batch": 8,
+    "reshuffle": true,
+    "clean": false,
+    "answers": [
+      "student"
+    ],
+    "grad_ckpt": false,
+    "pass_tokens": 8800,
+    "pair": "7b_1.7b",
+    "seeds": [
+      42
+    ],
+    "cap": 2048,
+    "fn": null
+  }
+}

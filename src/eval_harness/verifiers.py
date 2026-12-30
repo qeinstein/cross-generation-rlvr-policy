@@ -692,6 +692,109 @@ def _run_py_file_isolated(
                         pass
 
 
+# Starting Python and importing numpy costs ~170 ms of CPU per HumanEval+/MBPP+ program, more than the tests themselves.
+# A fork server pays that once: a clean interpreter that has only numpy loaded and forks one child per program. It is
+# NOT forked from this process, whose address space (datasets, torch) alone exceeds the 1 GB limit of the programs.
+_FORK_SERVER = """
+import os, resource, runpy, select, signal, sys
+if sys.argv[1] == "numpy":
+    import numpy, numpy.random
+while True:
+    line = sys.stdin.buffer.readline()
+    if not line:
+        os._exit(0)
+    wall, cpu, mem, path = line.decode().rstrip("\\n").split(" ", 3)
+    pid = os.fork()
+    if pid == 0:
+        break
+    fd = os.pidfd_open(pid)
+    done = select.select([fd], [], [], float(wall))[0]
+    if not done:
+        for kill in (os.killpg, os.kill):
+            try:
+                kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    status = os.waitpid(pid, 0)[1]
+    os.close(fd)
+    os.write(1, b"1\\n" if done and status == 0 else b"0\\n")
+os.setsid()
+null = os.open(os.devnull, os.O_RDWR)
+for fd in (0, 1, 2):
+    os.dup2(null, fd)
+os.close(null)
+sys.stdin = open(0)
+for what, limit in ((resource.RLIMIT_CPU, int(cpu)), (resource.RLIMIT_AS, int(mem))):
+    if limit > 0:
+        try:
+            resource.setrlimit(what, (limit, limit))
+        except (ValueError, OSError):
+            pass
+if sys.argv[1] == "numpy":
+    numpy.random.seed()  # each program starts from its own random state, as in a new interpreter
+    del numpy
+sys.argv = [path]
+del line, wall, cpu, mem, pid, null, fd, what, limit, os, resource, select, signal
+runpy.run_path(path, run_name="__main__")
+"""
+_SERVER_LIFE = 200  # programs per server; children share its string-hash seed, so do not keep one forever
+
+
+class _ForkServers:
+    """Idle fork servers. Each runs one program at a time; SandboxSlots limits how many are busy."""
+
+    def __init__(self):
+        import threading as _th
+
+        self.lock, self.idle = _th.Lock(), {"numpy": [], "plain": []}
+
+    def run(self, path: str, *, timeout_sec: float, mem_limit_mb: int, kind: str) -> bool:
+        with self.lock:
+            server = self.idle[kind].pop() if self.idle[kind] else None
+        if server is None:
+            proc = subprocess.Popen([sys.executable, "-I", "-c", _FORK_SERVER, kind], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=_SANDBOX_ENV,
+                                    start_new_session=True)
+            server = [proc, 0]
+        proc = server[0]
+        cpu = max(1, int(math.ceil(timeout_sec)) + 1)
+        proc.stdin.write(f"{timeout_sec} {cpu} {max(mem_limit_mb, 0) << 20} {path}\n".encode())
+        proc.stdin.flush()
+        answer = proc.stdout.readline()
+        if answer not in (b"0\n", b"1\n"):
+            proc.kill()
+            raise RuntimeError(f"the fork server died: {answer!r}")
+        server[1] += 1
+        if server[1] >= _SERVER_LIFE:
+            proc.stdin.close()
+            proc.wait()
+            proc.stdout.close()
+        else:
+            with self.lock:
+                self.idle[kind].append(server)
+        return answer == b"1\n"
+
+
+_FORK_SERVERS = _ForkServers()
+
+
+def passes(script: str, *, timeout_sec: float = 3.0, mem_limit_mb: int = 1024) -> bool:
+    """run_code_test_isolated(script)[0] with the same limits, from a fork server. The output is thrown away."""
+    if not hasattr(os, "pidfd_open"):
+        return run_code_test_isolated(script, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)[0]
+    slot, tmp_path = _SANDBOX_SLOTS.acquire(), None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".py", dir=_SHM_TMP_DIR, delete=False, encoding="utf-8") as f:
+            tmp_path = f.name
+            f.write(script)
+        return _FORK_SERVERS.run(tmp_path, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb,
+                                 kind="numpy" if "numpy" in script else "plain")
+    finally:
+        _SANDBOX_SLOTS.release(slot)
+        if tmp_path:
+            os.remove(tmp_path)
+
+
 def run_code_test_isolated(
     script: str,
     *,
@@ -828,14 +931,12 @@ def verify_code_scripts_parallel(
                 )
         return [bool(verdicts[i]) for i in order]
 
-    def _run_one(s: str) -> bool:
-        if not _syntax_valid(s):
-            return False
+    def _run_one(s: str) -> bool:  # a syntax error fails in the child: compiling here too would hold the GIL
         ck = ("exec", hashlib.sha256(s.encode("utf-8", errors="ignore")).digest(), float(timeout_sec), int(mem_limit_mb))
         hit = _CODE_VERDICT_CACHE.get(ck)
         if hit is not None:
             return hit
-        ok, _ = run_code_test_isolated(s, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
+        ok = passes(s, timeout_sec=timeout_sec, mem_limit_mb=mem_limit_mb)
         if len(_CODE_VERDICT_CACHE) < _CODE_VERDICT_CACHE_MAX:
             _CODE_VERDICT_CACHE[ck] = ok
         return ok

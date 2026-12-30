@@ -1,0 +1,42 @@
+{
+ "Qwen's moves, does Llama agree|pushed down": [
+  0.04174264788062499,
+  0.034008182089011955,
+  0.04915141695860819
+ ],
+ "Qwen's moves, does Llama agree|pushed up": [
+  0.042632705173896564,
+  0.0335265755237503,
+  0.050682132870630114
+ ],
+ "Qwen's moves, does Llama agree|pushed down hard (> 0.7)": [
+  0.045993528399950266,
+  0.036922513964266164,
+  0.054887048059075
+ ],
+ "Qwen's moves, does Llama agree|pushed up hard (> 0.7)": [
+  0.04781258553446844,
+  0.03707062384148442,
+  0.05729312541283144
+ ],
+ "Llama's moves, does Qwen agree|pushed down": [
+  0.047925141321522924,
+  0.03996569133650478,
+  0.05491057307736012
+ ],
+ "Llama's moves, does Qwen agree|pushed up": [
+  0.036313210201677944,
+  0.0262417496662881,
+  0.045497706302442244
+ ],
+ "Llama's moves, does Qwen agree|pushed down hard (> 0.7)": [
+  0.06301343672518743,
+  0.05332218499003537,
+  0.07239760798280372
+ ],
+ "Llama's moves, does Qwen agree|pushed up hard (> 0.7)": [
+  0.04366721951906191,
+  0.030781069268449507,
+  0.0553881188177426
+ ]
+}

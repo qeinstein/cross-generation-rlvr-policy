@@ -1,0 +1,122 @@
+{
+ "A. own vote on the same problem (needs 12 answers)": {
+  "r": 0.747,
+  "ci": [
+   0.687,
+   0.791
+  ]
+ },
+ "B. text judge, REAL labels, other models": {
+  "r": 0.303,
+  "ci": [
+   0.244,
+   0.357
+  ]
+ },
+ "   same, labels shuffled inside problems": {
+  "r": -0.011,
+  "ci": [
+   -0.05,
+   0.033
+  ]
+ },
+ "C. vote + portable judge (weights from the sources)": {
+  "r": 0.747,
+  "ci": [
+   0.689,
+   0.789
+  ],
+  "minus_vote": [
+   -0.002,
+   0.003
+  ]
+ },
+ "N50": {
+  "own votes": [
+   0.211,
+   0.156,
+   0.24
+  ],
+  "own GOLD": [
+   0.19,
+   0.145,
+   0.217
+  ],
+  "portable judge": [
+   0.271,
+   0.236,
+   0.315
+  ],
+  "portable + own votes": [
+   0.274,
+   0.238,
+   0.312
+  ],
+  "own votes plus-minus": [
+   0.063,
+   0.025,
+   0.084
+  ]
+ },
+ "N100": {
+  "own votes": [
+   0.268,
+   0.228,
+   0.297
+  ],
+  "own GOLD": [
+   0.255,
+   0.223,
+   0.282
+  ],
+  "portable judge": [
+   0.271,
+   0.236,
+   0.315
+  ],
+  "portable + own votes": [
+   0.297,
+   0.27,
+   0.335
+  ],
+  "own votes plus-minus": [
+   0.029,
+   0.002,
+   0.044
+  ]
+ },
+ "N200": {
+  "own votes": [
+   0.303,
+   0.273,
+   0.336
+  ],
+  "own GOLD": [
+   0.295,
+   0.27,
+   0.31
+  ],
+  "portable judge": [
+   0.271,
+   0.236,
+   0.315
+  ],
+  "portable + own votes": [
+   0.311,
+   0.277,
+   0.349
+  ],
+  "own votes plus-minus": [
+   0.008,
+   -0.008,
+   0.021
+  ]
+ },
+ "format numbers only (length, box, paragraphs)": {
+  "r": 0.36,
+  "ci": [
+   0.297,
+   0.418
+  ]
+ }
+}

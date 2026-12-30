@@ -1,0 +1,321 @@
+{
+ "as written in the rule": {
+  "problems": 1004,
+  "right": {
+   "A": {
+    "judged": 5.9,
+    "ci": [
+     4.3,
+     7.7
+    ],
+    "cut off": 66.3,
+    "with a box": 0.0
+   },
+   "S": {
+    "judged": 17.9,
+    "ci": [
+     15.2,
+     20.6
+    ],
+    "cut off": 16.0,
+    "with a box": 84.0
+   },
+   "R": {
+    "judged": 12.3,
+    "ci": [
+     9.9,
+     14.6
+    ],
+    "cut off": 69.9,
+    "with a box": 0.0
+   },
+   "B": {
+    "judged": 12.7,
+    "ci": [
+     10.5,
+     15.1
+    ],
+    "cut off": 9.6,
+    "with a box": 85.0
+   },
+   "F": {
+    "judged": 12.7,
+    "ci": [
+     10.5,
+     15.1
+    ],
+    "cut off": 23.0,
+    "with a box": 75.7
+   },
+   "G": {
+    "judged": 12.0,
+    "ci": [
+     9.7,
+     14.2
+    ],
+    "cut off": 23.2,
+    "with a box": 56.7
+   }
+  },
+  "minus": {
+   "R - A": {
+    "points": 6.37,
+    "ci": [
+     4.0,
+     8.9
+    ]
+   },
+   "S - A": {
+    "points": 12.05,
+    "ci": [
+     9.3,
+     14.7
+    ]
+   },
+   "S - R": {
+    "points": 5.68,
+    "ci": [
+     2.8,
+     8.6
+    ]
+   },
+   "B - A": {
+    "points": 6.87,
+    "ci": [
+     4.4,
+     9.5
+    ]
+   },
+   "S - B": {
+    "points": 5.18,
+    "ci": [
+     2.3,
+     8.0
+    ]
+   },
+   "B - R": {
+    "points": 0.5,
+    "ci": [
+     -2.4,
+     3.3
+    ]
+   },
+   "F - A": {
+    "points": 6.87,
+    "ci": [
+     4.4,
+     9.5
+    ]
+   },
+   "G - A": {
+    "points": 6.08,
+    "ci": [
+     3.6,
+     8.6
+    ]
+   },
+   "S - F": {
+    "points": 5.18,
+    "ci": [
+     2.4,
+     8.0
+    ]
+   },
+   "S - G": {
+    "points": 5.98,
+    "ci": [
+     3.0,
+     9.1
+    ]
+   },
+   "R - F": {
+    "points": -0.5,
+    "ci": [
+     -3.0,
+     2.0
+    ]
+   },
+   "R - G": {
+    "points": 0.3,
+    "ci": [
+     -2.4,
+     2.9
+    ]
+   }
+  },
+  "1. normal RL helps here": "yes",
+  "2. a file carries across families": [
+   "S"
+  ],
+  "3. as good as normal RL": "decided after marking 150 answers by hand",
+  "5. more than a page of examples": [
+   "S"
+  ],
+  "6. part of it comes from the RL": "yes"
+ },
+ "kinder to answers without a box": {
+  "problems": 1004,
+  "right": {
+   "A": {
+    "judged": 6.1,
+    "ci": [
+     4.4,
+     7.9
+    ],
+    "cut off": 66.3,
+    "with a box": 0.0
+   },
+   "S": {
+    "judged": 17.4,
+    "ci": [
+     14.8,
+     20.1
+    ],
+    "cut off": 16.0,
+    "with a box": 84.0
+   },
+   "R": {
+    "judged": 11.2,
+    "ci": [
+     9.0,
+     13.4
+    ],
+    "cut off": 69.9,
+    "with a box": 0.0
+   },
+   "B": {
+    "judged": 12.5,
+    "ci": [
+     10.3,
+     14.8
+    ],
+    "cut off": 9.6,
+    "with a box": 85.0
+   },
+   "F": {
+    "judged": 12.1,
+    "ci": [
+     9.8,
+     14.3
+    ],
+    "cut off": 23.0,
+    "with a box": 75.7
+   },
+   "G": {
+    "judged": 11.4,
+    "ci": [
+     9.2,
+     13.6
+    ],
+    "cut off": 23.2,
+    "with a box": 56.7
+   }
+  },
+  "minus": {
+   "R - A": {
+    "points": 5.08,
+    "ci": [
+     2.6,
+     7.6
+    ]
+   },
+   "S - A": {
+    "points": 11.35,
+    "ci": [
+     8.6,
+     14.1
+    ]
+   },
+   "S - R": {
+    "points": 6.27,
+    "ci": [
+     3.4,
+     9.2
+    ]
+   },
+   "B - A": {
+    "points": 6.37,
+    "ci": [
+     3.9,
+     8.9
+    ]
+   },
+   "S - B": {
+    "points": 4.98,
+    "ci": [
+     2.1,
+     7.9
+    ]
+   },
+   "B - R": {
+    "points": 1.29,
+    "ci": [
+     -1.5,
+     4.1
+    ]
+   },
+   "F - A": {
+    "points": 5.98,
+    "ci": [
+     3.5,
+     8.5
+    ]
+   },
+   "G - A": {
+    "points": 5.28,
+    "ci": [
+     3.0,
+     7.7
+    ]
+   },
+   "S - F": {
+    "points": 5.38,
+    "ci": [
+     2.7,
+     8.1
+    ]
+   },
+   "S - G": {
+    "points": 6.08,
+    "ci": [
+     3.2,
+     9.1
+    ]
+   },
+   "R - F": {
+    "points": -0.9,
+    "ci": [
+     -3.3,
+     1.5
+    ]
+   },
+   "R - G": {
+    "points": -0.2,
+    "ci": [
+     -2.7,
+     2.3
+    ]
+   }
+  },
+  "1. normal RL helps here": "yes",
+  "2. a file carries across families": [
+   "S"
+  ],
+  "3. as good as normal RL": "decided after marking 150 answers by hand",
+  "5. more than a page of examples": [
+   "S"
+  ],
+  "6. part of it comes from the RL": "yes"
+ },
+ "holds under both": {
+  "1. normal RL helps here": "yes",
+  "2. a file carries across families": [
+   "S"
+  ],
+  "3. as good as normal RL": "decided after marking 150 answers by hand",
+  "5. more than a page of examples": [
+   "S"
+  ],
+  "6. part of it comes from the RL": "yes"
+ }
+}

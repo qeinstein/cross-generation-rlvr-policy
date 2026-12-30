@@ -1,0 +1,57 @@
+{
+  "n_fit_split": 832,
+  "teacher_acc": 0.8221153846153846,
+  "student_acc": 0.4362980769230769,
+  "n_teacher_solved": 684,
+  "n_teacher_solved_with_spine": 616,
+  "spine_coverage_of_teacher_wins": 0.9005847953216374,
+  "mean_spine_len": 3.392857142857143,
+  "Q1_cross_model_recall": {
+    "student_win_any_hit_rate": 0.8695652173913043,
+    "student_win_mean_hit_frac": 0.7429089026915113,
+    "student_fail_any_hit_rate": 0.608843537414966,
+    "student_fail_mean_hit_frac": 0.343140589569161
+  },
+  "Q2_discrimination": {
+    "auc_hit_frac_before_boxed": 0.7723253897832425,
+    "auc_hit_frac_first_75pct": 0.6673638399459163,
+    "auc_hit_frac_first_50pct": 0.5750570414501204,
+    "auc_null_mismatched_spine": 0.49191384628385515,
+    "null_mean_hit_frac": 0.08944805194805194,
+    "auc_student_confidence_neg_ent": 0.7094584286803967,
+    "auc_combined_spine_plus_conf": 0.80113326795249,
+    "p_win_given_any_hit_full": 0.6100217864923747,
+    "p_win_given_zero_hit_full": 0.267515923566879,
+    "p_win_given_hit_ge_50pct_spine": 0.6964769647696477,
+    "p_win_given_any_hit_first_50pct_tokens": 0.5880281690140845,
+    "p_win_given_zero_hit_first_50pct_tokens": 0.46686746987951805,
+    "n_hit50_yes": 284,
+    "n_hit50_no": 332
+  },
+  "Q2b_hard_level45": {
+    "n_hard": 310,
+    "student_acc_hard": 0.47096774193548385,
+    "auc_hit_frac_hard": 0.7532576010691614,
+    "auc_hit_frac_50pct_hard": 0.5487804878048781,
+    "win_any_hit_hard": 0.8698630136986302,
+    "fail_any_hit_hard": 0.6707317073170732,
+    "win_mean_hit_frac_hard": 0.7200913242009132,
+    "fail_mean_hit_frac_hard": 0.3657520325203252
+  },
+  "Q3_partial_progress_in_student_failures": {
+    "n_student_fails_where_teacher_won_and_has_spine": 294,
+    "frac_failed_traces_hitting_ge1_intermediate": 0.608843537414966,
+    "mean_last_hit_char_pos_in_partial_fails": 0.5473499031047385,
+    "mean_student_tokens_win": 497.0776397515528,
+    "mean_student_tokens_fail": 795.7721088435375
+  },
+  "Q4_file_size_bytes": {
+    "floor_832_gz": 63492,
+    "metab_832_gz": 69686,
+    "spine_only_832_gz": 4236,
+    "est_floor_1983_kb": 147.8,
+    "est_metab_1983_kb": 162.2,
+    "est_spine_overhead_1983_kb": 14.4
+  },
+  "wall_sec": 13.59
+}

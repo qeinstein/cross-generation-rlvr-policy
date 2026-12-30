@@ -73,8 +73,11 @@ def merge_rank_adapters_into_model(model, adapter_specs: Sequence[AdapterSpec]) 
 def export_adapters_as_peft_dir(
     adapter_specs: Sequence[AdapterSpec],
     out_dir: str | Path,
+    rename: tuple[str, str] | None = None,
 ) -> tuple[str, int]:
     """Export one or more Rank-k .pt adapters as a tiny PEFT LoRA directory for zero-restart vLLM.
+
+    rename = (old, new) replaces the start of every module name, for checkpoints that nest the language model deeper.
 
     Mathematically exact even for multi-adapter sums:
       sum_i scale_i * (B_i @ A_i) == B_cat @ A_cat
@@ -110,7 +113,7 @@ def export_adapters_as_peft_dir(
         a_cat = torch.cat(per_mod_A[mod_name], dim=0).to(torch.bfloat16).contiguous()
         b_cat = torch.cat(per_mod_B[mod_name], dim=1).to(torch.bfloat16).contiguous()
         ranks.add(int(a_cat.shape[0]))
-        prefix = f"base_model.model.{mod_name}"
+        prefix = f"base_model.model.{mod_name.replace(*rename, 1) if rename else mod_name}"
         peft_state[f"{prefix}.lora_A.weight"] = a_cat
         peft_state[f"{prefix}.lora_B.weight"] = b_cat
 

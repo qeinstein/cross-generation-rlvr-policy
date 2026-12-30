@@ -1,0 +1,129 @@
+{
+ "joint": {
+  "hosts": [
+   "Qwen/Qwen3-1.7B-Base=d_qwen@cuda:0",
+   "HuggingFaceTB/SmolLM2-1.7B=d_smol@cuda:1",
+   "allenai/OLMo-2-0425-1B=d_olmo@cuda:0",
+   "stabilityai/stablelm-2-1_6b=d_stable@cuda:1"
+  ],
+  "wide": true,
+  "grid": [
+   0.0001,
+   0.0003,
+   0.001
+  ],
+  "seeds": 3,
+  "tried": {
+   "0.0001": 20.1025,
+   "0.0003": 23.945,
+   "0.001": 24.8425,
+   "0.0033": 15.6175
+  },
+  "failed": [],
+  "extra": 1,
+  "stage": "done",
+  "open": 0,
+  "best": 0.001,
+  "still_at_the_end": false
+ },
+ "own_unseen": {
+  "hosts": [
+   "ibm-granite/granite-3.3-2b-base=d_granite"
+  ],
+  "wide": false,
+  "grid": [
+   0.0001,
+   0.0003,
+   0.001
+  ],
+  "seeds": 3,
+  "tried": {
+   "0.0003": 30.72,
+   "0.0001": 27.42,
+   "0.001": 31.01,
+   "0.0033": 28.17
+  },
+  "failed": [],
+  "extra": 1,
+  "stage": "done",
+  "open": 0,
+  "best": 0.001,
+  "still_at_the_end": false
+ },
+ "own_0": {
+  "hosts": [
+   "Qwen/Qwen3-1.7B-Base=d_qwen"
+  ],
+  "wide": false,
+  "grid": [
+   0.0003
+  ],
+  "seeds": 3,
+  "tried": {
+   "0.0003": 32.61
+  },
+  "failed": [],
+  "extra": 0,
+  "stage": "done",
+  "open": 0,
+  "best": 0.0003,
+  "still_at_the_end": false
+ },
+ "own_1": {
+  "hosts": [
+   "HuggingFaceTB/SmolLM2-1.7B=d_smol"
+  ],
+  "wide": false,
+  "grid": [
+   0.0003
+  ],
+  "seeds": 3,
+  "tried": {
+   "0.0003": 19.13
+  },
+  "failed": [],
+  "extra": 0,
+  "stage": "done",
+  "open": 0,
+  "best": 0.0003,
+  "still_at_the_end": false
+ },
+ "own_2": {
+  "hosts": [
+   "allenai/OLMo-2-0425-1B=d_olmo"
+  ],
+  "wide": false,
+  "grid": [
+   0.0003
+  ],
+  "seeds": 3,
+  "tried": {
+   "0.0003": 32.44
+  },
+  "failed": [],
+  "extra": 0,
+  "stage": "done",
+  "open": 0,
+  "best": 0.0003,
+  "still_at_the_end": false
+ },
+ "own_3": {
+  "hosts": [
+   "stabilityai/stablelm-2-1_6b=d_stable"
+  ],
+  "wide": false,
+  "grid": [
+   0.0003
+  ],
+  "seeds": 3,
+  "tried": {
+   "0.0003": 21.09
+  },
+  "failed": [],
+  "extra": 0,
+  "stage": "done",
+  "open": 0,
+  "best": 0.0003,
+  "still_at_the_end": false
+ }
+}

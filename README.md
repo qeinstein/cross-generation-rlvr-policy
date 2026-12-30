@@ -1,161 +1,97 @@
-# How Much of RLVR Does Pretraining Absorb? Offline Rank-1 Policy Transfer via Decision Forks
+# How much of RL is small and portable?
 
-[![Artifacts on HuggingFace](https://img.shields.io/badge/🤗%20HF%20Artifacts-Fluxx08%2Fres--opd--artifacts-blue)](https://huggingface.co/datasets/Fluxx08/res-opd-artifacts)
-[![Paper](https://img.shields.io/badge/Paper-paper%2Fmain.tex-green)](paper/main.tex)
-[![Literature Review](https://img.shields.io/badge/Literature-44%20Papers-orange)](LITERATURE_REVIEW.md)
+> **Status: paused.** This research is paused until I get access to compute, probably January or February 2027. Finishing it needs about 200 H100 hours or 350 A100 hours, roughly $350. The remaining steps are in [`plan.md`](plan.md), and [`HANDOFF.md`](HANDOFF.md) says how to restart.
+>
+> Since 2026-12-24 a smaller question is being tested on cheap rented cards: can one shared file work in any model family? Result of 2026-12-25: not yet. One 200,000-number file serves four families it was trained on (95% of what a file per model gives), but does harm in a fifth. Rules and results: [`PREREGISTERED_GADGET.md`](PREREGISTERED_GADGET.md), design: [`GADGET_DESIGN.md`](GADGET_DESIGN.md).
+>
+> **New on 2026-12-30: send the workout, not the answers.** A 165 KB file with 2,047 exercises and their final results (used only for marking), no worked answers and no weights. The model practises on it by itself: 100 short RL steps on a rank-1 adapter, 4.3 hours on one free T4. First host, Qwen2.5-1.5B:
+>
+> | Right answers, greedy | GSM8K | MATH 2-5 |
+> |---|---|---|
+> | plain | 56.4 | 30.6 |
+> | after the practice | 76.8 | 58.9 |
+> | its own normal RL (public, about 16 times as many tries) | 77.3 | 61.7 |
+>
+> By the rule fixed beforehand this is level with normal RL (difference -0.5 and -1.8 points after blind marks by hand; the intervals reach down to -5). It is one model and one run, and the exercises are a random draw. A run in two other families was stopped early and decided nothing. Rule and result: [`PREREGISTERED_PRACTICE.md`](PREREGISTERED_PRACTICE.md)
+>
+> **Where that stands (2026-12-29).** A file of numbers that works in every family was not found: matching by word names, by the model's own votes and by pages to read all failed their tests ([names](PREREGISTERED_NAMES.md), [votes](PREREGISTERED_VOTES.md), [reading](PREREGISTERED_READING.md)). What does work in two families is a file of *text*: 1,000 to 2,000 answers of an RL-trained Qwen, from which the receiving model trains its own 5 MB adapter once. That the idea works at all is known from other papers; the comparison with each family's own public RL version is ours.
+>
+> | Right answers, greedy | Llama-3.1-8B, easy (GSM8K) | hard (MATH 2-5) | Mistral-7B, easy | hard |
+> |---|---|---|---|---|
+> | plain | 48.0 | 14.1 | 25.7 | 6.1 |
+> | file with 1,024 hard answers | 65.0 | 27.2 | 55.6 | 17.4 |
+> | file with 1,024 easy and 1,024 hard, right ones only | 73.5 | 24.6 | 67.9 | 18.1 |
+> | its own normal RL | 81.1 | about 26 | 75.8 | 13.4 |
+>
+> So with greedy answers the file is level with normal RL or better on hard problems and stays about 8 points behind on easy ones. With the settings of the RL models' makers (temperature 1.0, top-p 0.95; file with hard answers only) Mistral stays ahead of its normal RL on hard problems, and Llama falls about 3 to 4 points behind its own. The same file written by Qwen *before* its RL gives less: on easy maths a quarter to a third of the file's gain comes from the RL, the rest from good worked answers as such. One seed. Easy: cut-off answers marked by hand. Hard: the kinder marking, normal RL corrected by hand marks. Rules and results: [`PREREGISTERED_FAMILIES.md`](PREREGISTERED_FAMILIES.md), [`PREREGISTERED_MIX.md`](PREREGISTERED_MIX.md). [`scripts/share_adapter.py`](scripts/share_adapter.py) turns a finished adapter into a folder that the usual tools load.
 
-ICML 2027 submission. The question: when a lab ships a newer base model, how much of the previous generation's RLVR
-post-training does the new pretraining already contain, and can the rest be moved across offline, without verifiers
-or online RL? We measure absorption at high-entropy **decision forks**, and transfer the remainder as a
-rank-1 LoRA adapter compiled offline from 256 unlabeled student prefixes (**ForkCompile-Default**).
+[![Artifacts](https://img.shields.io/badge/🤗%20Artifacts-cross--generation--rlvr--artifacts-blue)](https://huggingface.co/Fluxx08/cross-generation-rlvr-artifacts)
+[![Plan](https://img.shields.io/badge/Plan-plan.md-green)](plan.md)
+[![Literature](https://img.shields.io/badge/Literature-47%20papers-orange)](LITERATURE_REVIEW.md)
 
-> **Status (2026-12-10):** the plan in [`plan.md`](plan.md) is at Step 13 of 28. Steps 1–12 are done, including the
-> locked pre-registration. Steps 13–21 run on one A100 80GB through [`scripts/gpu_pipeline.py`](scripts/gpu_pipeline.py).
-> Steps 22–28 (scoring the predictions, proofs, rewriting the paper, figures, verification) follow. Numbers in the
-> paper draft and in the [draft results](#draft-results-dec-5-draft-being-re-measured) below are being re-measured,
-> and several are withdrawn. See [Corrections](#corrections).
+Reinforcement learning (RL) makes language models better at reasoning, but it has to be repeated for every new base model. This project asks how much of that improvement is a small change that can be moved to a different model.
 
----
+**The idea.** Take an RL-trained model and the base it came from. The difference between their next-token scores is what RL changed: the *shift*. We train a tiny adapter (rank 1 per layer, a few MB) so that a newer base model reproduces that shift. This needs 256 unlabelled problems, no answer checking and no new RL run.
 
-## Method: ForkCompile-Default (locked, Step 5)
+> **Status (2026-12-22):** working through [`plan.md`](plan.md). It is a research project in progress, and the main question is still open. Earlier scores are being re-measured, see [below](#why-we-are-re-measuring).
 
-The recipe is frozen in [`src/compiler/default_recipe.py`](src/compiler/default_recipe.py) (`ForkCompileDefaultConfig`)
-and is never tuned per model:
+## Why we are re-measuring
 
-- **Data:** 256 unlabeled prefixes sampled from the student $M_2$. Round 2 adds 256 disjoint prefixes and runs only
-  when the Step-0 median $|\Delta_{\mathrm{RL}}|$ on forks is below $\tau_\Delta = 0.25$, a label-free trigger.
-- **Target:** the **raw** teacher RL shift $\Delta_{\mathrm{RL}} = \log p_{M_1^{\mathrm{RL}}} - \log p_{M_1^{\mathrm{base}}}$
-  (top-32 support, clipped at ±3), applied only on the top-20% highest-entropy fork tokens.
-- **Adapter:** rank 1, α = 1.0. Round 1 runs 6 epochs and Round 2 runs 4. Batch size 16, learning rate 1e-3 with cosine decay to 1e-5 after 10% warmup, gradient clip 1.0.
-- **Size:** the adapter is 2–8 MB from 0.6B to 4B.
+Our RL teachers scored far below their published results, so we checked the evaluation before trusting anything built on it. The problem was our setup, not the models. MATH-500, 500 problems x 4 samples:
 
-The method does **not** use the absorption-filtered target $\Delta_{\mathrm{AF}}$. Gate A (Step 3, 3 seeds, MATH-500 avg@8) shows
-that subtracting the generational drift lowers pass@1:
+| Model | Old setup | Fixed setup | Published |
+|---|---|---|---|
+| Qwen2.5-7B-SimpleRL | 57.6 | **76.4** | 78.2 |
+| Qwen2.5-14B-SimpleRL | re-running | **80.0** | 78.2 to 80.2 |
 
-| Student | AllTok raw | AllTok filtered | Fork-20% raw | Fork-20% filtered | Random-20% filtered | Routine-80% filtered | Base |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Qwen3-1.7B | **53.61** | 51.43 | 52.68 | 49.29 | 43.78 | 43.08 | 41.75 |
-| Qwen3-4B | **48.31** | 47.07 | 45.47 | 44.94 | 42.52 | 43.35 | 42.25 |
+The old setup used a plain prompt, a 768-token limit and a strict grader. The adapters were also built from a teacher that was given the wrong prompt, so they are being rebuilt.
 
-Every compile job (Steps 13, 14 and 16) now also fits and evaluates this AllTok-raw arm, so the
-fork-versus-all-token tradeoff (pass@1 against pass@k support) is measured at every scale.
+**The fixed setup ("protocol v2"):** SimpleRL's chat prompt written out literally, 4,096-token limit, top-p 0.95, [grader v2](src/eval_harness/math_grader_v2.py), and every raw answer saved.
 
-Absorption is therefore what the paper *measures* (Step-0 audits, OLMo 3 checkpoint trajectory). It is not the transfer target.
-The paper text and Theorem 1 framing are being revised to match (plan Steps 23–25).
+## What we compare against
 
-## Pre-registered predictions (Step 12)
+| Arm | Why |
+|---|---|
+| Student base at its best temperature and prompt | Is the gain only more confident sampling, or the chat format? |
+| [RAST](https://arxiv.org/abs/2506.15710) ([code](src/eval_harness/rast.py)) | Adds the same shift while decoding, with no adapter. This is the gain available before compiling, and the closest prior work |
+| Rank-1 offline SFT and DPO | Simple alternatives with the same data and the same size |
 
-[`PREREGISTERED_PREDICTIONS.json`](PREREGISTERED_PREDICTIONS.json) was locked in commit `139c8d5` (content sha256 prefix
-`87ebf4fba7d6ec06`), before any of the six unseen transfer pairs were run. It has binary regime predictions from Step-0
-audits only, a frozen threshold $\gamma_{\mathrm{CSH}}^* = 0.10$, and the primary metric MATH-500 avg@8. The file is
-not edited after the lock. Measurement errors found later are reported alongside the predictions, not folded into them.
-Step 22 scores it.
+The rule for continuing or stopping is fixed before the test results exist. See Gate 1 in [`plan.md`](plan.md).
 
----
+## Run it
 
-## Corrections
+```bash
+# Teacher check: generate on a GPU, then score on any machine
+python scripts/step1_teacher_eval_audit.py gen --model teacher_7b --stage confirm
+python scripts/step1_teacher_eval_audit.py score
 
-These are things found wrong in earlier results. Each one is fixed in code, and the affected numbers are re-measured
-by the pipeline below.
+# Decode-time RAST, 7B teacher to 1.7B student (about 35 GB of GPU memory)
+python scripts/run_rast.py --student Qwen/Qwen3-1.7B-Base --teacher-rl hkust-nlp/Qwen-2.5-7B-SimpleRL-Zoo \
+    --teacher-base Qwen/Qwen2.5-7B --name rast_7b_to_1.7b --stage dev --temperature 0.7
 
-1. **RELEX baseline.** Earlier RELEX numbers came from extrapolating only the step-15 and step-20 checkpoints, with the
-   coefficient fit forced through the origin. This applies to the Step 10 runs (45.0 / 41.7 MATH-500) and to the RELEX
-   column of the draft results table. Those runs extrapolated *below* their own GRPO checkpoints (about 53–55).
-   All of these numbers are **withdrawn**. [`src/online/relex.py`](src/online/relex.py) now implements the published
-   algorithm (Wei et al., arXiv 2605.21468), checked against a reference port in `tests/test_online.py`:
-   - every step from 1 to T_cut is observed;
-   - per-tensor rank-1 SVD of the uncentered deltas;
-   - affine OLS fit c(t) = a·t + b.
+# Tests (CPU)
+PYTHONPATH=. python -m pytest -q tests/
+```
 
-   Step 15 re-runs Standalone RELEX and Compile → RELEX with T_cut = 20 of 80.
-2. **Gate B on Llama-3.1-8B.** The prototype evaluated the Llama base model with a 0-shot base prompt, where it scores
-   2.2% on MATH-500. That is an evaluation-format failure, so "Gate B passed" is **withdrawn** for Llama. With the
-   `math_4shot` prompt the base model scores 16.0% (Step 11). Steps 18–19 use `math_4shot` for Llama.
-3. **OLMo 3 teachers.** On MATH-500 at 768 tokens, the RL-Zero-Math teacher scores 8.28% and the Stage-1 RL teacher
-   scores 5.55%. Both are below their students. These scores feed two pre-registered γ values. The diagnostic jobs
-   `13_diag_*` ([`scripts/diag_math_eval_format.py`](scripts/diag_math_eval_format.py)) check whether truncation or
-   prompt format causes this. They compare 768 vs 4096 tokens and base vs chat prompts, and record the boxed-answer
-   rate.
-4. **Code sandbox.** Older code results were run with a sandbox that forked the full evaluator process and allowed more
-   concurrent test programs than the pod's CPU quota. Under load, that can produce spurious timeouts. Those code
-   results are superseded by Steps 13 and 15, and the code γ_CSH is re-measured by job `13f_code_step0`.
-5. **Chat-format code prefixes.** Prefix generation stopped at the first ` ``` `. In chat format that is the *opening*
-   fence, so every instruct-mode code prefix was empty. This was caught by the Step 13e crash, before any result was
-   written. It is fixed in `prefix_stop_strings`, with a regression test.
+Settings are chosen on held-out MATH *train* problems (`--stage dev`), never on a test set.
 
----
-
-## Draft results (Dec 5 draft, being re-measured)
-
-These numbers come from the Dec 5 draft and are kept here for reference only. † = withdrawn (correction 1).
-‡ = code result from the old sandbox, superseded by Steps 13 and 15 (correction 4).
-
-| Regime ($M_1^{\mathrm{RL}} \to M_2^{\mathrm{base}}$) | $\gamma_{\mathrm{CSH}}$ | Base | Standalone RELEX | Online Direct-OPD (25%) | Offline Rank-1 |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `1.5B → 1.7B` Math (MATH-500) | 8.3% | 51.2% | 62.3%† | 59.5% | 58.5% (Fork α=1.5) / 59.4% (AllTok) |
-| `7B → 0.6B` Math (MATH-500 / GSM8K) | 14.2% | 30.9% / 30.3% | 39.9% / 49.5%† | 35.3% / 39.0% | 43.3% / 60.8% (Fork 2R) |
-| `14B → 4B` Math (MATH-500 / Hard L4–5) | 10.8% | 49.2% / 28.8% | 53.3% / 27.1%† | — | 56.6% / 31.7% (Fork 2R) |
-| `AceCoder-7B → 1.7B` Code (HE+ / MBPP+) | 30.0%‡ | 11.7% / 41.9%‡ | 13.3% / 46.0%†‡ | 12.1% / 38.9%‡ | 14.0% / 45.5%‡ |
-
-The Step-0 absorption measurements are not affected by these corrections. They are newer pretraining absorbing
-+11.1 to +30.3 pp of legacy RLVR fork shifts above an entropy-matched sharpening null, and the OLMo 3 six-checkpoint
-trajectory. Figure 2 (γ_CSH against offline minus RELEX) depends on the withdrawn RELEX numbers and will be
-regenerated in Step 26.
-
-### Figures (draft)
-- [Figure 1](figures/fig1_absorption_saturation_and_anatomy.png): OLMo 3 saturation curve and fork anatomy.
-- [Figure 2](figures/fig2_relex_phase_boundary.png): γ_CSH phase plane. It uses withdrawn RELEX numbers.
-- [Figure 3](figures/fig3_pass64_and_diversity.png): Pass@64 support and diversity.
-- [Figure 4](figures/fig4_svd_efficiency_forgetting.png): gradient SVD, wall-clock, forgetting.
-- [Figure 5](figures/fig5_code_instruct_ablation_and_multiseed.png): code Instruct → Instruct control and multi-seed stability.
-
----
-
-## Repository layout
+## Where things are
 
 | Path | Contents |
-| :--- | :--- |
-| [`src/compiler/`](src/compiler/) | Fork compiler (`default_recipe.py`, `targets.py`, `rank_adapter.py`), Step-0 audits (`step0_audit.py`), cross-tokenizer transfer (`cross_tokenizer.py`), offline SFT/DPO baselines |
-| [`src/eval_harness/`](src/eval_harness/) | vLLM evaluation harness: full benchmarks, per-problem outcome arrays, multi-LoRA single session, code sandbox (`verifiers.py`), statistics, compute accounting |
-| [`src/online/`](src/online/) | Online baselines: Dr. GRPO, Direct-OPD, S²D-OPD, CT-OPD (`losses.py`, `vllm_rollout.py`) and RELEX (`relex.py`) |
-| [`scripts/`](scripts/) | One driver per plan step (`run_step5_verify_default.py`, `run_online_baselines.py`, `run_offline_baselines.py`, `run_step13_code_step0.py`, `run_step17_composition.py`, `run_pillar34_cross_tokenizer_multiseed.py`, `run_step20_mechanism_sweeps.py`, `run_step21_forgetting.py`, …), the GPU pipeline, and the paper tooling |
-| [`tests/`](tests/) | Unit and integration tests (CPU; the pipeline tests run real subprocesses) |
-| [`results/evals/`](results/evals/) | Result JSONs, with per-problem outcomes |
-| [`paper/`](paper/) | LaTeX submission (`main.tex`, `references.bib`, ICML 2027 style files) |
-| [`plan.md`](plan.md) / [`goal.md`](goal.md) | 28-step execution plan with dated correction notes / research strategy |
+|---|---|
+| [`plan.md`](plan.md) | The only live plan: 30 steps in order, with stop rules |
+| [`src/compiler/`](src/compiler/) | Builds the adapters, including across different tokenizers |
+| [`src/eval_harness/`](src/eval_harness/) | Benchmarks, graders, RAST, statistics and compute accounting |
+| [`src/online/`](src/online/) | Online RL and distillation baselines |
+| [`scripts/`](scripts/) | One script per experiment |
+| [`results/step1_teacher_eval/`](results/step1_teacher_eval/) | Raw answers and scores under the fixed setup |
+| [`results/evals/`](results/evals/) | Scores from the old setup, kept as pilot evidence |
+| [`results/adapters/`](results/adapters/) | Adapters from the old setup. The seven files over 100 MB are only on Hugging Face |
+| [`LITERATURE_REVIEW.md`](LITERATURE_REVIEW.md) | Related work |
+| [`archive/`](archive/) | The old 28-step plan and [old README](archive/README_v1.md), including past corrections and withdrawn numbers |
+| [`goal.md`](goal.md) | The original strategy, kept as a record |
+| `paper/` | Old draft, not yet updated to the new question or numbers |
 
-## Running the GPU pipeline (Steps 13–21)
+**Do not run** `scripts/pod_bootstrap.sh` or `scripts/gpu_pipeline.py`: they start the old plan's GPU jobs.
 
-```bash
-# On a fresh A100 80GB pod, from the repo root: venv, vLLM, tests, adapter restore, detached pipeline launch
-HF_TOKEN=... bash scripts/pod_bootstrap.sh
-
-# Inspect or drive the queue directly
-python scripts/gpu_pipeline.py --list              # every job with pending/done/failed/blocked status
-python scripts/gpu_pipeline.py --retry-failed      # resume; finished jobs are skipped via their result files
-python scripts/gpu_pipeline.py --steps 15 --only 15_grpo_1.7B
-```
-
-- **Resumable.** A job counts as done only when its result file has the expected keys. State is kept in
-  `results/pipeline_state.json`, and each job logs to `logs/pipeline/<job>.log`.
-- **Model handling.** Models are prefetched one job ahead and evicted when the disk runs low. Results are backed up
-  to a private HF repo after each job (`--no-backup` turns this off).
-- **Stall watchdog.** A job that writes no output for 60 minutes is killed (`--stall-minutes` changes this).
-- **GPU/CPU overlap.** Once a job has generated everything, it shuts vLLM down and writes `RLVR_GPU_RELEASE_FILE`.
-  The pipeline then starts the next GPU job while the first finishes code verification on the CPU. At most one job
-  verifies in the background, and a job that needs its results waits for it.
-- **Fair test timeouts.** Test programs use machine-wide slots (file locks in `/dev/shm`). The slot count is the
-  cgroup CPU quota minus 4 (`RLVR_SANDBOX_SLOTS`), so concurrent jobs never oversubscribe the CPUs.
-- **Raw generations.** Every job saves its raw generations to `results/generations/<job>/`
-  (`RLVR_GENERATIONS_DIR`), so scoring can be redone without a GPU.
-
-## Tests, tables and paper
-
-```bash
-PYTHONPATH=. python -m pytest -q tests/            # CPU test suite
-
-uv run scripts/generate_paper_figures.py           # vector PDF + 300-DPI PNG figures from results/
-python3 scripts/paper_tables.py                    # every table row and key prose value, computed from the JSONs
-cd paper && pdflatex main && bibtex main && pdflatex main && pdflatex main && cd ..
-python3 scripts/verify_paper_numbers.py            # checks paper numbers against the JSONs (updated in Step 27)
-```
+[`PREREGISTERED_PREDICTIONS.json`](PREREGISTERED_PREDICTIONS.json) holds the predictions locked for the original project. It is never edited.

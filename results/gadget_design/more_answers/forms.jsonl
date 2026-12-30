@@ -1,0 +1,20 @@
+{"drop": 0.3, "steps": 600, "places": 320567, "dev": 12.49, "dev_raw": 12.53, "step": 450, "of": 600, "choice": 13.13, "train": 25.41, "t": 0.146, "s": 48, "tag": null}
+{"drop": 0.3, "steps": 600, "places": 320567, "dev": 12.49, "dev_raw": 12.53, "step": 450, "of": 600, "choice": 13.13, "train": 25.41, "t": 0.146, "s": 53, "tag": "base"}
+{"drop": 0.1, "steps": 600, "places": 320567, "dev": 12.58, "dev_raw": 12.62, "step": 450, "of": 600, "choice": 13.09, "train": 27.05, "t": 0.149, "s": 48, "tag": null}
+{"steps": 600, "places": 320567, "dev": 12.46, "dev_raw": 12.43, "step": 500, "of": 600, "choice": 13.11, "train": 23.9, "t": 0.142, "s": 47, "tag": null}
+{"lr": 0.002, "drop": 0.3, "steps": 600, "places": 320567, "dev": 11.98, "dev_raw": 11.78, "step": 150, "of": 600, "choice": 12.3, "train": 20.97, "t": 0.135, "s": 52, "tag": null}
+{"drop": 0.3, "text": 2, "steps": 600, "places": 320567, "dev": 12.56, "dev_raw": 12.51, "step": 350, "of": 600, "choice": 13.11, "train": 23.47, "t": 0.14, "s": 49, "tag": "text2"}
+{"deps": [], "text": 4, "steps": 600, "places": 320567, "dev": 10.3, "dev_raw": 10.35, "step": 600, "of": 600, "choice": 10.71, "train": 14.99, "t": 0.116, "s": 53, "tag": "textonly"}
+{"drop": 0.3, "gate": 1, "steps": 600, "places": 320567, "dev": 12.72, "dev_raw": 12.79, "step": 500, "of": 600, "choice": 13.69, "train": 26.24, "t": 0.137, "s": 51, "tag": "gate"}
+{"drop": 0.3, "tie": 1, "steps": 600, "places": 320567, "dev": 10.45, "dev_raw": 10.42, "step": 600, "of": 600, "choice": 10.99, "train": 25.47, "t": 0.176, "s": 66, "tag": "tie"}
+{"drop": 0.3, "steps": 600, "shrink": 10, "places": 320567, "dev": 12.61, "dev_raw": 12.61, "step": 500, "of": 600, "choice": 13.3, "train": 22.62, "t": 0.143, "s": 40, "tag": "shrink10"}
+{"drop": 0.3, "steps": 600, "shrink": 100, "places": 320567, "dev": 12.27, "dev_raw": 12.29, "step": 600, "of": 600, "choice": 12.96, "train": 19.38, "t": 0.138, "s": 38, "tag": "shrink100"}
+{"drop": 0.3, "tie": 1, "steps": 600, "noC": 1, "places": 320567, "dev": 12.03, "dev_raw": 12.05, "step": 600, "of": 600, "choice": 12.56, "train": 19.2, "t": 0.149, "s": 48, "tag": "tieonly"}
+{"drop": 0.3, "tie": 1, "steps": 600, "shrink": 100, "places": 320567, "dev": 12.65, "dev_raw": 12.67, "step": 600, "of": 600, "choice": 13.08, "train": 22.24, "t": 0.155, "s": 52, "tag": "tieshrink"}
+{"drop": 0.3, "mlp": 128, "steps": 600, "places": 320567, "dev": 12.65, "dev_raw": 12.63, "step": 500, "of": 600, "choice": 13.16, "train": 25.82, "t": 0.152, "s": 50, "tag": "mlp"}
+{"drop": 0.3, "deps": [0, 1, 2, 3], "steps": 600, "places": 320567, "dev": 12.48, "dev_raw": 12.44, "step": 350, "of": 600, "choice": 12.87, "train": 23.46, "t": 0.142, "s": 42, "tag": "deps4"}
+{"r": 16, "drop": 0.3, "steps": 600, "places": 320567, "dev": 12.01, "dev_raw": 12.02, "step": 600, "of": 600, "choice": 12.39, "train": 17.52, "t": 0.132, "s": 24, "tag": "r16"}
+{"drop": 0.3, "seed": 1, "steps": 600, "places": 320567, "dev": 12.53, "dev_raw": 12.47, "step": 450, "of": 600, "choice": 12.86, "train": 24.18, "t": 0.148, "s": 43, "tag": "base1"}
+{"drop": 0.3, "seed": 2, "steps": 600, "places": 320567, "dev": 12.92, "dev_raw": 12.9, "step": 350, "of": 600, "choice": 12.96, "train": 22.24, "t": 0.139, "s": 41, "tag": "base2"}
+{"drop": 0.3, "gate": 1, "seed": 1, "steps": 600, "places": 320567, "dev": 12.84, "dev_raw": 12.8, "step": 400, "of": 600, "choice": 13.36, "train": 23.9, "t": 0.133, "s": 38, "tag": "gate1"}
+{"drop": 0.3, "gate": 1, "seed": 2, "steps": 600, "places": 320567, "dev": 13.17, "dev_raw": 13.15, "step": 350, "of": 600, "choice": 13.54, "train": 22.67, "t": 0.13, "s": 38, "tag": "gate2"}

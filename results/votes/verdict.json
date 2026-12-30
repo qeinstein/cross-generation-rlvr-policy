@@ -1,0 +1,208 @@
+{
+ "problems": 1021,
+ "right": {
+  "A": {
+   "taken": "start",
+   "judged": 60.43,
+   "ci": [
+    57.4,
+    63.5
+   ],
+   "practice, every way": {
+    "start": 57.8
+   },
+   "judged, every way": {
+    "start": 60.4
+   }
+  },
+  "b": {
+   "taken": "sft_small",
+   "judged": 61.8,
+   "ci": [
+    58.8,
+    64.8
+   ],
+   "practice, every way": {
+    "sft_small": 59.4,
+    "dpo_small": 58.6
+   },
+   "judged, every way": {
+    "sft_small": 61.8,
+    "dpo_small": 64.5
+   }
+  },
+  "B": {
+   "taken": "dpo_full",
+   "judged": 55.24,
+   "ci": [
+    52.2,
+    58.3
+   ],
+   "practice, every way": {
+    "sft_full": 53.9,
+    "dpo_full": 54.7
+   },
+   "judged, every way": {
+    "sft_full": 59.7,
+    "dpo_full": 55.2
+   }
+  },
+  "C": {
+   "taken": "start",
+   "judged": 66.8,
+   "ci": [
+    63.9,
+    69.7
+   ],
+   "practice, every way": {
+    "start": 60.9
+   },
+   "judged, every way": {
+    "start": 66.8
+   }
+  },
+  "d": {
+   "taken": "dpo_small",
+   "judged": 67.58,
+   "ci": [
+    64.7,
+    70.5
+   ],
+   "practice, every way": {
+    "sft_small": 60.2,
+    "dpo_small": 60.9
+   },
+   "judged, every way": {
+    "sft_small": 66.9,
+    "dpo_small": 67.6
+   }
+  },
+  "D": {
+   "taken": "sft_full",
+   "judged": 67.29,
+   "ci": [
+    64.3,
+    70.1
+   ],
+   "practice, every way": {
+    "sft_full": 66.4,
+    "dpo_full": 54.7
+   },
+   "judged, every way": {
+    "sft_full": 67.3,
+    "dpo_full": 58.8
+   }
+  }
+ },
+ "minus": {
+  "C - B": {
+   "points": 11.56,
+   "ci": [
+    8.7,
+    14.5
+   ]
+  },
+  "D - B": {
+   "points": 12.05,
+   "ci": [
+    9.2,
+    14.9
+   ]
+  },
+  "C - b": {
+   "points": 5.0,
+   "ci": [
+    2.3,
+    7.6
+   ]
+  },
+  "C - A": {
+   "points": 6.37,
+   "ci": [
+    3.6,
+    9.0
+   ]
+  },
+  "B - A": {
+   "points": -5.19,
+   "ci": [
+    -8.2,
+    -2.3
+   ]
+  },
+  "b - A": {
+   "points": 1.37,
+   "ci": [
+    -1.1,
+    3.8
+   ]
+  },
+  "d - b": {
+   "points": 5.78,
+   "ci": [
+    3.1,
+    8.4
+   ]
+  },
+  "D - C": {
+   "points": 0.49,
+   "ci": [
+    -1.7,
+    2.6
+   ]
+  }
+ },
+ "against every way": {
+  "C - B": {
+   "sft_full": {
+    "points": 7.05,
+    "ci": [
+     4.2,
+     9.8
+    ]
+   },
+   "dpo_full": {
+    "points": 11.56,
+    "ci": [
+     8.7,
+     14.5
+    ]
+   }
+  },
+  "D - B": {
+   "sft_full": {
+    "points": 7.54,
+    "ci": [
+     4.8,
+     10.3
+    ]
+   },
+   "dpo_full": {
+    "points": 12.05,
+    "ci": [
+     9.2,
+     14.9
+    ]
+   }
+  },
+  "C - b": {
+   "sft_small": {
+    "points": 5.0,
+    "ci": [
+     2.3,
+     7.6
+    ]
+   },
+   "dpo_small": {
+    "points": 2.25,
+    "ci": [
+     -0.1,
+     4.6
+    ]
+   }
+  }
+ },
+ "self-training worked": false,
+ "1. the shift adds what votes lack": "not decided",
+ "2. the shift saves time": "not decided"
+}

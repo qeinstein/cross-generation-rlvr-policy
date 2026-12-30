@@ -1,0 +1,2774 @@
+[
+{
+"arm": "R",
+"id": "gsm8k_test_191",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_976",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "540",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_82",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "623",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_67",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "595",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1290",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_497",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "112",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "19",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_761",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "27",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_682",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": "trailing hallucinated Answer: D"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1146",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_164",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "105",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "84",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1106",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_966",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "36",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_151",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_995",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_906",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "4 and 6",
+"note": "gave separate blue and red counts without summing to 10"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1221",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1123",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "105",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_801",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_286",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_291",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_488",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_33",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1120",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "280",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_858",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3430",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_922",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1207",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": "trailing hallucinated Answer: D"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_236",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_596",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "487",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1280",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "14/3",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "880",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_621",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_513",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_666",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_733",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": "trailing hallucinated Answer: C"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_255",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "176",
+"note": "problem text contradicts itself (ten vs twenty stalls)"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1010",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "78",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_676",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_861",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_299",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "31800",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_92",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_655",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_664",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "32",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_141",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "308",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1112",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_649",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "34000",
+"note": "printed right result 162000 likely wrong (double-counts initial 2000; 70*2000+20000=160000)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1251",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_621",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1067",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "253",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_236",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "50",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1162",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_245",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "14",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_127",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_74",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "87.04",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1040",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "736",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1090",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_563",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_594",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "42",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_263",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "8",
+"note": "? initially said 10, then re-solved and stated 8 repeatedly in a loop without explicitly retracting 10"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_451",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "11050",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_533",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_676",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": "trailing hallucinated Answer: C"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "118000",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_488",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_92",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4",
+"note": "trailing hallucinated Answer: D"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_187",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "106",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_74",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "88",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_635",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "50",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_183",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": "named wrong winning team, but settled on 2 seconds"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_306",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_141",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "350",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_906",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1068",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_724",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "27",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_635",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "< 4",
+"note": "ended with strict inequality '< 4', never settled on 4"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_681",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "298",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_564",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "121",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_724",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "56",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_577",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1235",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2.5%",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_495",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "200",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_564",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1235",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_681",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "298",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "84",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_454",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "240",
+"note": "printed right result 150 appears wrong; 2*4*30 = 240"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_758",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "133",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_555",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "147",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_495",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "200",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_858",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "190",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1169",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "stuck in loop, never states an answer"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_299",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "31800",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_440",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "98",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1008",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "230",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_2",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-10000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_33",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_987",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "3",
+"note": "stated 3 (with wrong unit 'pounds') and repeated until cutoff"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_482",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "26",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_664",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "32",
+"note": "trailing hallucinated Answer: D"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_237",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1203",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_223",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1280",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": "trailing hallucinated Answer: D"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1313",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2.00",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1179",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "100",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_255",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "176",
+"note": "problem text contradicts itself (ten vs twenty stalls)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_223",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_975",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": "stuck in loop, never states an answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_451",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "11050",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1121",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_418",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_349",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2640",
+"note": "trailing hallucinated Answer: D"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1107",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "240",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_686",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1120",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "280",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1162",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_686",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1090",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_649",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "160000",
+"note": "printed right result 162000 likely wrong (double-counts initial 2000; 70*2000+20000=160000)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_594",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "42",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_454",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "240",
+"note": "printed right result 150 appears wrong; 2*4*30 = 240"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_499",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_376",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_382",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "350",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_186",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_647",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_306",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_398",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "168",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_245",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_349",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "1640",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_533",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_617",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_816",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4500",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1074",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "750",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1175",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "23",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_187",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "106",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_872",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "13.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_563",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_206",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "860",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_214",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "stuck in loop, never states an answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_391",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_829",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_389",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_448",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "539",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1251",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "47.75",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_28",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "45",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_376",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_731",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_54",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "21",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_79",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_416",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "56",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1232",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_2",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-10000",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_386",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_788",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_829",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "14000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "9",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_995",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_917",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_418",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1241",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8.00",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1002",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_733",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6.67",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1123",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "105",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1131",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1010",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1203",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "180",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_285",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "21",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_440",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "98",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_917",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1233",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "81",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_285",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "21",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_981",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_398",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "108",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_168",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1109",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "6",
+"note": "answered 6 inch, then generated unrelated problems until cutoff"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1207",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_816",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4500",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1290",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_788",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1187",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "8",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_801",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1240",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_499",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_731",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1233",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "81",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1047",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_387",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "36",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_44",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_497",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "112",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1175",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "46",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_482",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "26",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_386",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": "trailing hallucinated Answer: C"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_148",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "14",
+"note": "computed 22-8=14 then stuck listing bill combinations until cutoff"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_589",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15.0",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1074",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "750",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1033",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5/2",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_67",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "595",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_239",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "280",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_666",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": "trailing hallucinated Answer: D"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1068",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "24",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1112",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_79",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_286",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1131",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "96",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_872",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "13",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_911",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_530",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "19",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_378",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1240",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_239",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "280",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1311",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "606",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_183",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1178",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_206",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "860",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1040",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "685",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_291",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_191",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_389",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_237",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_617",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1240",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_861",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_387",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "36",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1008",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "230",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_996",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "6.5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_981",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_447",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_300",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "117",
+"note": "? states 78 for Tuesday in conclusion, then boxes 117 (3-day total) as final answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_532",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25",
+"note": "trailing hallucinated Answer: E"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1121",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_82",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "623",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_555",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1311",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "594",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_966",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "48",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1178",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_758",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "133",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_996",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "9",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_975",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "147",
+"note": "trailing hallucinated Answer: D"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_44",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_911",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64.00",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1146",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_976",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "210",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_186",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "55/9",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_530",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1313",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_889",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_447",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_505",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off while listing combinations, never settles on an answer"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1187",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3.75",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1298",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "31.00",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_682",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1047",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "11",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1106",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_211",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "cut off while guessing integers, never settles on an answer"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1107",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "360",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1298",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30.5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_596",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "340",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1067",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "245",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1094",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "22.22%",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1241",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-2.00",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_532",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "9",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1033",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_382",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "105",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_54",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1128",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "8",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_151",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "880",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_168",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": "trailing hallucinated ANSWER: C $18"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_127",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_448",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "539",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1094",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1221",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_647",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_28",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_577",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "43",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_391",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_164",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-15",
+"note": "sign error: concluded -$15 ($15 poorer)"
+},
+{
+"arm": "S",
+"id": "gsm8k_test_889",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_416",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "56",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1002",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_378",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_761",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "36",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_655",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "5",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_922",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_513",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1179",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "50%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "118000",
+"note": ""
+},
+{
+"arm": "S",
+"id": "gsm8k_test_1232",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_589",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2.5",
+"note": ""
+}
+]

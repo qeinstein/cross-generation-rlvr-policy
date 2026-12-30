@@ -1,0 +1,3 @@
+import subprocess as s
+print(s.run("mkdir -p /content/step1 /content/jobs /content/logs && tar xzf /content/code2.tgz -C /content/step1 && tar xzf /content/j2.tgz -C /content/jobs && tar xzf /content/res.tgz -C /content/step1 && cp /content/jobs/../jobs/_queue/* /content/ && ls /content /content/jobs; nvidia-smi -L; df -h /content | tail -1; free -g | head -2",shell=True,capture_output=True,text=True))
+if not s.run("pgrep -f '[b]oot.sh|[q]ueue.sh'",shell=True,capture_output=True).stdout: s.Popen("exec bash /content/boot.sh > /content/boot.log 2>&1",shell=True,start_new_session=True); print("BOOT STARTED")

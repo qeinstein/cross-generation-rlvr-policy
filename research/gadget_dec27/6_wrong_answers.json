@@ -1,0 +1,482 @@
+[
+  {
+    "id": "math_train_4830",
+    "group": "wrong plan or misread problem",
+    "why": "Drops digit D from the digit sum, adds 7+6+7+8+9=35 (wrong), and claims 35+E must be a single digit.",
+    "first_mistake_share": 0.141
+  },
+  {
+    "id": "math_train_3496",
+    "group": "loops or never ends",
+    "why": "Sign slip in system subtraction (2b-3c=7 instead of -2b-3c=7) leads to messy fractions and hits the 2,048-token cap.",
+    "first_mistake_share": 0.643
+  },
+  {
+    "id": "math_train_6042",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right tens+units plan, but counts 16,26,...,96 as 81 numbers instead of 9, giving 10+81=91.",
+    "first_mistake_share": 0.624
+  },
+  {
+    "id": "math_train_3549",
+    "group": "loops or never ends",
+    "why": "Turns f(f(0)+y)=f(y)+1 into f(y+1)=f(y)+1, hits contradictions testing linear forms, then loops verbatim to cap.",
+    "first_mistake_share": 0.066
+  },
+  {
+    "id": "math_train_3032",
+    "group": "wrong plan or misread problem",
+    "why": "Fabricates chord AB = 1/2 - 3/10 = 1/5, claims AC=BC=AB and identical intersections by symmetry, and boxes 1/5.",
+    "first_mistake_share": 0.067
+  },
+  {
+    "id": "math_train_5512",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right Euclidean-inverse plan, but drops the minus sign on inverse -7 (using +7) and miscomputes 7*1356=9468.",
+    "first_mistake_share": 0.457
+  },
+  {
+    "id": "math_train_1474",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Sets up S_4 = (1/3)*(80/81)/(2/3) right, then multiplies 80/81 by 162/243 instead of dividing by 2/3.",
+    "first_mistake_share": 0.79
+  },
+  {
+    "id": "math_train_2904",
+    "group": "loops or never ends",
+    "why": "Misreads large semicircles as extra radius-sqrt(34) semicircles on the outside, then loops verbatim to cap.",
+    "first_mistake_share": 0.195
+  },
+  {
+    "id": "math_train_3018",
+    "group": "wrong plan or misread problem",
+    "why": "Places E=A+(12,5) and F=D+(12,-5) axis-aligned instead of projecting the 5-12-13 right triangle onto hypotenuse 13.",
+    "first_mistake_share": 0.386
+  },
+  {
+    "id": "math_train_174",
+    "group": "loops or never ends",
+    "why": "From x^2+y^2=30 writes bogus x^2=(30+y^2)/2, spirals into wrong algebra, and loops =-sqrt(6)/sqrt(61) to cap.",
+    "first_mistake_share": 0.222
+  },
+  {
+    "id": "math_train_5617",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Every product is right, but adds 700+1620+2800+1750+600+150+80 as 8980 instead of 7700.",
+    "first_mistake_share": 0.757
+  },
+  {
+    "id": "math_train_4815",
+    "group": "wrong plan or misread problem",
+    "why": "Misreads 'at least two distinct powers of 2' as exactly two consecutive powers 2^a+2^b=400 and picks 8+9=17.",
+    "first_mistake_share": 0.051
+  },
+  {
+    "id": "math_train_4008",
+    "group": "loops or never ends",
+    "why": "Drops a digit of 133 (uses 1 and 3 -> 28 instead of 55), enters a fake 3-cycle, and repeats it to cap.",
+    "first_mistake_share": 0.229
+  },
+  {
+    "id": "math_train_1288",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right binomial-square matching plan, but sets constant term a = y^2 + z^2 instead of a = z^2, giving 25 not 16.",
+    "first_mistake_share": 0.443
+  },
+  {
+    "id": "math_train_6483",
+    "group": "wrong plan or misread problem",
+    "why": "Counts 15 handshakes per person (forgetting own-company exclusion) and omits dividing by 2, giving 16*15=240.",
+    "first_mistake_share": 0.168
+  },
+  {
+    "id": "math_train_1026",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Solves quadratic cleanly to t = -14/-9.8 = 1.429 (10/7), then converts 1.429 to the wrong fraction 1 1/4.",
+    "first_mistake_share": 0.986
+  },
+  {
+    "id": "math_train_4406",
+    "group": "loops or never ends",
+    "why": "Rewrites a*w+b as a(w^2+1)+bw, drops terms in the modulus, and loops verbatim on the radical to cap.",
+    "first_mistake_share": 0.174
+  },
+  {
+    "id": "math_train_4165",
+    "group": "loops or never ends",
+    "why": "Rewrites y^4-2y^2+1-4x^4=0 as y^2(y^2-2)+1-4x^4=0 instead of difference of squares, then repeats that line to cap.",
+    "first_mistake_share": 0.136
+  },
+  {
+    "id": "math_train_2942",
+    "group": "wrong plan or misread problem",
+    "why": "Mismodels line-of-sight geometry as opposite-direction travel to building, then converts 100s as 100 minutes.",
+    "first_mistake_share": 0.167
+  },
+  {
+    "id": "math_train_7066",
+    "group": "wrong plan or misread problem",
+    "why": "Brute-forces the 6-factor product with mangled exponents, skips factors, and drops 72x^3 at the end to box 162.",
+    "first_mistake_share": 0.625
+  },
+  {
+    "id": "math_train_5375",
+    "group": "wrong plan or misread problem",
+    "why": "Writes that a 10-digit lcm is 10*10^5=10^6 (6 digits), then subtracts 12-6=6 instead of 12-10+1=3.",
+    "first_mistake_share": 0.192
+  },
+  {
+    "id": "math_train_3897",
+    "group": "loops or never ends",
+    "why": "Valid substitution to 3 = k^2((x/y+y/x)^2) - 2k^2 + k(x/y+y/x), then gets stuck repeating that exact line to cap.",
+    "first_mistake_share": 0.302
+  },
+  {
+    "id": "math_train_5648",
+    "group": "wrong plan or misread problem",
+    "why": "Uses one variable x for both Yan's distance to home and to stadium, gets x=0, then declares the ratio is 1.",
+    "first_mistake_share": 0.097
+  },
+  {
+    "id": "math_train_346",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right plan (2.25 hr and 4.5 hr), but botches converting fractional hours to minutes (2.25->2h30m, 4.5->6h).",
+    "first_mistake_share": 0.22
+  },
+  {
+    "id": "math_train_5305",
+    "group": "wrong plan or misread problem",
+    "why": "Restricts geometric ratio r to integers and forces b=8 for the largest number, missing 964 (r=2/3) and boxing 857.",
+    "first_mistake_share": 0.472
+  },
+  {
+    "id": "math_train_1656",
+    "group": "loops or never ends",
+    "why": "Treats complex z as a real scalar (5z=32 and 3iz=-8i), hits contradiction, and loops re-evaluating it to cap.",
+    "first_mistake_share": 0.071
+  },
+  {
+    "id": "math_train_7133",
+    "group": "loops or never ends",
+    "why": "Uses bogus coordinates E=(1-2\\lambda, 4-2\\lambda), botches intersection algebra, and repeats one equation to cap.",
+    "first_mistake_share": 0.12
+  },
+  {
+    "id": "math_train_6401",
+    "group": "wrong plan or misread problem",
+    "why": "Uses combinations C(7,3)=35 instead of 7^3=343 for ordered 3-letter initials with repeats allowed.",
+    "first_mistake_share": 0.276
+  },
+  {
+    "id": "math_train_6866",
+    "group": "loops or never ends",
+    "why": "Finds wrong roots (70, 250, 430...) and integrates |sin x| for ever-larger angles until hitting the 2,048-token cap.",
+    "first_mistake_share": 0.168
+  },
+  {
+    "id": "math_train_5457",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Converts 956 to base 7 cleanly as 2536_7, then miscounts its 4 digits as 'three digits: 2, 5, and 3'.",
+    "first_mistake_share": 0.907
+  },
+  {
+    "id": "math_train_3419",
+    "group": "an invented fact or formula",
+    "why": "Invents false partial fraction 2/(n+2)-1/(n(n+1)) and claims the infinite harmonic tail equals its first two terms 7/12.",
+    "first_mistake_share": 0.174
+  },
+  {
+    "id": "math_train_3900",
+    "group": "wrong plan or misread problem",
+    "why": "Drops -6kxy when rewriting as (2x-y)^2 and wrongly forces the whole 2-variable quadratic to be one square (Ax+By+C)^2.",
+    "first_mistake_share": 0.101
+  },
+  {
+    "id": "math_train_489",
+    "group": "wrong plan or misread problem",
+    "why": "Gets 225/32>=c, then botches 225/32=15/2, flips c>=8, and boxes only 7 instead of the product 1*2*...*7.",
+    "first_mistake_share": 0.499
+  },
+  {
+    "id": "math_train_6485",
+    "group": "wrong plan or misread problem",
+    "why": "Fails Euclidean division of 9009 by 14014 using k=-1 to claim 9009 mod 14014 = 14014, giving gcd=14014.",
+    "first_mistake_share": 0.726
+  },
+  {
+    "id": "math_train_6227",
+    "group": "loops or never ends",
+    "why": "Factors x=7*2^7*3^2 right, claims exponent 1 of 7 is a multiple of 3, then tests k=2,1,0,-1,-2,... forever to cap.",
+    "first_mistake_share": 0.163
+  },
+  {
+    "id": "math_train_4498",
+    "group": "loops or never ends",
+    "why": "Mismodels P=-1 as choosing six -1s and six 1s, writes 6th powers of all elements, and loops verbatim to cap.",
+    "first_mistake_share": 0.143
+  },
+  {
+    "id": "math_train_2127",
+    "group": "wrong plan or misread problem",
+    "why": "Ignores the 'no right angle turns' constraint in its DP recurrence and fabricates intermediate DP values P(4,4)=5.",
+    "first_mistake_share": 0.43
+  },
+  {
+    "id": "math_train_4075",
+    "group": "an invented fact or formula",
+    "why": "Invents that 1*2+3*4+...+37*38+39 is a telescoping series collapsing to 1+2+...+39, and similarly for B.",
+    "first_mistake_share": 0.201
+  },
+  {
+    "id": "math_train_801",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right plan to 12 - x^2/3 = 0, then forgets to multiply 12 by 3 when clearing the denominator (12 - x^2 = 0).",
+    "first_mistake_share": 0.493
+  },
+  {
+    "id": "math_train_2931",
+    "group": "loops or never ends",
+    "why": "Treats removed triangle ABP as the base, miscomputes its shoelace area as 0, and loops re-evaluating to cap.",
+    "first_mistake_share": 0.185
+  },
+  {
+    "id": "math_train_3362",
+    "group": "wrong plan or misread problem",
+    "why": "Fails to unroll cylinder into a 12x5 rectangle and claims the spiral length equals the base circumference 12.",
+    "first_mistake_share": 0.529
+  },
+  {
+    "id": "math_train_3246",
+    "group": "wrong plan or misread problem",
+    "why": "Claims external tangent is perpendicular to line of centers, gets r=16.01, then copies 0.44 from the [asy] code.",
+    "first_mistake_share": 0.099
+  },
+  {
+    "id": "math_train_2040",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right factorial expansion, but inserts an extra factor of N into the numerator, yielding N/(N+1) instead of 1/(N+1).",
+    "first_mistake_share": 0.713
+  },
+  {
+    "id": "math_train_3139",
+    "group": "wrong plan or misread problem",
+    "why": "Misreads 'A is between P and B' as 'P is between A and B' (AP=x-y), obtaining 3/7 instead of 3:1.",
+    "first_mistake_share": 0.377
+  },
+  {
+    "id": "math_train_4801",
+    "group": "wrong plan or misread problem",
+    "why": "Misreads 0.5\\overline{10} as repeating 3-digit block '001' (0.5+0.001+0.0001+...), giving 500501/999000.",
+    "first_mistake_share": 0.142
+  },
+  {
+    "id": "math_train_3381",
+    "group": "wrong plan or misread problem",
+    "why": "Mismodels distance between crosswalk stripes as hypotenuse sqrt(50^2+15^2) instead of parallelogram altitude 15*40/50.",
+    "first_mistake_share": 0.197
+  },
+  {
+    "id": "math_train_3598",
+    "group": "loops or never ends",
+    "why": "Expands h(100)=1+h(101) step by step, blows past h(128)=7 without stopping, and counts up to h(211) at cap.",
+    "first_mistake_share": 0.415
+  },
+  {
+    "id": "math_train_1051",
+    "group": "loops or never ends",
+    "why": "Misreads marble minimum as Hardy-Ramanujan partition count p(34) instead of 55-34, then loops verbatim to cap.",
+    "first_mistake_share": 0.019
+  },
+  {
+    "id": "math_train_5049",
+    "group": "loops or never ends",
+    "why": "Tests n=1 (14 and 7), wrongly writes gcd(14,7)=1, then loops testing n=2,3,...,26 saying gcd=1 until cap.",
+    "first_mistake_share": 0.114
+  },
+  {
+    "id": "math_train_6896",
+    "group": "loops or never ends",
+    "why": "Invents bogus cross-product identity a x b = a x (c x a), expands determinant, and loops verbatim to cap.",
+    "first_mistake_share": 0.29
+  },
+  {
+    "id": "math_train_4352",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right polynomial long division, but drops +22x when subtracting -11x^2-22x from -11x^2-5x-8 (and adds remainder 2).",
+    "first_mistake_share": 0.589
+  },
+  {
+    "id": "math_train_6541",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right mod-9 plan, but falsely factors 8*10^18 + 1^18 as 8*(10^18 + 1), yielding 7 instead of 0.",
+    "first_mistake_share": 0.246
+  },
+  {
+    "id": "math_train_1781",
+    "group": "wrong plan or misread problem",
+    "why": "Treats the 9 distinct sum values {4..12} as 9 equally likely outcomes out of 36, getting 9/36=1/4 instead of 33/36.",
+    "first_mistake_share": 0.464
+  },
+  {
+    "id": "math_train_3584",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right z=a+bi setup, but flips sign in -3i(-bi)=+3b and mixes real/imaginary terms when grouping.",
+    "first_mistake_share": 0.226
+  },
+  {
+    "id": "math_train_3583",
+    "group": "wrong plan or misread problem",
+    "why": "Assumes p(x) is quadratic (it must be cubic), botches algebra, and boxes p(x)=0 while admitting it fails.",
+    "first_mistake_share": 0.072
+  },
+  {
+    "id": "math_train_4489",
+    "group": "an invented fact or formula",
+    "why": "Claims a_n=11a_{n-1}-n is an arithmetic sequence with common difference -11, then boxes a_1=0 despite checking a_2=-2.",
+    "first_mistake_share": 0.31
+  },
+  {
+    "id": "math_train_4486",
+    "group": "an invented fact or formula",
+    "why": "Sets up log triangle inequalities right, then invents 'log is <= itself' to flip log(900)>log(n) into n>=900.",
+    "first_mistake_share": 0.386
+  },
+  {
+    "id": "math_train_268",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right completing-the-square plan, but after dividing by 4 factors x^2/4+2x+1 wrongly as (x/2+1)^2.",
+    "first_mistake_share": 0.407
+  },
+  {
+    "id": "math_train_3871",
+    "group": "wrong plan or misread problem",
+    "why": "Misreads ellipse semi-axes from [asy] as 2 and 3 (not 2 and 6), gets c^2=-5, and claims distance between foci is 2a=4.",
+    "first_mistake_share": 0.057
+  },
+  {
+    "id": "math_train_1249",
+    "group": "wrong plan or misread problem",
+    "why": "States x-axis is y=0, then immediately substitutes x=0 instead of y=0 to output the y-intercept (0,4).",
+    "first_mistake_share": 0.181
+  },
+  {
+    "id": "math_train_2674",
+    "group": "an invented fact or formula",
+    "why": "Invents hexagon circumradius r=a/(2*sqrt(3)) and apothem d=r/2, then hallucinates radical cancellations to get 6.",
+    "first_mistake_share": 0.202
+  },
+  {
+    "id": "math_train_4540",
+    "group": "loops or never ends",
+    "why": "Drops -4y^2 when completing the square on 4x^2+8xy+5y^2=1, mis-factors, and loops near the 2,048-token cap.",
+    "first_mistake_share": 0.084
+  },
+  {
+    "id": "math_train_5431",
+    "group": "wrong plan or misread problem",
+    "why": "Counts base-10 trailing zeroes of 100! (24) and claims base-9 trailing zeroes of 10! equal base-10 trailing zeroes.",
+    "first_mistake_share": 0.186
+  },
+  {
+    "id": "math_train_4596",
+    "group": "an invented fact or formula",
+    "why": "Uses false cube expansion (u+v)^3=u^3+v^3+3uv (missing u+v), drops 20, and turns decimal 6.814 into 6-sqrt(814).",
+    "first_mistake_share": 0.101
+  },
+  {
+    "id": "math_train_2282",
+    "group": "loops or never ends",
+    "why": "Divides 45/4=11.25 (forgetting center J is shared 4 times), tries A=1..J=9, and loops the exact same try to cap.",
+    "first_mistake_share": 0.224
+  },
+  {
+    "id": "math_train_6666",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right fraction-simplification plan, but mis-factors 9999 as divisible by 37 and divides 9999/111=9 (not 9999/111).",
+    "first_mistake_share": 0.261
+  },
+  {
+    "id": "math_train_6839",
+    "group": "loops or never ends",
+    "why": "Sign slip isolating c, confuses variable b with quadratic coeff, invents a 0/8abc cosine formula, and loops to cap.",
+    "first_mistake_share": 0.072
+  },
+  {
+    "id": "math_train_6207",
+    "group": "wrong plan or misread problem",
+    "why": "Assumes all 30 students take equal candy (30x=150 -> x=5) instead of giving 29 students 1 each to maximize one.",
+    "first_mistake_share": 0.481
+  },
+  {
+    "id": "math_train_2224",
+    "group": "wrong plan or misread problem",
+    "why": "Sums overcounted per-digit counts (using 9*9*8*7=4536 eight times) to get 504%, then shifts the decimal to 50.4.",
+    "first_mistake_share": 0.302
+  },
+  {
+    "id": "math_train_3636",
+    "group": "wrong plan or misread problem",
+    "why": "Falsely claims x=-1 is a root of x^3+x+1 and factors it as (x+1)(x^2-x+1), then also miscomputes its roots.",
+    "first_mistake_share": 0.17
+  },
+  {
+    "id": "math_train_3685",
+    "group": "an invented fact or formula",
+    "why": "Invents sqrt(5)=sqrt(2+(sqrt(2))^2) and sqrt(7)=sqrt(2+3+(sqrt(2))^2) to claim minimal polynomial has degree 4.",
+    "first_mistake_share": 0.205
+  },
+  {
+    "id": "math_train_6184",
+    "group": "loops or never ends",
+    "why": "Sums digits of 1821 to 12, says 12 is not divisible by 3, invents a mod-7 rule, and loops verbatim to cap.",
+    "first_mistake_share": 0.08
+  },
+  {
+    "id": "math_train_3581",
+    "group": "wrong plan or misread problem",
+    "why": "Avoids Vieta for brute-force roots, completes square wrong (+9/4 not +9/16), mangles cube expansions, and boxes 9.6.",
+    "first_mistake_share": 0.045
+  },
+  {
+    "id": "math_train_3864",
+    "group": "wrong plan or misread problem",
+    "why": "Never evaluates P(2) for the 3rd equation and turns P(1)=P(0)+P(1)+P(2) into P(1)=2P(1)+2P(2), yielding P(x)=1.",
+    "first_mistake_share": 0.447
+  },
+  {
+    "id": "math_train_3462",
+    "group": "an invented fact or formula",
+    "why": "Assumes arbitrary sequence is arithmetic (S_n=n(a_1+a_n)/2) and guesses a_n=n/(n-1) claiming 1/(1-1)=1.",
+    "first_mistake_share": 0.073
+  },
+  {
+    "id": "math_train_4692",
+    "group": "one arithmetic or algebra slip in an otherwise right plan",
+    "why": "Right congruence range 985<=22k<=9984, but divides 9984/22 as 454.36 instead of 453.82, picking 5-digit 10003.",
+    "first_mistake_share": 0.487
+  },
+  {
+    "id": "math_train_3350",
+    "group": "wrong plan or misread problem",
+    "why": "Misreads vertex-centered circle as centered at (5,5) inside the square and writes union area = 100 - 100pi.",
+    "first_mistake_share": 0.323
+  },
+  {
+    "id": "math_train_2888",
+    "group": "an invented fact or formula",
+    "why": "Miscomputes arc length and invents cone-from-sector formulas h=r(1-cos(theta/2)) and l=r*sin(theta/2).",
+    "first_mistake_share": 0.236
+  },
+  {
+    "id": "math_train_3217",
+    "group": "loops or never ends",
+    "why": "Cancels (x-10) wrongly to get y=0, gets AD=0, tries changing the ratio to 1:2, and loops verbatim to cap.",
+    "first_mistake_share": 0.121
+  },
+  {
+    "id": "math_train_3290",
+    "group": "wrong plan or misread problem",
+    "why": "Ignores all glued/hidden faces between the 10 unit cubes and simply outputs 10*6=60.",
+    "first_mistake_share": 0.332
+  }
+]

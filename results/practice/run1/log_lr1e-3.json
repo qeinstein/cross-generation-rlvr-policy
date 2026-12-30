@@ -1,0 +1,1602 @@
+[
+ {
+  "step": 1,
+  "right": 23.63,
+  "easy": 37.5,
+  "hard": 9.77,
+  "tokens": 250.6,
+  "cut off": 3.5,
+  "used": 296,
+  "gradient": 0.0063326214246977215,
+  "engine against trainer": 0.0022,
+  "seconds": [
+   73,
+   1,
+   67
+  ]
+ },
+ {
+  "step": 2,
+  "right": 18.16,
+  "easy": 30.08,
+  "hard": 6.25,
+  "tokens": 278.8,
+  "cut off": 4.9,
+  "used": 264,
+  "gradient": 0.0063874397762603,
+  "engine against trainer": 0.002,
+  "seconds": [
+   90,
+   0,
+   60
+  ]
+ },
+ {
+  "step": 3,
+  "right": 22.85,
+  "easy": 30.08,
+  "hard": 15.62,
+  "tokens": 230.8,
+  "cut off": 2.3,
+  "used": 328,
+  "gradient": 0.005686646555735875,
+  "engine against trainer": 0.002,
+  "seconds": [
+   80,
+   0,
+   71
+  ]
+ },
+ {
+  "step": 4,
+  "right": 25.2,
+  "easy": 37.5,
+  "hard": 12.89,
+  "tokens": 249.7,
+  "cut off": 3.5,
+  "used": 360,
+  "gradient": 0.005881346518086735,
+  "engine against trainer": 0.002,
+  "seconds": [
+   80,
+   0,
+   78
+  ]
+ },
+ {
+  "step": 5,
+  "right": 37.5,
+  "easy": 51.56,
+  "hard": 23.44,
+  "tokens": 240.6,
+  "cut off": 3.1,
+  "used": 360,
+  "gradient": 0.00886520260161493,
+  "engine against trainer": 0.0015,
+  "seconds": [
+   82,
+   0,
+   74
+  ]
+ },
+ {
+  "step": 6,
+  "right": 41.8,
+  "easy": 58.98,
+  "hard": 24.61,
+  "tokens": 283.6,
+  "cut off": 2.1,
+  "used": 344,
+  "gradient": 0.006259876855856222,
+  "engine against trainer": 0.0012,
+  "seconds": [
+   86,
+   0,
+   82
+  ]
+ },
+ {
+  "step": 7,
+  "right": 50.39,
+  "easy": 69.92,
+  "hard": 30.86,
+  "tokens": 294.4,
+  "cut off": 1.4,
+  "used": 392,
+  "gradient": 0.004742201166614475,
+  "engine against trainer": 0.001,
+  "seconds": [
+   88,
+   0,
+   111
+  ]
+ },
+ {
+  "step": 8,
+  "right": 47.85,
+  "easy": 66.8,
+  "hard": 28.91,
+  "tokens": 320.6,
+  "cut off": 2.7,
+  "used": 336,
+  "gradient": 0.006524648342113831,
+  "engine against trainer": 0.001,
+  "seconds": [
+   94,
+   0,
+   86
+  ]
+ },
+ {
+  "step": 9,
+  "right": 53.52,
+  "easy": 71.88,
+  "hard": 35.16,
+  "tokens": 291.7,
+  "cut off": 0.8,
+  "used": 320,
+  "gradient": 0.006815930142219453,
+  "engine against trainer": 0.001,
+  "seconds": [
+   85,
+   0,
+   85
+  ]
+ },
+ {
+  "step": 10,
+  "right": 54.1,
+  "easy": 70.7,
+  "hard": 37.5,
+  "tokens": 287.0,
+  "cut off": 1.0,
+  "used": 304,
+  "gradient": 0.007642724298620369,
+  "engine against trainer": 0.001,
+  "seconds": [
+   86,
+   0,
+   85
+  ]
+ },
+ {
+  "step": 11,
+  "right": 55.47,
+  "easy": 75.39,
+  "hard": 35.55,
+  "tokens": 292.8,
+  "cut off": 2.1,
+  "used": 264,
+  "gradient": 0.011101737982591252,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   90,
+   0,
+   63
+  ]
+ },
+ {
+  "step": 12,
+  "right": 52.93,
+  "easy": 78.52,
+  "hard": 27.34,
+  "tokens": 283.7,
+  "cut off": 1.6,
+  "used": 280,
+  "gradient": 0.009930062849443737,
+  "engine against trainer": 0.001,
+  "seconds": [
+   84,
+   0,
+   69
+  ]
+ },
+ {
+  "step": 13,
+  "right": 57.03,
+  "easy": 80.47,
+  "hard": 33.59,
+  "tokens": 288.4,
+  "cut off": 2.3,
+  "used": 208,
+  "gradient": 0.011393419925484044,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   87,
+   0,
+   57
+  ]
+ },
+ {
+  "step": 14,
+  "right": 64.65,
+  "easy": 79.69,
+  "hard": 49.61,
+  "tokens": 259.8,
+  "cut off": 1.6,
+  "used": 288,
+  "gradient": 0.012456804051789335,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   78,
+   0,
+   67
+  ]
+ },
+ {
+  "step": 15,
+  "right": 63.67,
+  "easy": 82.81,
+  "hard": 44.53,
+  "tokens": 261.0,
+  "cut off": 2.3,
+  "used": 176,
+  "gradient": 0.016343167370530064,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   85,
+   0,
+   42
+  ]
+ },
+ {
+  "step": 16,
+  "right": 63.28,
+  "easy": 85.55,
+  "hard": 41.02,
+  "tokens": 268.9,
+  "cut off": 2.5,
+  "used": 208,
+  "gradient": 0.012104153458596733,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   83,
+   0,
+   56
+  ]
+ },
+ {
+  "step": 17,
+  "right": 61.13,
+  "easy": 84.77,
+  "hard": 37.5,
+  "tokens": 266.0,
+  "cut off": 1.8,
+  "used": 240,
+  "gradient": 0.011409553238039756,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   85,
+   0,
+   62
+  ]
+ },
+ {
+  "step": 18,
+  "right": 70.31,
+  "easy": 86.72,
+  "hard": 53.91,
+  "tokens": 239.7,
+  "cut off": 1.2,
+  "used": 248,
+  "gradient": 0.015528945886319447,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   74,
+   0,
+   55
+  ]
+ },
+ {
+  "step": 19,
+  "right": 62.3,
+  "easy": 74.22,
+  "hard": 50.39,
+  "tokens": 277.2,
+  "cut off": 3.7,
+  "used": 264,
+  "gradient": 0.014042212655086135,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   86,
+   0,
+   68
+  ]
+ },
+ {
+  "step": 20,
+  "right": 63.67,
+  "easy": 86.33,
+  "hard": 41.02,
+  "tokens": 280.9,
+  "cut off": 2.1,
+  "used": 208,
+  "gradient": 0.01891528426721384,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   82,
+   0,
+   63
+  ]
+ },
+ {
+  "step": 21,
+  "right": 58.98,
+  "easy": 85.16,
+  "hard": 32.81,
+  "tokens": 300.4,
+  "cut off": 4.1,
+  "used": 232,
+  "gradient": 0.016368290746453375,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   91,
+   0,
+   69
+  ]
+ },
+ {
+  "step": 22,
+  "right": 65.82,
+  "easy": 94.92,
+  "hard": 36.72,
+  "tokens": 314.5,
+  "cut off": 5.3,
+  "used": 168,
+  "gradient": 0.01868777969211107,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   97,
+   0,
+   52
+  ]
+ },
+ {
+  "step": 23,
+  "right": 67.97,
+  "easy": 92.19,
+  "hard": 43.75,
+  "tokens": 334.0,
+  "cut off": 5.3,
+  "used": 224,
+  "gradient": 0.01651331996539215,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   103,
+   0,
+   73
+  ]
+ },
+ {
+  "step": 24,
+  "right": 62.3,
+  "easy": 88.28,
+  "hard": 36.33,
+  "tokens": 341.9,
+  "cut off": 4.5,
+  "used": 216,
+  "gradient": 0.013627760543530078,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   106,
+   0,
+   87
+  ]
+ },
+ {
+  "step": 25,
+  "right": 69.34,
+  "easy": 91.41,
+  "hard": 47.27,
+  "tokens": 333.7,
+  "cut off": 7.2,
+  "used": 184,
+  "gradient": 0.017540757883300673,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   103,
+   0,
+   68
+  ]
+ },
+ {
+  "step": 26,
+  "right": 66.8,
+  "easy": 85.94,
+  "hard": 47.66,
+  "tokens": 325.9,
+  "cut off": 3.9,
+  "used": 224,
+  "gradient": 0.018073102349007674,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   103,
+   0,
+   68
+  ]
+ },
+ {
+  "step": 27,
+  "right": 61.72,
+  "easy": 83.2,
+  "hard": 40.23,
+  "tokens": 314.4,
+  "cut off": 5.9,
+  "used": 216,
+  "gradient": 0.021897669780836862,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   98,
+   0,
+   62
+  ]
+ },
+ {
+  "step": 28,
+  "right": 64.45,
+  "easy": 77.34,
+  "hard": 51.56,
+  "tokens": 322.1,
+  "cut off": 4.7,
+  "used": 240,
+  "gradient": 0.01947501317661181,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   102,
+   0,
+   72
+  ]
+ },
+ {
+  "step": 29,
+  "right": 63.87,
+  "easy": 78.91,
+  "hard": 48.83,
+  "tokens": 339.7,
+  "cut off": 4.9,
+  "used": 240,
+  "gradient": 0.022621550192910893,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   104,
+   0,
+   72
+  ]
+ },
+ {
+  "step": 30,
+  "right": 67.58,
+  "easy": 75.0,
+  "hard": 60.16,
+  "tokens": 363.9,
+  "cut off": 6.4,
+  "used": 208,
+  "gradient": 0.01864294930575754,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   109,
+   0,
+   69
+  ]
+ },
+ {
+  "step": 31,
+  "right": 64.45,
+  "easy": 80.08,
+  "hard": 48.83,
+  "tokens": 395.2,
+  "cut off": 10.7,
+  "used": 232,
+  "gradient": 0.01422396220373117,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   124,
+   0,
+   84
+  ]
+ },
+ {
+  "step": 32,
+  "right": 68.75,
+  "easy": 86.33,
+  "hard": 51.17,
+  "tokens": 421.6,
+  "cut off": 7.4,
+  "used": 264,
+  "gradient": 0.012469712853109062,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   128,
+   0,
+   110
+  ]
+ },
+ {
+  "step": 33,
+  "right": 75.2,
+  "easy": 87.89,
+  "hard": 62.5,
+  "tokens": 398.0,
+  "cut off": 5.9,
+  "used": 224,
+  "gradient": 0.012929243745546973,
+  "engine against trainer": 0.0006,
+  "seconds": [
+   121,
+   0,
+   97
+  ]
+ },
+ {
+  "step": 34,
+  "right": 72.27,
+  "easy": 86.72,
+  "hard": 57.81,
+  "tokens": 390.6,
+  "cut off": 7.6,
+  "used": 208,
+  "gradient": 0.013799102847261964,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   120,
+   0,
+   89
+  ]
+ },
+ {
+  "step": 35,
+  "right": 60.55,
+  "easy": 82.81,
+  "hard": 38.28,
+  "tokens": 433.4,
+  "cut off": 8.6,
+  "used": 216,
+  "gradient": 0.013135822326430013,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   134,
+   0,
+   93
+  ]
+ },
+ {
+  "step": 36,
+  "right": 63.09,
+  "easy": 80.47,
+  "hard": 45.7,
+  "tokens": 448.3,
+  "cut off": 12.1,
+  "used": 224,
+  "gradient": 0.012462412181795264,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   153,
+   0,
+   92
+  ]
+ },
+ {
+  "step": 37,
+  "right": 68.16,
+  "easy": 77.34,
+  "hard": 58.98,
+  "tokens": 417.1,
+  "cut off": 6.4,
+  "used": 264,
+  "gradient": 0.011608846004707017,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   127,
+   0,
+   111
+  ]
+ },
+ {
+  "step": 38,
+  "right": 72.85,
+  "easy": 89.84,
+  "hard": 55.86,
+  "tokens": 399.3,
+  "cut off": 8.4,
+  "used": 232,
+  "gradient": 0.01543641488222419,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   121,
+   0,
+   82
+  ]
+ },
+ {
+  "step": 39,
+  "right": 70.51,
+  "easy": 80.08,
+  "hard": 60.94,
+  "tokens": 432.4,
+  "cut off": 5.9,
+  "used": 208,
+  "gradient": 0.01457245529944037,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   131,
+   0,
+   88
+  ]
+ },
+ {
+  "step": 40,
+  "right": 70.7,
+  "easy": 72.66,
+  "hard": 68.75,
+  "tokens": 417.4,
+  "cut off": 4.5,
+  "used": 216,
+  "gradient": 0.01155299674598272,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   122,
+   0,
+   90
+  ]
+ },
+ {
+  "step": 41,
+  "right": 66.41,
+  "easy": 79.69,
+  "hard": 53.12,
+  "tokens": 464.4,
+  "cut off": 9.8,
+  "used": 264,
+  "gradient": 0.010870740858286779,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   140,
+   0,
+   119
+  ]
+ },
+ {
+  "step": 42,
+  "right": 68.55,
+  "easy": 84.77,
+  "hard": 52.34,
+  "tokens": 433.5,
+  "cut off": 6.6,
+  "used": 224,
+  "gradient": 0.014009357040553371,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   132,
+   0,
+   86
+  ]
+ },
+ {
+  "step": 43,
+  "right": 70.7,
+  "easy": 81.64,
+  "hard": 59.77,
+  "tokens": 444.3,
+  "cut off": 7.0,
+  "used": 176,
+  "gradient": 0.01418921289099006,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   137,
+   0,
+   79
+  ]
+ },
+ {
+  "step": 44,
+  "right": 74.22,
+  "easy": 83.98,
+  "hard": 64.45,
+  "tokens": 425.8,
+  "cut off": 6.4,
+  "used": 232,
+  "gradient": 0.013459560625470287,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   126,
+   0,
+   90
+  ]
+ },
+ {
+  "step": 45,
+  "right": 68.55,
+  "easy": 82.42,
+  "hard": 54.69,
+  "tokens": 443.8,
+  "cut off": 7.8,
+  "used": 208,
+  "gradient": 0.011886491874391576,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   133,
+   0,
+   93
+  ]
+ },
+ {
+  "step": 46,
+  "right": 65.82,
+  "easy": 79.69,
+  "hard": 51.95,
+  "tokens": 491.6,
+  "cut off": 8.2,
+  "used": 272,
+  "gradient": 0.010810864524363594,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   152,
+   0,
+   128
+  ]
+ },
+ {
+  "step": 47,
+  "right": 70.7,
+  "easy": 82.42,
+  "hard": 58.98,
+  "tokens": 419.5,
+  "cut off": 4.3,
+  "used": 224,
+  "gradient": 0.013402263520834626,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   122,
+   0,
+   92
+  ]
+ },
+ {
+  "step": 48,
+  "right": 64.84,
+  "easy": 86.33,
+  "hard": 43.36,
+  "tokens": 453.2,
+  "cut off": 7.0,
+  "used": 200,
+  "gradient": 0.012862040900388599,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   136,
+   0,
+   86
+  ]
+ },
+ {
+  "step": 49,
+  "right": 64.45,
+  "easy": 86.72,
+  "hard": 42.19,
+  "tokens": 484.4,
+  "cut off": 13.7,
+  "used": 200,
+  "gradient": 0.013986467714106226,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   146,
+   0,
+   83
+  ]
+ },
+ {
+  "step": 50,
+  "right": 68.55,
+  "easy": 86.33,
+  "hard": 50.78,
+  "tokens": 451.5,
+  "cut off": 6.8,
+  "used": 224,
+  "gradient": 0.013720896331943235,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   135,
+   0,
+   91
+  ]
+ },
+ {
+  "step": 51,
+  "right": 64.06,
+  "easy": 80.47,
+  "hard": 47.66,
+  "tokens": 499.7,
+  "cut off": 11.5,
+  "used": 232,
+  "gradient": 0.011721888882118801,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   167,
+   0,
+   112
+  ]
+ },
+ {
+  "step": 52,
+  "right": 71.48,
+  "easy": 89.06,
+  "hard": 53.91,
+  "tokens": 465.7,
+  "cut off": 8.6,
+  "used": 192,
+  "gradient": 0.01249290340666223,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   139,
+   0,
+   89
+  ]
+ },
+ {
+  "step": 53,
+  "right": 70.7,
+  "easy": 85.94,
+  "hard": 55.47,
+  "tokens": 457.9,
+  "cut off": 7.4,
+  "used": 264,
+  "gradient": 0.01244586550553877,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   142,
+   0,
+   116
+  ]
+ },
+ {
+  "step": 54,
+  "right": 69.34,
+  "easy": 88.67,
+  "hard": 50.0,
+  "tokens": 501.0,
+  "cut off": 12.5,
+  "used": 224,
+  "gradient": 0.01204472848425652,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   162,
+   0,
+   107
+  ]
+ },
+ {
+  "step": 55,
+  "right": 79.88,
+  "easy": 93.75,
+  "hard": 66.02,
+  "tokens": 451.8,
+  "cut off": 6.6,
+  "used": 192,
+  "gradient": 0.013462766953507836,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   132,
+   0,
+   88
+  ]
+ },
+ {
+  "step": 56,
+  "right": 67.38,
+  "easy": 89.45,
+  "hard": 45.31,
+  "tokens": 487.1,
+  "cut off": 10.5,
+  "used": 144,
+  "gradient": 0.013376212232583576,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   155,
+   0,
+   67
+  ]
+ },
+ {
+  "step": 57,
+  "right": 68.36,
+  "easy": 87.5,
+  "hard": 49.22,
+  "tokens": 474.9,
+  "cut off": 10.7,
+  "used": 208,
+  "gradient": 0.010609854236668739,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   145,
+   0,
+   99
+  ]
+ },
+ {
+  "step": 58,
+  "right": 66.41,
+  "easy": 87.5,
+  "hard": 45.31,
+  "tokens": 504.6,
+  "cut off": 9.2,
+  "used": 200,
+  "gradient": 0.012664204998487059,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   169,
+   0,
+   87
+  ]
+ },
+ {
+  "step": 59,
+  "right": 68.75,
+  "easy": 90.62,
+  "hard": 46.88,
+  "tokens": 505.9,
+  "cut off": 11.9,
+  "used": 192,
+  "gradient": 0.013109423982559107,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   175,
+   0,
+   94
+  ]
+ },
+ {
+  "step": 60,
+  "right": 65.82,
+  "easy": 85.94,
+  "hard": 45.7,
+  "tokens": 507.6,
+  "cut off": 10.0,
+  "used": 192,
+  "gradient": 0.01267063316389437,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   163,
+   0,
+   91
+  ]
+ },
+ {
+  "step": 61,
+  "right": 74.8,
+  "easy": 91.8,
+  "hard": 57.81,
+  "tokens": 488.8,
+  "cut off": 11.9,
+  "used": 168,
+  "gradient": 0.014073647838506008,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   160,
+   0,
+   78
+  ]
+ },
+ {
+  "step": 62,
+  "right": 74.02,
+  "easy": 93.36,
+  "hard": 54.69,
+  "tokens": 483.3,
+  "cut off": 10.9,
+  "used": 232,
+  "gradient": 0.012229062680026647,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   153,
+   0,
+   103
+  ]
+ },
+ {
+  "step": 63,
+  "right": 75.59,
+  "easy": 89.06,
+  "hard": 62.11,
+  "tokens": 462.5,
+  "cut off": 8.6,
+  "used": 160,
+  "gradient": 0.014271447685701441,
+  "engine against trainer": 0.0006,
+  "seconds": [
+   142,
+   0,
+   73
+  ]
+ },
+ {
+  "step": 64,
+  "right": 71.29,
+  "easy": 83.98,
+  "hard": 58.59,
+  "tokens": 441.2,
+  "cut off": 4.1,
+  "used": 224,
+  "gradient": 0.013713597593617137,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   129,
+   0,
+   87
+  ]
+ },
+ {
+  "step": 65,
+  "right": 74.02,
+  "easy": 90.23,
+  "hard": 57.81,
+  "tokens": 485.2,
+  "cut off": 8.0,
+  "used": 192,
+  "gradient": 0.013629078573648938,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   147,
+   0,
+   85
+  ]
+ },
+ {
+  "step": 66,
+  "right": 65.43,
+  "easy": 89.06,
+  "hard": 41.8,
+  "tokens": 473.2,
+  "cut off": 9.2,
+  "used": 160,
+  "gradient": 0.013100955754350238,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   148,
+   0,
+   73
+  ]
+ },
+ {
+  "step": 67,
+  "right": 70.51,
+  "easy": 87.5,
+  "hard": 53.52,
+  "tokens": 498.5,
+  "cut off": 7.4,
+  "used": 232,
+  "gradient": 0.011206601694942912,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   160,
+   0,
+   106
+  ]
+ },
+ {
+  "step": 68,
+  "right": 71.48,
+  "easy": 85.94,
+  "hard": 57.03,
+  "tokens": 486.4,
+  "cut off": 8.8,
+  "used": 248,
+  "gradient": 0.010645316890709113,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   147,
+   0,
+   115
+  ]
+ },
+ {
+  "step": 69,
+  "right": 67.58,
+  "easy": 85.16,
+  "hard": 50.0,
+  "tokens": 474.4,
+  "cut off": 8.6,
+  "used": 176,
+  "gradient": 0.013482025748332937,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   143,
+   0,
+   85
+  ]
+ },
+ {
+  "step": 70,
+  "right": 74.22,
+  "easy": 88.67,
+  "hard": 59.77,
+  "tokens": 458.1,
+  "cut off": 6.2,
+  "used": 168,
+  "gradient": 0.013911928080367068,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   140,
+   0,
+   76
+  ]
+ },
+ {
+  "step": 71,
+  "right": 68.75,
+  "easy": 87.5,
+  "hard": 50.0,
+  "tokens": 504.0,
+  "cut off": 12.5,
+  "used": 216,
+  "gradient": 0.012502738126149066,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   165,
+   0,
+   95
+  ]
+ },
+ {
+  "step": 72,
+  "right": 70.51,
+  "easy": 87.89,
+  "hard": 53.12,
+  "tokens": 486.5,
+  "cut off": 7.4,
+  "used": 200,
+  "gradient": 0.012557833012983731,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   152,
+   0,
+   96
+  ]
+ },
+ {
+  "step": 73,
+  "right": 66.41,
+  "easy": 82.81,
+  "hard": 50.0,
+  "tokens": 487.2,
+  "cut off": 9.4,
+  "used": 184,
+  "gradient": 0.012358315101923353,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   151,
+   0,
+   85
+  ]
+ },
+ {
+  "step": 74,
+  "right": 70.31,
+  "easy": 86.72,
+  "hard": 53.91,
+  "tokens": 458.2,
+  "cut off": 9.8,
+  "used": 168,
+  "gradient": 0.014340634677863649,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   143,
+   0,
+   78
+  ]
+ },
+ {
+  "step": 75,
+  "right": 72.85,
+  "easy": 84.38,
+  "hard": 61.33,
+  "tokens": 451.9,
+  "cut off": 8.6,
+  "used": 216,
+  "gradient": 0.012964994695832415,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   133,
+   0,
+   88
+  ]
+ },
+ {
+  "step": 76,
+  "right": 71.29,
+  "easy": 89.84,
+  "hard": 52.73,
+  "tokens": 445.6,
+  "cut off": 8.2,
+  "used": 176,
+  "gradient": 0.01434265880400658,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   133,
+   0,
+   77
+  ]
+ },
+ {
+  "step": 77,
+  "right": 75.59,
+  "easy": 90.23,
+  "hard": 60.94,
+  "tokens": 404.3,
+  "cut off": 3.7,
+  "used": 216,
+  "gradient": 0.014297337571871495,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   118,
+   0,
+   86
+  ]
+ },
+ {
+  "step": 78,
+  "right": 64.06,
+  "easy": 78.91,
+  "hard": 49.22,
+  "tokens": 438.4,
+  "cut off": 4.7,
+  "used": 224,
+  "gradient": 0.013197373638692724,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   130,
+   0,
+   99
+  ]
+ },
+ {
+  "step": 79,
+  "right": 71.88,
+  "easy": 85.94,
+  "hard": 57.81,
+  "tokens": 427.3,
+  "cut off": 5.3,
+  "used": 192,
+  "gradient": 0.01321056421771068,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   132,
+   0,
+   84
+  ]
+ },
+ {
+  "step": 80,
+  "right": 71.68,
+  "easy": 85.16,
+  "hard": 58.2,
+  "tokens": 434.6,
+  "cut off": 4.1,
+  "used": 248,
+  "gradient": 0.01121553071530629,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   128,
+   0,
+   106
+  ]
+ },
+ {
+  "step": 81,
+  "right": 78.91,
+  "easy": 86.33,
+  "hard": 71.48,
+  "tokens": 373.7,
+  "cut off": 2.3,
+  "used": 176,
+  "gradient": 0.014967205307500724,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   110,
+   0,
+   67
+  ]
+ },
+ {
+  "step": 82,
+  "right": 77.54,
+  "easy": 87.5,
+  "hard": 67.58,
+  "tokens": 396.0,
+  "cut off": 4.3,
+  "used": 144,
+  "gradient": 0.015454411130146813,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   115,
+   0,
+   55
+  ]
+ },
+ {
+  "step": 83,
+  "right": 77.93,
+  "easy": 88.28,
+  "hard": 67.58,
+  "tokens": 384.5,
+  "cut off": 5.1,
+  "used": 176,
+  "gradient": 0.014008668086695052,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   116,
+   0,
+   71
+  ]
+ },
+ {
+  "step": 84,
+  "right": 73.44,
+  "easy": 90.62,
+  "hard": 56.25,
+  "tokens": 380.5,
+  "cut off": 4.9,
+  "used": 184,
+  "gradient": 0.014979160925562335,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   115,
+   0,
+   66
+  ]
+ },
+ {
+  "step": 85,
+  "right": 70.12,
+  "easy": 86.72,
+  "hard": 53.52,
+  "tokens": 392.2,
+  "cut off": 2.3,
+  "used": 224,
+  "gradient": 0.01456202769643858,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   116,
+   0,
+   90
+  ]
+ },
+ {
+  "step": 86,
+  "right": 71.88,
+  "easy": 89.45,
+  "hard": 54.3,
+  "tokens": 381.4,
+  "cut off": 2.5,
+  "used": 216,
+  "gradient": 0.01324716588711829,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   109,
+   0,
+   85
+  ]
+ },
+ {
+  "step": 87,
+  "right": 74.61,
+  "easy": 88.67,
+  "hard": 60.55,
+  "tokens": 377.9,
+  "cut off": 4.3,
+  "used": 256,
+  "gradient": 0.011302891739068103,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   109,
+   0,
+   95
+  ]
+ },
+ {
+  "step": 88,
+  "right": 75.2,
+  "easy": 85.16,
+  "hard": 65.23,
+  "tokens": 337.8,
+  "cut off": 0.4,
+  "used": 168,
+  "gradient": 0.01802907733759622,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   94,
+   0,
+   62
+  ]
+ },
+ {
+  "step": 89,
+  "right": 76.37,
+  "easy": 95.7,
+  "hard": 57.03,
+  "tokens": 394.0,
+  "cut off": 4.9,
+  "used": 176,
+  "gradient": 0.013355670780801314,
+  "engine against trainer": 0.0007,
+  "seconds": [
+   115,
+   0,
+   79
+  ]
+ },
+ {
+  "step": 90,
+  "right": 69.34,
+  "easy": 80.86,
+  "hard": 57.81,
+  "tokens": 364.6,
+  "cut off": 2.1,
+  "used": 248,
+  "gradient": 0.015417270868303983,
+  "engine against trainer": 0.001,
+  "seconds": [
+   108,
+   0,
+   83
+  ]
+ },
+ {
+  "step": 91,
+  "right": 74.41,
+  "easy": 89.45,
+  "hard": 59.38,
+  "tokens": 372.7,
+  "cut off": 2.5,
+  "used": 184,
+  "gradient": 0.01509793944090654,
+  "engine against trainer": 0.001,
+  "seconds": [
+   109,
+   0,
+   72
+  ]
+ },
+ {
+  "step": 92,
+  "right": 67.19,
+  "easy": 91.8,
+  "hard": 42.58,
+  "tokens": 399.6,
+  "cut off": 4.5,
+  "used": 176,
+  "gradient": 0.015563997620845245,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   129,
+   0,
+   74
+  ]
+ },
+ {
+  "step": 93,
+  "right": 72.85,
+  "easy": 80.08,
+  "hard": 65.62,
+  "tokens": 354.0,
+  "cut off": 1.2,
+  "used": 248,
+  "gradient": 0.014009207697327572,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   106,
+   0,
+   94
+  ]
+ },
+ {
+  "step": 94,
+  "right": 72.85,
+  "easy": 90.62,
+  "hard": 55.08,
+  "tokens": 367.1,
+  "cut off": 4.3,
+  "used": 216,
+  "gradient": 0.012557085500399686,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   109,
+   0,
+   90
+  ]
+ },
+ {
+  "step": 95,
+  "right": 70.9,
+  "easy": 91.8,
+  "hard": 50.0,
+  "tokens": 351.5,
+  "cut off": 2.5,
+  "used": 192,
+  "gradient": 0.015672587232859615,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   104,
+   0,
+   72
+  ]
+ },
+ {
+  "step": 96,
+  "right": 74.02,
+  "easy": 89.84,
+  "hard": 58.2,
+  "tokens": 350.7,
+  "cut off": 1.8,
+  "used": 168,
+  "gradient": 0.017079464186316354,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   101,
+   0,
+   67
+  ]
+ },
+ {
+  "step": 97,
+  "right": 69.92,
+  "easy": 85.16,
+  "hard": 54.69,
+  "tokens": 352.5,
+  "cut off": 2.9,
+  "used": 184,
+  "gradient": 0.016456939552619603,
+  "engine against trainer": 0.001,
+  "seconds": [
+   104,
+   0,
+   68
+  ]
+ },
+ {
+  "step": 98,
+  "right": 74.61,
+  "easy": 85.55,
+  "hard": 63.67,
+  "tokens": 324.5,
+  "cut off": 1.8,
+  "used": 216,
+  "gradient": 0.017210464709440532,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   97,
+   0,
+   74
+  ]
+ },
+ {
+  "step": 99,
+  "right": 75.0,
+  "easy": 87.5,
+  "hard": 62.5,
+  "tokens": 334.2,
+  "cut off": 0.8,
+  "used": 208,
+  "gradient": 0.013507381388168108,
+  "engine against trainer": 0.0008,
+  "seconds": [
+   95,
+   0,
+   84
+  ]
+ },
+ {
+  "step": 100,
+  "right": 71.48,
+  "easy": 85.16,
+  "hard": 57.81,
+  "tokens": 340.7,
+  "cut off": 2.1,
+  "used": 192,
+  "gradient": 0.016606318596533495,
+  "engine against trainer": 0.0009,
+  "seconds": [
+   101,
+   0,
+   65
+  ]
+ }
+]

@@ -1,0 +1,72 @@
+{
+  "clean": {
+    "dropped_short": 18,
+    "loops_cut": 53,
+    "loop_tokens_cut": 71173
+  },
+  "cut_after_box": {
+    "cut_after_box": 78,
+    "tokens_cut_after_box": 33885
+  },
+  "shift": {
+    "tokens": 567894,
+    "student_mass_in_top_k": 0.9928,
+    "positions_with_a_clipped_token": 0.9722,
+    "student_mass_clipped": 0.06784,
+    "mean_abs_shift_top1": 0.6214
+  },
+  "fit": {
+    "n_seqs": 1006,
+    "steps": 189,
+    "lr_used": 0.001,
+    "kl_init": 0.119852,
+    "first_kl": 0.111275,
+    "last_kl": 0.049303,
+    "n_trainable_params": 1089536,
+    "adapter_bytes": 4486035
+  },
+  "seed": 42,
+  "seconds": 221.1,
+  "micro_batch": 8,
+  "config": {
+    "cmd": "fit",
+    "arm": "port",
+    "name": "ll_port",
+    "like": null,
+    "max_new_tokens": 2048,
+    "clip": 3.0,
+    "top_k": 32,
+    "rank": 1,
+    "shift": "rl",
+    "epochs": 3,
+    "loss": "forward",
+    "weight_power": 0.0,
+    "support": "top",
+    "teacher_dtype": "float16",
+    "init": "random",
+    "shift_scale": 1.0,
+    "kl_cap": 0.0,
+    "teacher_answers": "teacher",
+    "length_normalize": false,
+    "lr": 0.001,
+    "beta": 0.1,
+    "micro_batch": 8,
+    "cache_batch": 16,
+    "reshuffle": true,
+    "clean": true,
+    "cut_after_box": true,
+    "answers": [
+      "student"
+    ],
+    "grad_ckpt": false,
+    "pass_tokens": 8800,
+    "pair": "llama8b_1.7b",
+    "seeds": [
+      42
+    ],
+    "n_prompts": 1024,
+    "cap": 2048,
+    "fn": null,
+    "scoring": 3
+  }
+}

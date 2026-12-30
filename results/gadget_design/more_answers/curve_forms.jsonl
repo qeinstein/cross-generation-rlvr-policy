@@ -1,0 +1,6 @@
+{"drop": 0.3, "tie": 1, "share": 0.125, "steps": 300, "noC": 1, "places": 39992, "dev": 6.77, "dev_raw": 6.56, "step": 100, "of": 300, "choice": 7.93, "train": 23.33, "t": 0.115, "s": 32, "tag": null}
+{"drop": 0.3, "tie": 1, "share": 0.25, "steps": 400, "noC": 1, "places": 83659, "dev": 8.37, "dev_raw": 8.3, "step": 150, "of": 400, "choice": 9.74, "train": 20.28, "t": 0.135, "s": 39, "tag": null}
+{"drop": 0.3, "tie": 1, "share": 0.5, "steps": 500, "noC": 1, "places": 163113, "dev": 10.83, "dev_raw": 10.75, "step": 350, "of": 500, "choice": 11.54, "train": 20.97, "t": 0.145, "s": 42, "tag": null}
+{"drop": 0.3, "gate": 1, "share": 0.125, "steps": 300, "places": 39992, "dev": 7.35, "dev_raw": 7.27, "step": 100, "of": 300, "choice": 8.61, "train": 28.26, "t": 0.087, "s": 20, "tag": null}
+{"drop": 0.3, "gate": 1, "share": 0.25, "steps": 400, "places": 83659, "dev": 8.71, "dev_raw": 8.82, "step": 150, "of": 400, "choice": 10.53, "train": 26.7, "t": 0.111, "s": 27, "tag": null}
+{"drop": 0.3, "gate": 1, "share": 0.5, "steps": 500, "places": 163113, "dev": 11.18, "dev_raw": 11.14, "step": 200, "of": 500, "choice": 12.19, "train": 23.79, "t": 0.115, "s": 34, "tag": null}

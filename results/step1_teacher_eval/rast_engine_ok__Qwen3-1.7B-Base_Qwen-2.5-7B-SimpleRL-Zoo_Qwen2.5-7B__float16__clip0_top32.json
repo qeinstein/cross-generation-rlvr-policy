@@ -1,0 +1,1 @@
+{"eager": false, "spec": null, "adaptive": false, "host_embed": true, "max_seqs": 192, "dtype": "float16", "clip": 0.0, "top": 32}

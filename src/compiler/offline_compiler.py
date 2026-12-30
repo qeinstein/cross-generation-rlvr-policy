@@ -540,7 +540,7 @@ def _maybe_apply_liger_kernel(model_id: str) -> None:
         fam = "qwen3"
     elif "qwen2" in low or "qwen-2" in low:
         fam = "qwen2"
-    elif "llama" in low:
+    elif any(x in low for x in ("llama", "smollm2", "falcon3")):  # all three are LlamaForCausalLM
         fam = "llama"
     elif "olmo" in low:
         fam = "olmo"
@@ -953,14 +953,18 @@ def cache_teacher_at_topidx_batched(
     batch_size: int = 16,
     softmax_chunk: int = 2048,
     device: str = "cuda",
+    dtype: torch.dtype = torch.bfloat16,
 ) -> None:
-    """Load ONE teacher in bf16 (auto FlashAttention-2 + direct-to-GPU), gather top-K log-probs, free VRAM."""
+    """Load ONE teacher (auto FlashAttention-2 + direct-to-GPU), gather top-K log-probs, free VRAM.
+
+    float32 keeps RL changes that are smaller than a bf16 step, for teachers stored in float32.
+    """
     mdl = load_text_causal_lm(
         model_id,
         revision=revision,
         device=device,
-        dtype=torch.bfloat16,
-        attn_implementation="auto",
+        dtype=dtype,
+        attn_implementation="auto" if dtype == torch.bfloat16 else "sdpa",
     )
     if adapter_path is not None:
         merge_rank_adapters_into_model(mdl, [AdapterSpec(path=str(adapter_path), scale=1.0)])
@@ -1099,6 +1103,46 @@ def cache_student_at_topidx_batched(
             off += g_len
 
 
+def token_kl(seq: dict[str, Any], target: torch.Tensor, ref_key: str = "lp_m2") -> torch.Tensor:
+    """Forward KL of every token before training, with or without a last column for all other tokens."""
+    lp = seq[ref_key].float()
+    if target.shape[-1] == lp.shape[-1] + 1:
+        lp = torch.cat([lp, torch.log((1.0 - lp.exp().sum(-1, keepdim=True)).clamp_min(1e-6))], dim=-1)
+    else:
+        lp = F.log_softmax(lp, dim=-1)
+    p = target.float()
+    return (p * (torch.log(p.clamp_min(1e-8)) - lp)).sum(-1).clamp_min(0.0)
+
+
+class _TopLogitsAndLogZ(torch.autograd.Function):
+    """Logits at K chosen tokens and the log-sum over the whole vocabulary, without keeping the full logits."""
+
+    @staticmethod
+    def forward(ctx, h, idx, weight, bias, chunk):
+        n = int(h.shape[0])
+        top = torch.empty(idx.shape, dtype=torch.float32, device=h.device)
+        log_z = torch.empty(n, dtype=torch.float32, device=h.device)
+        mean_w = torch.empty_like(h)  # d log_z / d h
+        for a in range(0, n, chunk):
+            lg = F.linear(h[a : a + chunk], weight, bias).float()
+            top[a : a + chunk] = lg.gather(-1, idx[a : a + chunk])
+            lz = torch.logsumexp(lg, dim=-1)
+            log_z[a : a + chunk] = lz
+            mean_w[a : a + chunk] = lg.sub_(lz.unsqueeze(-1)).exp_().to(weight.dtype) @ weight
+        ctx.save_for_backward(idx, weight, mean_w)
+        ctx.chunk = chunk
+        return top, log_z
+
+    @staticmethod
+    def backward(ctx, g_top, g_z):
+        idx, weight, mean_w = ctx.saved_tensors
+        g = mean_w * g_z.to(mean_w.dtype).unsqueeze(-1)
+        for a in range(0, len(idx), ctx.chunk):
+            part = slice(a, a + ctx.chunk)
+            g[part] += torch.bmm(g_top[part].to(weight.dtype).unsqueeze(1), weight[idx[part]]).squeeze(1)
+        return g, None, None, None, None
+
+
 def compute_initial_kl(
     seqs: Sequence[dict[str, Any]],
     targets: Sequence[torch.Tensor],
@@ -1165,8 +1209,24 @@ def fit_rank_adapter_kl(
     restore_best_epoch: bool = False,
     stage_name: str = "adapter_fit",
     alpha: float = 1.0,
+    pass_tokens: int | None = None,
+    free_tokens: int | None = None,
+    reshuffle: bool = False,
+    loss: str = "forward",
+    weight_power: float = 0.0,
+    init: str = "random",
+    measure_only: bool = False,
 ) -> dict[str, Any]:
-    """Fit attached RankKLinear adapters via vectorized response-only forward KL on top-K targets."""
+    """Fit attached RankKLinear adapters via vectorized response-only forward KL on top-K targets.
+
+    reshuffle: draw new batches every epoch, as the SFT and DPO baselines do. Off: the same length-sorted batches
+    every epoch, which gives a token in a batch of short answers up to 44x the weight of one in a batch of long ones.
+    loss: "forward" KL(target || student), "reverse" KL(student || target), or "mix", their average.
+    init: "random", or "data" to start lora_A from the loss gradient (see data_start.py).
+    weight_power: weight every token by its forward KL before training, to this power (mean weight 1). 0 = all equal.
+    Targets with one column more than `top_idx` hold the probability of all other tokens in it; the student's real
+    probabilities over the whole vocabulary are then used. An entry with lp_m2 < -1e3 repeats a token and is ignored.
+    """
     if len(seqs) != len(targets):
         raise ValueError(f"seqs ({len(seqs)}) and targets ({len(targets)}) length mismatch")
 
@@ -1180,7 +1240,26 @@ def fit_rank_adapter_kl(
             ad.reset_adapter()
         ad.scale = float(alpha)
 
-    kl_init = compute_initial_kl(seqs, targets, ref_key=ref_key) if all(ref_key in s for s in seqs) else None
+    if init not in ("random", "data") or init == "data" and warm_start:
+        raise ValueError(f"init {init} does not fit here")
+    if loss not in ("forward", "reverse", "mix"):
+        raise ValueError(f"unknown loss {loss}")
+    full_vocab = targets[0].shape[-1] == seqs[0]["top_idx"].shape[-1] + 1
+    weights: list[torch.Tensor] | None = None
+    if weight_power:
+        weights = [(token_kl(s, t, ref_key) + 1e-3) ** weight_power for s, t in zip(seqs, targets)]
+        mean = float(torch.cat(weights).mean())
+        weights = [w / mean for w in weights]
+    if any("no_target" in s for s in seqs):  # places where nothing is known about the teacher teach nothing, not "stay"
+        keep = [(~s["no_target"]).float() for s in seqs]
+        weights = [k * w for k, w in zip(keep, weights)] if weights else keep
+        mean = float(torch.cat(weights).mean())
+        weights = [w / mean for w in weights]
+    plain_loss = loss == "forward" and weights is None and not full_vocab
+    if auto_lr and not plain_loss:
+        raise ValueError("the automatic learning rate is only for the plain loss")
+    kl_init = (compute_initial_kl(seqs, targets, ref_key=ref_key)
+               if plain_loss and all(ref_key in s for s in seqs) else None)
     eff_lr = compute_auto_lr(student, kl_init, base_lr=lr, max_lr=lr) if (auto_lr and kl_init is not None) else lr
     eff_eta_min = min(eta_min, eff_lr * 0.1)
 
@@ -1192,6 +1271,7 @@ def fit_rank_adapter_kl(
         opt = torch.optim.AdamW(trainable, lr=eff_lr, weight_decay=0.0)
 
     # Length-bucketed batches cut padding waste from ~45% to <5% while shuffling batch order each epoch
+    # (Reshuffled batches below differ by at most one answer, so no epoch ends with a step on a few leftover ones.)
     sorted_order = sorted(range(len(seqs)), key=lambda i: int(seqs[i]["ids"].shape[0]))
     buckets = [sorted_order[st : st + batch_size] for st in range(0, len(sorted_order), batch_size)]
 
@@ -1213,6 +1293,7 @@ def fit_rank_adapter_kl(
 
     backbone, lm_head = resolve_text_backbone_and_lm_head(student)
     use_unique_lm_head = backbone is not None and lm_head is not None and isinstance(lm_head, nn.Linear)
+    omit_mask = _can_omit_right_pad_mask(student)  # exact for right-padded causal models, and much faster attention
 
     def _set_model_use_cache(flag: bool) -> None:
         cfg = getattr(student, "config", None)
@@ -1234,15 +1315,18 @@ def fit_rank_adapter_kl(
             student.enable_input_require_grads()
             student._rlvr_irg = True
 
-    # Pre-pack every length bucket ONCE on device: zero CPU->GPU copies, zero padding/cat,
-    # and zero repeated torch.unique() sorts inside the epoch loop!
-    packed_buckets: list[list[dict[str, Any]]] = []
-    for batch_idxs in buckets:
+    from .fit_passes import PassMemory, micro_batches
+
+    memory = PassMemory(student, free_tokens)
+
+    def _pack(batch_idxs: list[int]) -> list[dict[str, Any]]:
         n_batch = len(batch_idxs)
         bucket_total_toks = sum(int(seqs[i]["g_len"]) for i in batch_idxs)
         micro_list: list[dict[str, Any]] = []
-        for mst in range(0, n_batch, micro_batch_size):
-            sub_idxs = batch_idxs[mst : mst + micro_batch_size]
+        groups = ([[batch_idxs[i] for i in g] for g in micro_batches([len(seqs[i]["ids"]) for i in batch_idxs], pass_tokens)]
+                  if pass_tokens else
+                  [batch_idxs[mst : mst + micro_batch_size] for mst in range(0, n_batch, micro_batch_size)])
+        for sub_idxs in groups:
             max_l = max(int(seqs[i]["ids"].shape[0]) for i in sub_idxs)
             inp = torch.full((len(sub_idxs), max_l), pad_token_id, dtype=torch.long)
             msk = torch.zeros((len(sub_idxs), max_l), dtype=torch.long)
@@ -1267,9 +1351,14 @@ def fit_rank_adapter_kl(
                     "flat_ptgt": flat_ptgt,
                     "flat_plogp": flat_plogp,
                     "bucket_total_toks": max(1, bucket_total_toks),
+                    **({"valid": torch.cat([seqs[i]["lp_m2"] for i in sub_idxs], dim=0).to(device) > -1e3} if full_vocab else {}),
+                    **({"weight": torch.cat([weights[i] for i in sub_idxs], dim=0).to(device)} if weights is not None else {}),
                 }
             )
-        packed_buckets.append(micro_list)
+        return micro_list
+
+    # Fixed length buckets are packed once on the device. Reshuffled batches are packed when they are drawn.
+    packed_buckets = [] if reshuffle else [_pack(b) for b in buckets]
 
     def _snapshot_adapters() -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
         return {k: (ad.lora_A.detach().clone(), ad.lora_B.detach().clone()) for k, ad in adapters.items()}
@@ -1280,28 +1369,47 @@ def fit_rank_adapter_kl(
                 adapters[k].lora_A.copy_(a_t)
                 adapters[k].lora_B.copy_(b_t)
 
+    def _token_loss(mb: dict[str, Any]) -> torch.Tensor:
+        """The loss at every token of one pass. Plain settings: forward KL over the student's top tokens, renormalised."""
+        if not full_vocab:
+            if use_unique_lm_head:
+                h = _call_backbone_no_cache(backbone, mb["inp"], None if omit_mask else mb["msk"])
+                h_sel = h[mb["b_idx"], mb["p_idx"]]
+                w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
+                b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None
+                lg_k = F.linear(h_sel, w_sub, b_sub).gather(-1, mb["inv_idx"]).float()
+            else:
+                lg_resp = _forward_selected_logits(
+                    student, mb["inp"], mb["msk"], mb["b_idx"], mb["p_idx"], shared_vocab
+                )
+                lg_k = lg_resp.gather(-1, mb["flat_tidx"]).float()
+            lp = F.log_softmax(lg_k, dim=-1)
+        else:  # real probabilities, plus one column for all other tokens together
+            h = _call_backbone_no_cache(backbone, mb["inp"], None if omit_mask else mb["msk"])[mb["b_idx"], mb["p_idx"]]
+            bias = lm_head.bias[:shared_vocab] if lm_head.bias is not None else None
+            lg_k, log_z = _TopLogitsAndLogZ.apply(h, mb["flat_tidx"], lm_head.weight[:shared_vocab], bias, 512)
+            lp = (lg_k - log_z.unsqueeze(-1)).masked_fill(~mb["valid"], -1e4)
+            lp = torch.cat([lp, torch.log((1.0 - lp.exp().sum(-1, keepdim=True)).clamp_min(1e-6))], dim=-1)
+        kl = (mb["flat_plogp"] - mb["flat_ptgt"] * lp).sum(dim=-1)
+        if loss != "forward":
+            back = (lp.exp() * (lp - torch.log(mb["flat_ptgt"].clamp_min(1e-8)))).sum(dim=-1)
+            kl = back if loss == "reverse" else 0.5 * (kl + back)
+        return kl * mb["weight"] if weights is not None else kl
+
     @torch.inference_mode()
     def _eval_full_kl() -> float:
         kl_acc = 0.0
         n_tok = 0
-        for micro_list in packed_buckets:
+        for micro_list in (map(_pack, buckets) if reshuffle else packed_buckets):
             for mb in micro_list:
-                if use_unique_lm_head:
-                    h = _call_backbone_no_cache(backbone, mb["inp"], mb["msk"])
-                    h_sel = h[mb["b_idx"], mb["p_idx"]]
-                    w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
-                    b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None
-                    lg_k = F.linear(h_sel, w_sub, b_sub).gather(-1, mb["inv_idx"]).float()
-                else:
-                    lg_resp = _forward_selected_logits(
-                        student, mb["inp"], mb["msk"], mb["b_idx"], mb["p_idx"], shared_vocab
-                    )
-                    lg_k = lg_resp.gather(-1, mb["flat_tidx"]).float()
-                lp_stu_k = F.log_softmax(lg_k, dim=-1)
-                kl = (mb["flat_plogp"] - mb["flat_ptgt"] * lp_stu_k).sum(dim=-1)
+                kl = _token_loss(mb)
                 kl_acc += float(kl.sum().item())
                 n_tok += int(kl.numel())
         return kl_acc / max(1, n_tok)
+
+    if measure_only:
+        student.eval()
+        return {"kl_init": kl_init, "kl": _eval_full_kl()}
 
     rng = random.Random(seed)
     first_loss: float | None = None
@@ -1314,36 +1422,43 @@ def fit_rank_adapter_kl(
 
     def _run_fit() -> None:
         nonlocal first_loss, last_loss, best_epoch_kl, best_snap, best_epoch_idx, step_idx
-        bucket_order = list(range(len(packed_buckets)))
+        nonlocal kl_init
+        if kl_init is None and not plain_loss:  # the same loss, before the adapter does anything
+            kl_init = best_epoch_kl = _eval_full_kl()
+        if init == "data":
+            from .data_start import sample, start_from_data
+
+            some = sample([len(q["ids"]) for q in seqs])
+            some = [some[k : k + batch_size] for k in range(0, len(some), batch_size)]
+            n_tok = sum(int(seqs[i]["g_len"]) for b in some for i in b)
+
+            def _backward() -> None:
+                for b in some:
+                    for mb in _pack(b):
+                        memory.set(mb["inp"].numel())
+                        (_token_loss(mb).sum() / n_tok).backward()
+
+            start_from_data(adapters, _backward)
+        order = list(range(len(seqs) if reshuffle else len(packed_buckets)))
         for ep_i in range(epochs):
-            rng.shuffle(bucket_order)
+            rng.shuffle(order)
+            batches = ([sorted(order[k :: len(buckets)], key=lambda i: int(seqs[i]["ids"].shape[0]))
+                        for k in range(len(buckets))] if reshuffle else order)
             epoch_tok_kl_gpu = torch.zeros((), dtype=torch.float32, device=device)
             epoch_tok_count = 0
-            for bi_grp in bucket_order:
+            for bi, batch in enumerate(batches):
                 opt.zero_grad(set_to_none=True)
                 bloss_gpu = torch.zeros((), dtype=torch.float32, device=device)
-                for mb in packed_buckets[bi_grp]:
-                    if use_unique_lm_head:
-                        h = _call_backbone_no_cache(backbone, mb["inp"], mb["msk"])
-                        h_sel = h[mb["b_idx"], mb["p_idx"]]
-                        w_sub = lm_head.weight.index_select(0, mb["uniq_ids"])
-                        b_sub = lm_head.bias.index_select(0, mb["uniq_ids"]) if lm_head.bias is not None else None
-                        lg_k = F.linear(h_sel, w_sub, b_sub).gather(-1, mb["inv_idx"]).float()
-                    else:
-                        lg_resp = _forward_selected_logits(
-                            student, mb["inp"], mb["msk"], mb["b_idx"], mb["p_idx"], shared_vocab
-                        )
-                        lg_k = lg_resp.gather(-1, mb["flat_tidx"]).float()
-
-                    lp_stu_k = F.log_softmax(lg_k, dim=-1)
-                    kl = (mb["flat_plogp"] - mb["flat_ptgt"] * lp_stu_k).sum(dim=-1)
+                for mb in (_pack(batch) if reshuffle else packed_buckets[batch]):
+                    memory.set(mb["inp"].numel())
+                    kl = _token_loss(mb)
                     epoch_tok_kl_gpu += kl.detach().sum()
                     epoch_tok_count += int(kl.numel())
                     # Token-weighted bucket average (strictly invariant to micro_batch_size!)
                     mb_loss = kl.sum() / float(mb["bucket_total_toks"])
                     mb_loss.backward()
                     bloss_gpu += mb_loss.detach()
-                    del lg_k, lp_stu_k, kl, mb_loss
+                    del kl, mb_loss
 
                 torch.nn.utils.clip_grad_norm_(trainable, grad_clip)
                 opt.step()
@@ -1351,7 +1466,7 @@ def fit_rank_adapter_kl(
                 step_idx += 1
                 if first_loss is None:
                     first_loss = float(bloss_gpu.item())
-                if bi_grp == bucket_order[-1]:
+                if bi == len(batches) - 1:
                     last_loss = float(bloss_gpu.item())
 
             ep_kl = float(epoch_tok_kl_gpu.item()) / max(1, epoch_tok_count)
@@ -1387,7 +1502,7 @@ def fit_rank_adapter_kl(
         else:
             _run_fit()
     finally:
-        if grad_checkpointing and hasattr(student, "gradient_checkpointing_disable"):
+        if (grad_checkpointing or memory.layers) and hasattr(student, "gradient_checkpointing_disable"):
             student.gradient_checkpointing_disable()
         _set_model_use_cache(True)
         student.eval()

@@ -1,0 +1,21 @@
+{
+  "pairwise_order_preservation": 0.8832,
+  "order_pairs_tot": 1207,
+  "hop_hit_rate_student_wins": {
+    "hop_0": 0.8012,
+    "hop_1": 0.7234,
+    "hop_2": 0.6995
+  },
+  "hop_hit_rate_student_fails": {
+    "hop_0": 0.4354,
+    "hop_1": 0.375,
+    "hop_2": 0.3316
+  },
+  "teacher_rl_spine_vs_human_ref_spine": {
+    "n_both_nonempty": 498,
+    "teacher_rl_win_hit_frac": 0.7697,
+    "teacher_rl_fail_hit_frac": 0.3493,
+    "human_ref_win_hit_frac": 0.6742,
+    "human_ref_fail_hit_frac": 0.36
+  }
+}

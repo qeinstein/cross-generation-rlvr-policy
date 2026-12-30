@@ -1,5 +1,12 @@
 # Master Research, Scaling & Strategy Blueprint: Turning *How Much of RLVR Does Pretraining Absorb?* into an ICML 2027 Oral / Best Paper Contender
 
+> **Historical document (2026-12-22).** This was the strategy for the original project. The live plan is [`plan.md`](plan.md), which asks a narrower question: how much of RL is small and portable? Scores below used an evaluation setup that under-measured the teachers, so do not cite them.
+
+> **Empirical Calibration & Living Status (`2026-12-21`):** This blueprint preserves the original Dec 5 strategic framing and section numbering referenced by [`plan.md`](plan.md). Subsequent Gate A–C experiments and pipeline runs (Steps 1–12 complete; `20 / 70` jobs done in Steps 13–21 — see [`README.md`](README.md) and [`plan.md`](plan.md)) calibrated three core points implemented in actual code:
+> 1. **Raw $\Delta_{\mathrm{RL}}$ replaces $\Delta_{\mathrm{AF}}$ as the transfer target:** Gate A (Step 3) showed raw $\Delta_{\mathrm{RL}}$ outperforms $\Delta_{\mathrm{AF}}$ on both `1.7B` and `4B`, and `AllTok-raw` beats `Fork-20%` on single-domain MATH-500 (`53.61 vs. 52.68` on `1.7B`, `48.31 vs. 45.48` on `4B`). `ForkCompile-Default` (`src/compiler/default_recipe.py`) therefore compiles **raw $\Delta_{\mathrm{RL}}$** on top-20% forks (1R/2R trigger $\tau_\Delta=0.25$, fixed $\alpha=1.0$), absorption serves as the scientific diagnostic/measurement, and `AllTok-raw` is run head-to-head across Steps 13–21 to isolate where Fork Localization wins (causal ablation, multi-domain composition, cross-tokenizer/cross-arch transfer, and hard-math coverage).
+> 2. **Earlier RELEX & Llama 0-shot numbers withdrawn:** `src/online/relex.py` now implements faithful Wei et al. (`arXiv:2605.21468`, all steps `1..20 -> 80`, affine OLS), and Llama-3.1-8B uses `math_4shot` (`16.03%` base vs. broken `2.23%` 0-shot).
+> 3. **Code teacher availability:** Because `TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Base-Rule` was removed from HuggingFace (HTTP 404), the pipeline uses `TIGER-Lab/AceCoder-Qwen2.5-Coder-7B-Ins-Rule` (via index-only snapshot) and matched Instruct→Instruct Step 15 code (`1.7B_code_inst_v2`).
+
 ---
 
 ## 1. Honest Calibration & The Best-Paper Bar

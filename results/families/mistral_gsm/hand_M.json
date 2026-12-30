@@ -1,0 +1,5897 @@
+[
+{
+"arm": "A",
+"id": "gsm8k_test_555",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_744",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1094",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25%",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1021",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "18",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1068",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_735",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "50",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_245",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1193",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "11.50",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_54",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "33",
+"note": "Forgot to add the 7 adopted kittens"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1205",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_596",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "260",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1303",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_291",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Gave 2 in step 4 then replaced it with 3.33 and kept dividing by 8"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_892",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_749",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Loops on -6; printed right result 3 seems wrong (12-6=6)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_488",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_608",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_307",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_28",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "15",
+"note": "Computed 25 for wrong segment, then subtracted 35 - 20 = 15"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1207",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "54.00",
+"note": "Arithmetic error: 28 + 23 + 13 = 64, wrote 54"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1173",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "83.33",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_801",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1240",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_711",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_771",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_389",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "12",
+"note": "Used $2/ride instead of 2 tickets x $2, then did 30 - 18 = 12"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1176",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_544",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_555",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1233",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "81",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_623",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1077",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "135",
+"note": "Reached 145 then subtracted 10 to get 135"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_418",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_783",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_647",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1311",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "594",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1131",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "96",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_681",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "122",
+"note": "Assumed Cookie Monster has 0 cookies and inverted Katarina/Max relation"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_389",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "18",
+"note": "Used $2/ride instead of $4 and computed 48 - 30 = 18"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_920",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "47",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1187",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "0.6",
+"note": "Multiplied 2x60=120 instead of 2x4=8 melted/hr, then flipped sign of -100"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_206",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "860",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_38",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_398",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "168",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_2",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "65000",
+"note": "Took 150% of total cost $130,000 as new value instead of adding 150% of $80,000"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1033",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1101",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1075",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_308",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "28",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_513",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1117",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_349",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2640",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1317",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_655",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_976",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "540",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_225",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "9",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1224",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_560",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "45",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1157",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1205",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_812",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "101",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_536",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_889",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_291",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1008",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "230",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_975",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_452",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_822",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "1260",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_999",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "50%",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_781",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_483",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_213",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "250",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1160",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "1125",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_79",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_82",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "613",
+"note": "Subtracted 12 instead of 2 from 500 (wrote 488 instead of 498)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_440",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "98",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_725",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1233",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "81",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1294",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_911",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_92",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_334",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_689",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_240",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1145",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "291",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_883",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "32.5",
+"note": "Found 25 minutes then replaced it with 32.5 minutes"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_788",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_150",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_373",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "240000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1008",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "230",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_163",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_959",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_286",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "53.55",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_482",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "26",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_815",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_499",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1268",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_615",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1176",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1235",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "25",
+"note": "Did 50 km/hr x 3 days = 150 km (forgot 24 hr/day) and simplified 150/6000 to 1/4"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_608",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "4.64",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1244",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_589",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2.5",
+"note": "Subtracted 8.75 - 6.25 instead of adding weight loss and gain"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1298",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "31",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_758",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "133",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_584",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_431",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_319",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1034",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "74",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1059",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1220",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_697",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "27",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_842",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_622",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_449",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "112",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_647",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_285",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "21",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_589",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2.50",
+"note": "Subtracted 8.75 - 6.25 instead of adding weight loss and gain"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_861",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_418",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_621",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_140",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_733",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_141",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "1400",
+"note": "Divided total bees 700 by 2 to get queens instead of solving q+2q+4q=700"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_682",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "93.33",
+"note": "Divided 140 by 1.5 without first subtracting 20cm lace trim"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_211",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1013",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_230",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1090",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_989",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_74",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "88",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1179",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "50%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_391",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1082",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_871",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1168",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1251",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_901",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "4",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1280",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_827",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1084",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "40",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_858",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2160",
+"note": "Multiplied by 6 each day instead of 7 (ignored already infected people)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1136",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1280",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_563",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_301",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "32",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_175",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_451",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "11150",
+"note": "Multiplication error: 170 x 65 = 11050, wrote 11150"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1091",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "10000",
+"note": "Found $1000 then replaced it with $10000"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_173",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "18000",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1067",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "245",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_317",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1070",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "24.00",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_255",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "96",
+"note": "Divided 240 by 20 stalls = 12, x 8 = 96; note problem says 'ten stalls' then 'twenty stalls'"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_593",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_945",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_346",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_966",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "48",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1047",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "8",
+"note": "Inverted set 1/set 2 relation and omitted set 3 from total=19 equation"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1258",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_809",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_891",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "121",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1038",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "4",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_646",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_451",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "11050",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1106",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_387",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "36",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1014",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_557",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_911",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1140",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "27",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_916",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "14",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1033",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_465",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1295",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_110",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "45",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1175",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "15",
+"note": "Used team B first-half score wrongly as 4 instead of second-half score 8 for team A"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_407",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "2000",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_400",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "48",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_497",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "224",
+"note": "Counted two morning rides and two afternoon rides per day instead of one each"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_704",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_239",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "280",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1313",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2.00",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1101",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "? Loops on '0 = 16' without a variable or stating Ahito's miles"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_497",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "112",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_966",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "48",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_459",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_81",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_938",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_733",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_703",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "50",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_138",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_985",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_447",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_285",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "21",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_761",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "12",
+"note": "Set (2/3)P = 6 instead of (1/3)P = 6, then summed 9 + 3 = 12"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_564",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "170",
+"note": "Treated 2 pages per 1.5 min as 1 page per 1.5 min"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_572",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1010",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_861",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_807",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_186",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_504",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1300",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "144",
+"note": "Used 6 open days/week instead of 5 (forgot Wednesday is closed)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_402",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_236",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1225",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_416",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "304",
+"note": "Set dromedaries = 304 bumps directly instead of solving system"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_990",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_589",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "-0.5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_845",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1265",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_549",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "398",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_598",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "29",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_881",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_85",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_194",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Only states cost $10 and loops without computing change"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_923",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_102",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_28",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_724",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "50",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_448",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "539",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_594",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "42",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_507",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1199",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1299",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1262",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_306",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_236",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "30",
+"note": "Forgot that the 5 newly made pens yield 1 more full pen (25+5+1=31)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_289",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1074",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "750",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_758",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "133",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1010",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_25",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_593",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_129",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "10000",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_239",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "280",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_52",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_823",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Loops without totaling Sasha's points; printed right result 14 seems wrong (14+4=18)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_378",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1183",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1231",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_377",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1249",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "56",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_976",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "510",
+"note": "Used 14 instead of 15 for Sunday's apple pie boxes (computed 10+4)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_407",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_912",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "8",
+"note": "Computed 6 for extreme then added 1.5 for normal and rounded up to 8"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_168",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1240",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3",
+"note": "Omitted 20 books from middle shelves in bookcase capacity (35 vs 55) and wrote 110/35=3"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_398",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "168",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1014",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_563",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_609",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "84",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_116",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_151",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5.00",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_370",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "320",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1284",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_731",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "147",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_975",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_127",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "118000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_922",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1094",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "50%",
+"note": "Computed shaken left as 12-3=9 instead of 3-1=2 and unshaken as 11-2=9"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1162",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_816",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4500",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_648",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "54",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1040",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "736",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_817",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_803",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_666",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1151",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "50",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1110",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1800",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1313",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "2.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_829",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "14000",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_882",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_164",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_664",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "32",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_577",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "57.14",
+"note": "Treated 120 birds on days 4 and 5 as 120 each day instead of 120 total"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_206",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "860",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_874",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Gave $132 in step 2 then replaced it by multiplying by 12 repeatedly"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1060",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "32",
+"note": "Computed 31 slices then replaced it with 32 slices"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1232",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_625",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "160",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_736",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_996",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "9.5",
+"note": "Used (3+4)/4=1.75 as group average instead of 20/4=5"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_913",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_93",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "40",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_917",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "1",
+"note": "Subtracted 2 from each fruit type separately and boxed only apples left (1)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1067",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "245",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_666",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "78",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1066",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "14",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_237",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_359",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1112",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_995",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_499",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1123",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "105",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_44",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_306",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_365",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1250",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "11",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_4",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "40",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_539",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_387",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "36",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_991",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_680",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1128",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "26",
+"note": "Inverted relation (V-2 = 2*(14-2)) and subtracted 2 twice from Liam"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_788",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_667",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1036",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1040",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "685",
+"note": "Forgot to add 17 to Tuesday's delivery (used 85 instead of 102)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1276",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_279",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_54",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "40",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1131",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "96",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_44",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20.00",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_527",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "48",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_155",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "280",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_853",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_917",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1256",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1146",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "56",
+"note": "Subtracted revenue $84 from potential revenue $140 instead of from cost $100"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_68",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_111",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_176",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1175",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_95",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_245",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_362",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_538",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_533",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_647",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_392",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_269",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "4",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_686",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_889",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_924",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "30",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_433",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_495",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2400",
+"note": "Multiplied 40 hours by 12 instead of 1 walk per hour (got 480 walks = 2400 min)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_89",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "48",
+"note": "? Answered $24 for gift bags in step 2, then wrote $48 for 'the party' in step 3 and looped on $12/absent guest"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_226",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "33",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1253",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_31",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_477",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "14",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_186",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_555",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1148",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "9",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_107",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_266",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "618000",
+"note": "Added the $250,000 loan payment instead of subtracting it"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_816",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4500",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1000",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_981",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_708",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "168",
+"note": "? Explicitly answered 2 weeks = $168 in step 9, but as part of an ongoing counting loop (1..24 weeks)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_983",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_912",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1178",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_858",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3430",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_577",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_788",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1106",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1318",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0",
+"note": "Gave 14 in step 2 then replaced it with 0 for Henry and 4.67 down to 0 for the others"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1215",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_756",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_784",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_564",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "180",
+"note": "Divided 105 by (2/1.5) instead of multiplying, and miscomputed 105/1.333 as 80"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_447",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "84",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_141",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "400",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_0",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_789",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1304",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "1000",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1257",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "14.00",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1065",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "95",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_482",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "26",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "19",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "9",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_532",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "25",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1087",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_291",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_933",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_905",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_676",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_2",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-38000",
+"note": "Treated 150% increase as x1.15 instead of x2.5"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1120",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "280",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_448",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "539",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_596",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "260",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1017",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_320",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_530",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "44",
+"note": "Used 7 weeks of 4 hours instead of 5 (counted 10 weeks total instead of 8)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_602",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_932",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "24",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1248",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1125",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_872",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "13.00",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1084",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Found Sam gets 20 ft then computed 'left over for Sam' as 0 and looped saying 'This is not correct'"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_67",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "595",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_759",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "60000",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_376",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_996",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1231",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "78",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1105",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "20",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_349",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "2640",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_286",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_635",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "4",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1099",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_624",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "85",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_493",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_649",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "162000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_664",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "32",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_299",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "31800",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1044",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1119",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1202",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "19",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_328",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_382",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "350",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_922",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_579",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1277",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_862",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_577",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "47.1428571429",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_808",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_635",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "2",
+"note": "Computed 60/10 - 6 = 0 instead of 10 - 60/10 = 4, then hallucinated that problem says 2"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_682",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_248",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "24",
+"note": "Found $300 in steps 3-4 then replaced it with $6 and $24 for 4 bags"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_731",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3",
+"note": "Divided 3 sleeves by 1 box instead of 3 sleeves per box"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "880",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1219",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_31",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "78.6666666666667",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_434",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_648",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_617",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1290",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_532",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "33",
+"note": "Subtracted Jame's current age 22 from cousin's future age 55 (forgot to subtract 8 years)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_51",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_441",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "100",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1047",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "11",
+"note": "Wrote third set as 0.5x - 4 instead of 0.5(x - 4), and miscomputed 27/2.5 as 11"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_237",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_363",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_223",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1033",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_164",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1186",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_672",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1310",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1002",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_32",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_995",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Only states father gave $12 and mother gave $6, never computes savings contribution"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_565",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_995",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1107",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "360",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_720",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_210",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_655",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1162",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1235",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "60%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_98",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1068",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "12",
+"note": "Forgot that Sidney ordered another 3 sub sandwiches"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_440",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "98",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_724",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "18",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_128",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "880",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_391",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "117.85",
+"note": "Set Betty=x and Sam=6x instead of 5x and 6x"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1232",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-16",
+"note": "Wrote 1/4 = 20 - x instead of (1/4)*20 = 20 - x, plus algebra errors"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_184",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_981",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_754",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1125",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_513",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "300",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1313",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2.00",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1178",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "17",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_378",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1251",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "43",
+"note": "Added 6th side (2.5 min) despite 5th side finishing cube, and misadded 32.5 as 43"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_92",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "10",
+"note": "Used same variable J for both Jackson and James, so gave James's age 10 as Jackson's"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_533",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1311",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "594",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_127",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_488",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "6",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1240",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1216",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_726",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_79",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_245",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "14",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1214",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1085",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_670",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "4",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1122",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_878",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1302",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_844",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "180",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_376",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "15",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_902",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1292",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "71",
+"note": "Found 67 in step 6 then replaced it with 71"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_182",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "120",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1123",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "105",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1221",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1057",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "24",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_960",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_386",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_223",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "20000",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_299",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "61800",
+"note": "Double-counted round trip (120 mi/day instead of 60 mi/day)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1074",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "750",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1241",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "-84",
+"note": "Multiplied 60 eggs by $2.40/dozen and used $1/egg instead of $1 per 3 eggs"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_964",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "200",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_724",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "43",
+"note": "Computed slices eaten for 1 pizza each (8+9=17) instead of 3 pizzas and 2 pizzas"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_530",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "48",
+"note": "Used 8 weeks of 4 hours instead of 5 (double-counted the exception weeks)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_977",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Gave 4 bottles in step 2 then replaced it alternating 20 and 5 bottles"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_957",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1068",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "24",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1107",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "600",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_454",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "240",
+"note": "Answer 240 is mathematically right (2 x 4 x 30 = 240); printed right result 150 is wrong"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_676",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_929",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1179",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "50%",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_686",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_914",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "3",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_300",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "78",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_594",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "4200",
+"note": "Multiplied 1400 grams by 3 g/cup without dividing by 100 g/cup"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_97",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_512",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "120000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_111",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_563",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "12",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_467",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "1200",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_210",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1306",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "7",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_598",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "69",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1170",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "4",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1146",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_183",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "38",
+"note": "Added 3 seconds per runner instead of subtracting 3 (used 60, 63, 66, 69 instead of 60, 57, 54, 51)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_187",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "106",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_545",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1120",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "280",
+"note": "Treated 2 hours one-way as round-trip time (140 mi/trip instead of 280)"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_19",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Loops on remaining distance 12-6=6 miles without computing required speed"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1221",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1057",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "8",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1290",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "90",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_656",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_296",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "70",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_738",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "14",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1179",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_20",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_645",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_382",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "350",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_357",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1266",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "147",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_791",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_872",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "13.00",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_767",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_106",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_33",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_495",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "200",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1152",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1253",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "3.75",
+"note": "Multiplied 30 hours by 15 min/call = 450 min = 7.5 hr, then divided by 15 to get 3.75"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1203",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_780",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_217",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_187",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "106",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1037",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_901",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1241",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "124",
+"note": "Multiplied 60 eggs by $2.40/dozen ($144 instead of $12) and subtracted revenue from cost"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_92",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "8",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_151",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_735",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1112",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1121",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_168",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_906",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "4 and 6",
+"note": "Gave blue (4) and red (6) boxes separately instead of summing them to 10"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_255",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "176",
+"note": "Problem has typo (ten vs twenty stalls); answer divided 40 by 20 stalls giving 176 instead of 192"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_587",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_194",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_687",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_48",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1072",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "85",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_804",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1090",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "72",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_681",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "297",
+"note": "Arithmetic error: summed 68 + 73 + 61 + 96 as 297 instead of 298"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_749",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "2.666...",
+"note": "Printed right result 3 seems wrong (12 - 6 = 6); answer looped on 12/4.5 = 2.666..."
+},
+{
+"arm": "A",
+"id": "gsm8k_test_426",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_584",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_74",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_931",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_28",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1130",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Passed 25 as number of groups/boxes, never computed total weight in pounds"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_300",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_215",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Listed multiples of 4 hours (4 to 224) without computing total cost ($352) or identifying 44 hours as the answer"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_254",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "84",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_628",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_214",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_164",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "90",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_740",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_726",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_621",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "3000",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_829",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "14000",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1203",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "240",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_746",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1213",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_730",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "1",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1121",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "35",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_801",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "1240",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_733",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1187",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_649",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "162000",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_975",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "10",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_306",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "10",
+"note": "? Repeatedly says 10 loaves are sold in the afternoon (and 10 in evening), though contradicts itself with 20 morning and 40 afternoon+evening"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1221",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "10",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_666",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "87",
+"note": "Assigned $120 to Rayna instead of Aurelia and worked backward, getting $86.67 rounded to $87"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_548",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_67",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "695",
+"note": "Arithmetic error: summed 175 + 140 + 280 as 695 instead of 595"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_186",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "1/8",
+"note": "Treated 3 x 6 = 18 as total rat straw instead of straw per rat per cage, then divided 18/160 and mis-simplified 9/80 to 1/8"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1207",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "64",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_191",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_959",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "7",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1303",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_416",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_82",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "623",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_834",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1281",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "300",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_324",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "0",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_33",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "70",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_97",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_74",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "86",
+"note": "Rounded flower subtotals instead of per-pot prices (and computed 17 x 2.12 as 35.56 instead of 36.04)"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_911",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_183",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "2",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_154",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "272",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_202",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "100",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_1002",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "8",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_657",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "180000",
+"note": "Computed $330,000 then explicitly replaced it with $180,000"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1106",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "11.111...",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_168",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "34",
+"note": "Wrote 2 x 2E + 2 instead of 2E + 2 (multiplied by 4 instead of 2)"
+},
+{
+"arm": "M",
+"id": "gsm8k_test_454",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "240",
+"note": "Answer 240 is mathematically right (2 x 4 x 30 = 240); printed right result 150 is wrong"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_461",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "9",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_20",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "14.67",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1202",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_390",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "144",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_149",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "16",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_191",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_677",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Passed 0 = 36 in nonsense equation steps, then looped 20 = 56 and 40 = 76"
+},
+{
+"arm": "R",
+"id": "gsm8k_test_617",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "5",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_1298",
+"cut": false,
+"random150": true,
+"mark": 0,
+"said": "22.00",
+"note": "Arithmetic error: summed $8 + $9.50 + $6.00 + $7.50 as $22.00 instead of $31.00"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_93",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": "Reached 36 seconds in step 3 then kept subtracting 2 seconds and 10% in a loop down to ~0.17s"
+},
+{
+"arm": "A",
+"id": "gsm8k_test_596",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "260",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_492",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_712",
+"cut": true,
+"random150": false,
+"mark": 0,
+"said": "none",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_761",
+"cut": true,
+"random150": true,
+"mark": 0,
+"said": "9",
+"note": ""
+},
+{
+"arm": "M",
+"id": "gsm8k_test_386",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "80",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_416",
+"cut": true,
+"random150": true,
+"mark": 1,
+"said": "56",
+"note": ""
+},
+{
+"arm": "A",
+"id": "gsm8k_test_1018",
+"cut": true,
+"random150": false,
+"mark": 1,
+"said": "60",
+"note": ""
+},
+{
+"arm": "R",
+"id": "gsm8k_test_906",
+"cut": false,
+"random150": true,
+"mark": 1,
+"said": "10",
+"note": ""
+}
+]
