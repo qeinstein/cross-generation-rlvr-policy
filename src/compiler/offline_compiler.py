@@ -540,7 +540,7 @@ def _maybe_apply_liger_kernel(model_id: str) -> None:
         fam = "qwen3"
     elif "qwen2" in low or "qwen-2" in low:
         fam = "qwen2"
-    elif "llama" in low:
+    elif any(x in low for x in ("llama", "smollm2", "falcon3")):  # all three are LlamaForCausalLM
         fam = "llama"
     elif "olmo" in low:
         fam = "olmo"

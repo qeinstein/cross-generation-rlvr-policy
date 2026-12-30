@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from multiprocessing import get_context
 from pathlib import Path
 
@@ -54,8 +55,13 @@ def draw(P: dict, step: int, n: int) -> list[dict]:
     for kind in ("easy", "hard"):
         have, half = P[kind], n // 2
         for k in range(step * half, (step + 1) * half):
-            order = list(range(len(have))); random.Random(f"{SEED} {kind} {k // len(have)}").shuffle(order); out.append({**have[order[k % len(have)]], "kind": kind})
+            out.append({**have[order(kind, k // len(have), len(have))[k % len(have)]], "kind": kind})
     return out
+
+
+@lru_cache(8)
+def order(kind: str, turn: int, n: int) -> list[int]:
+    out = list(range(n)); random.Random(f"{SEED} {kind} {turn}").shuffle(out); return out
 
 
 def in_time(f, *x, seconds: float = 3) -> int:
@@ -150,8 +156,8 @@ def practice(engine, model, ads: dict, P: dict, out: Path, a: argparse.Namespace
                 if bad >= 5:
                     raise SystemExit("five steps in a row without a finite gradient")
         every = [s for _, ss in answers for s in ss]; n = len(todo) // 2
-        log.append({"step": step + 1, "right": round(100 * right.mean(), 2), "each": right.sum(1).astype(int).tolist(), "easy": round(100 * right[:n].mean(), 2), "hard": round(100 * right[n:].mean(), 2), "tokens": round(float(np.mean([len(s["ids"]) for s in every])), 1), "cut off": round(100 * float(np.mean([s["finish"] == "length" for s in every])), 1),
-                    "used": len(seqs), "gradient": size, "engine against trainer": round(gap, 4), "seconds": [round(x) for x in (t1 - t0, t2 - t1, time.time() - t2)]})
+        log.append({"step": step + 1, "right": round(100 * right.mean(), 2), "easy": round(100 * right[:n].mean(), 2), "hard": round(100 * right[n:].mean(), 2), "tokens": round(float(np.mean([len(s["ids"]) for s in every])), 1), "cut off": round(100 * float(np.mean([s["finish"] == "length" for s in every])), 1),
+                    "used": len(seqs), "gradient": size, "engine against trainer": round(gap, 4), "seconds": [round(x) for x in (t1 - t0, t2 - t1, time.time() - t2)], "each": right.sum(1).astype(int).tolist()})  # each: right tries of every exercise, in the order of draw()
         if (step + 1) % 25 == 0:
             save_rank_adapters(ads, out / f"step{step + 1}.pt")
         save_rank_adapters(ads, now); save(out / "log.json", log); tmp = out / "state.tmp"  # the state goes last, in one piece: whatever is cut off before it is done again from the old state
@@ -203,7 +209,7 @@ def exam(a: argparse.Namespace) -> None:
             i = sys.argv.index("--arms"); subprocess.run([sys.executable, "-u", *sys.argv[:i], "--arms", *part, *sys.argv[i + 1 + len(a.arms):]], check=True)
         return
     for repo, arms in ((a.twin, [k for k in a.arms if k == "R"]), (a.host, [k for k in a.arms if k != "R"])):
-        files = {k: str(Path(a.adapters) / f"{k}.pt") for k in arms if k not in "AR"}; todo = [(w, s, k) for w in ways for s in sets for k in arms if not there(out / f"{s}_{w}_{k}.json.gz", sets[s])]
+        files = {k: str(Path(a.adapters) / f"{k}.pt") for k in arms if k not in "AR"}; todo = sorted(((w, s, k) for w in ways for s in sets for k in arms if not there(out / f"{s}_{w}_{k}.json.gz", sets[s])), key=lambda x: x[2] not in "ARK")  # what decides comes first
         if not todo:
             continue
         e = engine_of(a, repo, files, 0.88)
@@ -228,6 +234,7 @@ def verdict(a: argparse.Namespace) -> dict:
             for name, m in marks.items():
                 v = {k: 100 * np.array([float(m(x)) for x in y]) for k, y in r.items()}; d = {f"{x} - {y}": say(v[x] - v[y]) for x, y in ("KA", "KR", "RA") if {x, y} <= set(v)}; one[name] = {"right": {k: round(float(x.mean()), 1) for k, x in v.items()}, **d}
             up = lambda d: d[0] >= 5 and d[1] > 0  # noqa: E731
+            saved = lambda x: m(x) or x["samples"][0]["finish"] == "length"; one["K - A if every cut-off answer of A were right"] = say(100 * np.array([float(m(x)) - float(saved(y)) for x, y in zip(r["K"], r["A"], strict=True)]))  # noqa: E731  how much is more than learning to stop
             h = {k: hand.get(f"{s} {w} {k}") for k in "KR"}
             if all(h.values()):  # v: the last marking, kinder for MATH. First every cut-off answer as marked by hand, then the mean of (hand minus automatic) on the 150, as in scripts/gsm_hand.py
                 at = {i: n for n, i in enumerate(ids)}; fix = {k: v[k].copy() for k in "KR"}

@@ -97,8 +97,14 @@ What this does **not** say:
 
 ## A second question from the same runs: do the same exercises teach different models?
 A random draw of exercises is no discovery. The file would only be special if a first model's RL could pick exercises that shorten the practice of the next one. That needs exercises to be *useful in common*. Each exercise is met about three times (8 tries each) in 100 steps, and from now on its right tries are logged (`each`). For SmolLM2 against Falcon3, over the 2,047 exercises:
-- **(a) level:** rank correlation of the right share at the first meeting;
-- **(b) mixed:** correlation of "some tries right and some wrong" (only those give a gradient), averaged over the meetings;
-- **(c) progress:** rank correlation of the rise from the first to the last meeting, with (a) taken out by comparing only exercises of the same first share in each model.
-Chance level: the same numbers with the exercises shuffled 1,000 times. The noise of 8 tries lowers all of these, so each is also given relative to what one model reaches against itself (tries 1 to 4 against 5 to 8 cannot be split from the log, so this ceiling is computed from binomial noise).
-**Line:** if (b) is below 0.15 *and* (c) is not above the 97.5% point of chance, choosing exercises with one model for another is dead and will not be built. If (b) is at least 0.3 or (c) is clearly above chance, a chosen file is tested against a random one of the same length in a family that had no part in choosing. In between: said as it is, no build before the 8B runs.
+- **(a) level:** correlation of the right share at the first meeting;
+- **(b) mixed:** correlation of "some tries right and some wrong" (only those give a gradient), averaged over meetings 1 to 3;
+- **(c) progress:** correlation of the rise from meeting 1 to meeting 3, beyond what the first and third counts together and the step let one expect.
+Chance level: the same numbers with the exercises shuffled 1,000 times.
+**Line, only on (b), raw:** below 0.15, choosing exercises with one model for another is dead and will not be built. At least 0.30, a chosen file is tested against a random one of the same length in a family that had no part in choosing. In between: said as it is, no build before the 8B runs. (a) and (c) are printed and decide nothing.
+
+**Changed after the audit (2026-12-30, 06:20; the trial had not finished one step, no answer exists).** The auditor simulated the first version of this section: (c) passed its line in 12 of 12 runs *without* any shared progress, because matching on a noisy first share leaves the shared difficulty in. So (c) lost its vote.
+Both models also meet the exercises in the same order, easy and hard ones mixed, and that alone makes (a) 0.37. So every value is taken relative to the mean of its kind and its group of 8 steps, and shuffled only inside its kind. Two *identical* models would reach about 0.59 on (b) with 8 tries, so 0.15 and 0.30 are about a quarter and a half of what is possible.
+Even a high (b) only says that the same exercises are within reach of both models, not that they teach the rest; that needs the test it allows.
+Also new: K - A is printed with every cut-off answer of the plain model counted as right (run 1 survives that: +15.6 / +36.9 on GSM8K, +9.4 / +34.4 on MATH), because without a normal RL version next to it a gain could be mostly "learned to stop". It decides nothing, but it is reported next to the gain.
+Speed only: the engine gets 0.60 / 0.55 of the card and writes 64 / 96 answers side by side; both models may use the faster training code that Qwen had; the exams that decide come first. These plain models ramble, so the run may need two jobs (`--after`); the second would start when the free hours come back on January 2.

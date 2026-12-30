@@ -41,7 +41,9 @@ def cards(chains, tries=3):
 
     def start(k):
         name, args, before = chains[k][at[k]]; used[k] += 1
-        if before: before()
+        if before:
+            try: before()
+            except OSError as e: print(name, "could not be prepared:", e, flush=True)  # the job itself will then fail and end its chain
         ps[k] = subprocess.Popen(["python", "-u", "scripts/practice.py", *args], env={**E, "CUDA_VISIBLE_DEVICES": str(k)}, stdout=open(f"{W}/{name}.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
     for k in range(len(chains)): start(k)
     while any(map(busy, range(len(chains)))):
