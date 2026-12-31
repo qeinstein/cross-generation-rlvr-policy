@@ -1,10 +1,12 @@
 # How much of RL is small and portable?
 
-> **Status: paused.** This research is paused until I get access to compute, probably January or February 2027. Finishing it needs about 200 H100 hours or 350 A100 hours, roughly $350. The remaining steps are in [`plan.md`](plan.md), and [`HANDOFF.md`](HANDOFF.md) says how to restart.
+> **Status: ended on 2026-12-31.** This research is finished and will not be continued. No small file was found that carries RL into any model family, and inside one family the method was not clearly better than simple rivals. The full reasons: [`WHY_WE_STOPPED.md`](WHY_WE_STOPPED.md).
 >
-> Since 2026-12-24 a smaller question is being tested on cheap rented cards: can one shared file work in any model family? Result of 2026-12-25: not yet. One 200,000-number file serves four families it was trained on (95% of what a file per model gives), but does harm in a fifth. Rules and results: [`PREREGISTERED_GADGET.md`](PREREGISTERED_GADGET.md), design: [`GADGET_DESIGN.md`](GADGET_DESIGN.md).
+> The results below are the last ones and stay as a record.
 >
-> **New on 2026-12-30: send the workout, not the answers.** A 165 KB file with 2,047 exercises and their final results (used only for marking), no worked answers and no weights. The model practises on it by itself: 100 short RL steps on a rank-1 adapter, 4.3 hours on one free T4. First host, Qwen2.5-1.5B:
+> **One shared file (2026-12-25): no.** One 200,000-number file serves four families it was trained on (95% of what a file per model gives), but does harm in a fifth. Rules and results: [`PREREGISTERED_GADGET.md`](PREREGISTERED_GADGET.md), design: [`GADGET_DESIGN.md`](GADGET_DESIGN.md).
+>
+> **Send the workout, not the answers (2026-12-30).** A 165 KB file with 2,047 exercises and their final results (used only for marking), no worked answers and no weights. The model practises on it by itself: 100 short RL steps on a rank-1 adapter, 4.3 hours on one free T4. First host, Qwen2.5-1.5B:
 >
 > | Right answers, greedy | GSM8K | MATH 2-5 |
 > |---|---|---|
@@ -14,7 +16,7 @@
 >
 > By the rule fixed beforehand this is level with normal RL (difference -0.5 and -1.8 points after blind marks by hand; the intervals reach down to -5). It is one model and one run, and the exercises are a random draw. A run in two other families was stopped early and decided nothing. Rule and result: [`PREREGISTERED_PRACTICE.md`](PREREGISTERED_PRACTICE.md)
 >
-> **Where that stands (2026-12-29).** A file of numbers that works in every family was not found: matching by word names, by the model's own votes and by pages to read all failed their tests ([names](PREREGISTERED_NAMES.md), [votes](PREREGISTERED_VOTES.md), [reading](PREREGISTERED_READING.md)). What does work in two families is a file of *text*: 1,000 to 2,000 answers of an RL-trained Qwen, from which the receiving model trains its own 5 MB adapter once. That the idea works at all is known from other papers; the comparison with each family's own public RL version is ours.
+> **A file of numbers or of text (2026-12-29).** A file of numbers that works in every family was not found: matching by word names, by the model's own votes and by pages to read all failed their tests ([names](PREREGISTERED_NAMES.md), [votes](PREREGISTERED_VOTES.md), [reading](PREREGISTERED_READING.md)). What does work in two families is a file of *text*: 1,000 to 2,000 answers of an RL-trained Qwen, from which the receiving model trains its own 5 MB adapter once. That the idea works at all is known from other papers; the comparison with each family's own public RL version is ours.
 >
 > | Right answers, greedy | Llama-3.1-8B, easy (GSM8K) | hard (MATH 2-5) | Mistral-7B, easy | hard |
 > |---|---|---|---|---|
@@ -26,14 +28,14 @@
 > So with greedy answers the file is level with normal RL or better on hard problems and stays about 8 points behind on easy ones. With the settings of the RL models' makers (temperature 1.0, top-p 0.95; file with hard answers only) Mistral stays ahead of its normal RL on hard problems, and Llama falls about 3 to 4 points behind its own. The same file written by Qwen *before* its RL gives less: on easy maths a quarter to a third of the file's gain comes from the RL, the rest from good worked answers as such. One seed. Easy: cut-off answers marked by hand. Hard: the kinder marking, normal RL corrected by hand marks. Rules and results: [`PREREGISTERED_FAMILIES.md`](PREREGISTERED_FAMILIES.md), [`PREREGISTERED_MIX.md`](PREREGISTERED_MIX.md). [`scripts/share_adapter.py`](scripts/share_adapter.py) turns a finished adapter into a folder that the usual tools load.
 
 [![Artifacts](https://img.shields.io/badge/🤗%20Artifacts-cross--generation--rlvr--artifacts-blue)](https://huggingface.co/Fluxx08/cross-generation-rlvr-artifacts)
-[![Plan](https://img.shields.io/badge/Plan-plan.md-green)](plan.md)
+[![Status](https://img.shields.io/badge/Status-ended-lightgrey)](WHY_WE_STOPPED.md)
 [![Literature](https://img.shields.io/badge/Literature-47%20papers-orange)](LITERATURE_REVIEW.md)
 
 Reinforcement learning (RL) makes language models better at reasoning, but it has to be repeated for every new base model. This project asks how much of that improvement is a small change that can be moved to a different model.
 
 **The idea.** Take an RL-trained model and the base it came from. The difference between their next-token scores is what RL changed: the *shift*. We train a tiny adapter (rank 1 per layer, a few MB) so that a newer base model reproduces that shift. This needs 256 unlabelled problems, no answer checking and no new RL run.
 
-> **Status (2026-12-22):** working through [`plan.md`](plan.md). It is a research project in progress, and the main question is still open. Earlier scores are being re-measured, see [below](#why-we-are-re-measuring).
+> Everything from here on describes the project as it stood on 2026-12-22, before it ended. Scores from before that date used a wrong setup, see [below](#why-we-are-re-measuring).
 
 ## Why we are re-measuring
 
@@ -79,7 +81,8 @@ Settings are chosen on held-out MATH *train* problems (`--stage dev`), never on 
 
 | Path | Contents |
 |---|---|
-| [`plan.md`](plan.md) | The only live plan: 30 steps in order, with stop rules |
+| [`WHY_WE_STOPPED.md`](WHY_WE_STOPPED.md) | Why the research ended, with the numbers |
+| [`plan.md`](plan.md) | The last plan, not finished, kept as a record |
 | [`src/compiler/`](src/compiler/) | Builds the adapters, including across different tokenizers |
 | [`src/eval_harness/`](src/eval_harness/) | Benchmarks, graders, RAST, statistics and compute accounting |
 | [`src/online/`](src/online/) | Online RL and distillation baselines |
@@ -90,7 +93,7 @@ Settings are chosen on held-out MATH *train* problems (`--stage dev`), never on 
 | [`LITERATURE_REVIEW.md`](LITERATURE_REVIEW.md) | Related work |
 | [`archive/`](archive/) | The old 28-step plan and [old README](archive/README_v1.md), including past corrections and withdrawn numbers |
 | [`goal.md`](goal.md) | The original strategy, kept as a record |
-| `paper/` | Old draft, not yet updated to the new question or numbers |
+| `paper/` | Old draft with numbers from the wrong setup. Do not cite them |
 
 **Do not run** `scripts/pod_bootstrap.sh` or `scripts/gpu_pipeline.py`: they start the old plan's GPU jobs.
 

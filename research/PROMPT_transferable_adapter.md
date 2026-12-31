@@ -1,3 +1,5 @@
+> **Ended on 2026-12-31. Kept as a record, not a to-do list.** Why: [`WHY_WE_STOPPED.md`](../WHY_WE_STOPPED.md).
+
 Repo: /home/fluxx/Workspace/cross-generation-rlvr-policy (branch v2-protocol). This replaces the direction of the earlier thread. Where your memory notes say something else, this prompt wins.
 
 THE QUESTION

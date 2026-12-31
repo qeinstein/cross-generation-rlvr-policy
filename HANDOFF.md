@@ -1,5 +1,7 @@
 # Handoff: how to pick this research up again
 
+> **Ended on 2026-12-31. Kept as a record, not a to-do list.** Why: [`WHY_WE_STOPPED.md`](WHY_WE_STOPPED.md).
+
 Paused 2026-12-22 for lack of compute; expected to resume in January or February 2027. On 2026-12-22/23 Colab was asked for an A100, then also an L4, for the two tests below. None was free, so nothing ran. [`plan.md`](plan.md) is the only live plan; this page only says how to restart.
 
 ## Where it stopped

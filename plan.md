@@ -1,8 +1,10 @@
 # Plan: How much of RL is small and portable?
 
-> **This is the only live plan.** Updated 2026-12-22. It replaces the 28-step plan, which is kept as a record in [`archive/plan_v1_history.md`](archive/plan_v1_history.md).
+> **Ended on 2026-12-31. Kept as a record, not a to-do list.** Why: [`WHY_WE_STOPPED.md`](WHY_WE_STOPPED.md).
+
+> This was the last plan. Updated 2026-12-22. It replaces the 28-step plan, which is kept as a record in [`archive/plan_v1_history.md`](archive/plan_v1_history.md).
 >
-> **Where we are:** steps 6 to 11 of 30, paused until more compute is available. Section 3 is the to-do list; follow it from top to bottom.
+> **Where we are:** steps 6 to 11 of 30, where the research stopped. Section 3 was the to-do list.
 >
 > **Do not run `scripts/pod_bootstrap.sh` or `scripts/gpu_pipeline.py`.** They launch the old plan's GPU jobs.
 
